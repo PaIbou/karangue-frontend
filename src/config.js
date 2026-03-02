@@ -1,0 +1,8 @@
+// src/config.js — Configuration centrale des URLs
+// ✅ Modifiez UNIQUEMENT ce fichier pour changer l'environnement
+
+const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+const SOCKET_URL   = process.env.REACT_APP_SOCKET_URL || API_BASE_URL.replace('/api', '');
+const LIVEKIT_URL  = process.env.REACT_APP_LIVEKIT_URL || 'ws://localhost:7880';
+
+export { API_BASE_URL, SOCKET_URL, LIVEKIT_URL };

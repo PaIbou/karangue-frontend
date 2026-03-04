@@ -1,9 +1,9 @@
 // src/useWebRTCCall.js
 // Hook partagé utilisé par DoctorCalling ET PatientCalling
 //
-// Version avec 4 fournisseurs TURN + logs 🧊 pour diagnostic ICE détaillé
-//
-// Corrections :
+// ✅ CORRECTIONS ICE (v2) :
+//   ✅ Sérialisation explicite du candidat ICE avant envoi Socket.io
+//      (les getters de RTCIceCandidate ne se sérialisent pas automatiquement)
 //   ✅ socketRef stable ne doit pas être en dépendance useCallback
 //   ✅ autoSaveRef pattern pour éviter de recréer les intervals sur chaque frappe
 //   ✅ Nettoyage complet des handlers pc avant close() pour éviter les memory leaks
@@ -331,49 +331,57 @@ const useWebRTCCall = () => {
       }
     };
 
-    // Candidats ICE sortants - AVEC LOGS DÉTAILLÉS
+    // ✅ CORRECTION PRINCIPALE : Sérialisation explicite du candidat ICE
+    // RTCIceCandidate est un objet natif dont les propriétés (type, protocol,
+    // address, etc.) sont des GETTERS sur le prototype — pas des propriétés
+    // énumérables. JSON.stringify (utilisé implicitement par Socket.io) ne les
+    // capture pas. On doit donc construire un objet plain avant l'envoi.
     pc.onicecandidate = (event) => {
       if (event.candidate) {
         // Mise à jour des compteurs
         candidatesCountRef.current.total++;
-        if (event.candidate.type === 'host') candidatesCountRef.current.host++;
+        if (event.candidate.type === 'host')  candidatesCountRef.current.host++;
         else if (event.candidate.type === 'srflx') candidatesCountRef.current.srflx++;
         else if (event.candidate.type === 'relay') candidatesCountRef.current.relay++;
-        
-        // Log DÉTAILLÉ du candidat pour diagnostic
-        console.log('🧊 Candidat ICE généré:', {
-          type: event.candidate.type,        // host / srflx / relay
-          protocol: event.candidate.protocol, // udp / tcp
-          address: event.candidate.address,   // IP (peut être privée ou publique)
-          port: event.candidate.port,
-          priority: event.candidate.priority,
-          foundation: event.candidate.foundation,
-          component: event.candidate.component, // RTP ou RTCP
-          relatedAddress: event.candidate.relatedAddress, // pour srflx/relay
-          relatedPort: event.candidate.relatedPort,
-          tcpType: event.candidate.tcpType,
-        });
-        
-        // Indicateur visuel selon le type
-        let typeEmoji = '🏠'; // host
-        if (event.candidate.type === 'srflx') typeEmoji = '🌐'; // srflx (réflexif)
-        if (event.candidate.type === 'relay') typeEmoji = '🔄'; // relay (TURN)
-        
+
+        // Log détaillé
+        let typeEmoji = '🏠';
+        if (event.candidate.type === 'srflx') typeEmoji = '🌐';
+        if (event.candidate.type === 'relay') typeEmoji = '🔄';
         console.log(`${typeEmoji} Candidat ${event.candidate.type} (${event.candidate.protocol}): ${event.candidate.address || 'N/A'}`);
-        
+
         // Ajouter aux logs de debug
         setIceDebug(prev => [...prev, {
-          time: new Date().toISOString(),
-          type: event.candidate.type,
+          time:     new Date().toISOString(),
+          type:     event.candidate.type,
           protocol: event.candidate.protocol,
-          address: event.candidate.address,
-          port: event.candidate.port,
+          address:  event.candidate.address,
+          port:     event.candidate.port,
         }]);
 
         if (socketRef.current?.connected) {
-          socketRef.current.emit('ice-candidate', { 
-            roomId, 
-            candidate: event.candidate 
+          // ✅ SÉRIALISATION EXPLICITE : extraire toutes les propriétés en objet plain
+          // car les getters de RTCIceCandidate ne survivent pas à JSON.stringify
+          const candidateData = {
+            candidate:        event.candidate.candidate,        // chaîne SDP complète (ESSENTIELLE)
+            sdpMid:           event.candidate.sdpMid,
+            sdpMLineIndex:    event.candidate.sdpMLineIndex,
+            usernameFragment: event.candidate.usernameFragment,
+            // Champs supplémentaires pour les logs côté récepteur
+            type:             event.candidate.type,
+            protocol:         event.candidate.protocol,
+            address:          event.candidate.address,
+            port:             event.candidate.port,
+            priority:         event.candidate.priority,
+            foundation:       event.candidate.foundation,
+            relatedAddress:   event.candidate.relatedAddress,
+            relatedPort:      event.candidate.relatedPort,
+            tcpType:          event.candidate.tcpType,
+          };
+
+          socketRef.current.emit('ice-candidate', {
+            roomId,
+            candidate: candidateData, // objet plain sérialisable
           });
         }
       } else {
@@ -386,7 +394,7 @@ const useWebRTCCall = () => {
     pc.oniceconnectionstatechange = () => {
       const state = pc.iceConnectionState;
       console.log('🧊 ICE connection state:', state);
-      
+
       if (state === 'connected') {
         setNetworkQuality('good');
         console.log('✅ ICE connecté - communication P2P établie');
@@ -500,7 +508,7 @@ const useWebRTCCall = () => {
   // ════════════════════════════════════════════════════════════════════════════
   const cleanupCall = useCallback(() => {
     console.log('🧹 Nettoyage de l\'appel');
-    
+
     // Timers
     stopTimer();
     stopQualityMonitor();

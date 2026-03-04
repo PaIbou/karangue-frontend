@@ -13,6 +13,7 @@
 //   ✅ Indicateur statut médecin (en ligne / en consultation / hors ligne)
 //   ✅ Résumé post-consultation avec durée
 //   ✅ Fenêtre d'accès élargie : -30 min / +10 min (au lieu de ±10 min serveur)
+//   ✅ CORRECTION ICE : reconstruction correcte du RTCIceCandidate depuis la chaîne SDP
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
@@ -30,8 +31,6 @@ api.interceptors.request.use(cfg => {
 const CALL_TIMEOUT_SEC = 60;
 
 // Fenêtre client élargie : -30 min avant / +5 min après l'heure du RDV
-// Le serveur valide toujours sa propre fenêtre (-10/+10 min) — ceci affecte
-// uniquement l'affichage du bouton pour informer le patient en avance.
 const isAppointmentSoon = (date) => {
   const diff = (new Date(date) - new Date()) / 60000;
   return diff >= -30 && diff <= 10;
@@ -76,7 +75,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const [doctorStatus,    setDoctorStatus]   = useState({});
 
   // Salle d'attente
-  const [waitStep,        setWaitStep]       = useState(0); // 0=envoyé 1=vu 2=connexion
+  const [waitStep,        setWaitStep]       = useState(0);
   const [timeoutPct,      setTimeoutPct]     = useState(100);
 
   // Chat
@@ -89,6 +88,22 @@ const PatientCalling = ({ setActiveTab = null }) => {
   // Timers
   const timeoutRef  = useRef(null);
   const progressRef = useRef(null);
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // HELPER : construire un RTCIceCandidate depuis l'objet reçu du serveur
+  // ─────────────────────────────────────────────────────────────────────────
+  const buildIceCandidate = useCallback((candidate) => {
+    if (!candidate?.candidate) {
+      console.warn('⚠️ Candidat sans chaîne SDP — ignoré', candidate);
+      return null;
+    }
+    return new RTCIceCandidate({
+      candidate:        candidate.candidate,
+      sdpMid:           candidate.sdpMid,
+      sdpMLineIndex:    candidate.sdpMLineIndex,
+      usernameFragment: candidate.usernameFragment ?? null,
+    });
+  }, []);
 
   // ─────────────────────────────────────────────────────────────────────────
   // INIT SOCKET + LISTENERS PATIENT
@@ -123,15 +138,26 @@ const PatientCalling = ({ setActiveTab = null }) => {
       setCurrentCall(null);
     };
 
-    // call-seen : émis par le médecin au moment où il clique "Accepter"
-    // (et non à la simple réception de la notification — comportement corrigé)
     const onCallSeen = () => setWaitStep(1);
 
+    // ✅ CORRECTION ICE : reconstruction correcte depuis la chaîne SDP
+    // Le médecin envoie maintenant un objet plain avec la chaîne SDP explicite
     const onIceCandidate = async ({ candidate }) => {
-      if (peerConnectionRef.current && candidate) {
-        try {
-          await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(candidate));
-        } catch (_) {}
+      if (!candidate?.candidate) {
+        console.warn('⚠️ Candidat ICE ignoré : chaîne SDP manquante');
+        return;
+      }
+
+      const pc = peerConnectionRef.current;
+      if (!pc || pc.signalingState === 'closed') return;
+
+      const iceCandidate = buildIceCandidate(candidate);
+      if (!iceCandidate) return;
+
+      try {
+        await pc.addIceCandidate(iceCandidate);
+      } catch (e) {
+        console.warn('❌ addIceCandidate (patient):', e.message);
       }
     };
 
@@ -186,9 +212,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
   }, [chatMessages]);
 
   // ── Re-assigner les streams quand les éléments vidéo montent ─────────────
-  // Le flux local est capturé AVANT que le callStatus passe à 'connected',
-  // donc localVideoRef.current peut être null au moment de getLocalStream().
-  // Ce useEffect s'assure que srcObject est bien assigné dès que l'élément monte.
   useEffect(() => {
     if (callStatus === 'connected') {
       if (localVideoRef.current && localStreamRef.current && !localVideoRef.current.srcObject) {
@@ -227,8 +250,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
       });
       setAppointments(upcoming);
 
-      // S'abonner au statut des médecins concernés
-      // Note : socketRef est une ref stable, pas besoin de la mettre en dépendance
       upcoming.forEach(apt => {
         socketRef.current?.emit('subscribe-doctor-status', { doctorId: apt.doctor._id });
       });

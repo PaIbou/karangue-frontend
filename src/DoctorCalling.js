@@ -13,8 +13,9 @@
 //   7. Le modal quickModal (ordonnance rapide + notes in-call) est conservé comme avant
 //   8. ✅ AJOUT : useEffect de réassignation des streams vidéo
 //   9. ✅ AJOUT : localStreamRef, remoteStreamRef dans la déstructuration du hook
-//  10. ✅ AJOUT : Logs détaillés pour diagnostic ICE (candidats reçus)
-//  11. ✅ CORRECTION : Déplacement de _finishCall avant son utilisation dans les effets
+//  10. ✅ CORRECTION ICE : reconstruction correcte du RTCIceCandidate depuis la chaîne SDP
+//  11. ✅ CORRECTION ICE : candidats en attente traités immédiatement dans acceptCall
+//  12. ✅ CORRECTION : Déplacement de _finishCall avant son utilisation dans les effets
 //
 // Props :
 //   selectedPatient {object}   — patient sélectionné dans le dashboard (peut être null)
@@ -51,13 +52,13 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     callDuration,
     localVideoRef, remoteVideoRef,
     socketRef, peerConnectionRef,
-    localStreamRef, remoteStreamRef,  // ✅ AJOUTÉ
+    localStreamRef, remoteStreamRef,
     onMessageRef,
     initSocket, getLocalStream,
     createPeerConnection, sendMessage,
     toggleVideo, toggleAudio,
     cleanupCall, endCallAndNotify, formatDuration,
-    iceDebug,  // Pour diagnostic
+    iceDebug,
   } = hook;
 
   const sounds = useNotificationSoundTeleconsultation({ volume: 0.65 });
@@ -81,8 +82,27 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   // Référence vers les données du formulaire diagnostic (ConsultationPanel)
   const diagnosticFormRef = useRef(null);
 
-  // Stockage des candidats en attente
+  // ✅ Stockage des candidats en attente (arrivés avant l'initialisation de la PC)
   const pendingCandidatesRef = useRef([]);
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // HELPER : construire un RTCIceCandidate depuis l'objet reçu du serveur
+  // ─────────────────────────────────────────────────────────────────────────
+  // On utilise UNIQUEMENT les 4 champs fondamentaux reconnus par le constructeur.
+  // Les autres champs (type, address, etc.) sont dérivés par le navigateur
+  // à partir de la chaîne SDP — inutile (et parfois problématique) de les passer.
+  const buildIceCandidate = useCallback((candidate) => {
+    if (!candidate?.candidate) {
+      console.warn('⚠️ Candidat sans chaîne SDP — ignoré', candidate);
+      return null;
+    }
+    return new RTCIceCandidate({
+      candidate:        candidate.candidate,
+      sdpMid:           candidate.sdpMid,
+      sdpMLineIndex:    candidate.sdpMLineIndex,
+      usernameFragment: candidate.usernameFragment ?? null,
+    });
+  }, []);
 
   // ─────────────────────────────────────────────────────────────────────────
   // FIN D'APPEL - DÉFINIE AVANT SON UTILISATION DANS LES EFFETS
@@ -125,12 +145,12 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     setQuickModal(null);
     setUnread(0);
     pendingCandidatesRef.current = [];
-    
+
     console.log(`📞 Appel terminé - Durée: ${duration || callDuration}s`);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCall, callDuration, sounds, endCallAndNotify, cleanupCall, setCallStatus]);
 
-  // ── Init socket avec logs ICE détaillés ───────────────────────────────────
+  // ── Init socket ────────────────────────────────────────────────────────────
   useEffect(() => {
     const socket = initSocket();
 
@@ -143,59 +163,52 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       });
     };
 
+    // ✅ CORRECTION ICE : Handler reçoit le candidat sérialisé (objet plain)
+    // et reconstruit un vrai RTCIceCandidate à partir de la chaîne SDP.
     const onIceCandidate = async ({ candidate, from }) => {
+      // Log de diagnostic avec les vraies valeurs (maintenant visibles)
       console.log('📨 Candidat reçu:', {
-        type: candidate?.type,
+        type:     candidate?.type,
         protocol: candidate?.protocol,
-        address: candidate?.address,
-        from: from || 'patient',
+        address:  candidate?.address,
+        hasSDP:   !!candidate?.candidate,
+        from:     from || 'patient',
       });
-      
-      // Indicateur visuel selon le type reçu
-      if (candidate) {
-        let typeEmoji = '🏠';
-        if (candidate.type === 'srflx') typeEmoji = '🌐';
-        if (candidate.type === 'relay') typeEmoji = '🔄';
-        console.log(`${typeEmoji} Candidat ${candidate.type} reçu du patient`);
+
+      if (!candidate?.candidate) {
+        // Candidat sans chaîne SDP = inutilisable, on ignore
+        console.warn('⚠️ Candidat ignoré : chaîne SDP manquante');
+        return;
       }
 
-      if (peerConnectionRef.current && candidate) {
-        try { 
-          // Vérifier que la peer connection est dans un état valide
-          if (peerConnectionRef.current.signalingState === 'closed') {
-            console.warn('⚠️ PeerConnection fermée, impossible d\'ajouter le candidat');
-            return;
-          }
-          
-          // Attendre que la remote description soit définie si nécessaire
-          if (peerConnectionRef.current.signalingState === 'have-local-offer') {
-            console.log('⏳ En attente de setRemoteDescription avant d\'ajouter le candidat');
-            pendingCandidatesRef.current.push(candidate);
-            return;
-          }
-          
-          await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(candidate));
-          console.log('✅ Candidat ajouté avec succès');
-        }
-        catch (e) {
-          console.warn('❌ Erreur addIceCandidate:', {
-            error: e.message,
-            candidateType: candidate?.type,
-            signalingState: peerConnectionRef.current?.signalingState,
-            iceConnectionState: peerConnectionRef.current?.iceConnectionState,
-          });
-          
-          // Tentative de récupération si l'erreur est due à un mauvais timing
-          if (e.message.includes('remote description')) {
-            console.log('⚠️ Tentative de mise en attente du candidat - sera ajouté après setRemoteDescription');
-            pendingCandidatesRef.current.push(candidate);
-          }
-        }
-      } else {
-        console.warn('⚠️ Impossible d\'ajouter le candidat:', {
-          hasPeerConnection: !!peerConnectionRef.current,
-          hasCandidate: !!candidate,
+      const pc = peerConnectionRef.current;
+
+      // ✅ Si pas encore de PeerConnection (race condition), on met en attente
+      if (!pc || pc.signalingState === 'closed') {
+        console.log('⏳ PeerConnection absente — candidat mis en attente');
+        pendingCandidatesRef.current.push(candidate);
+        return;
+      }
+
+      const iceCandidate = buildIceCandidate(candidate);
+      if (!iceCandidate) return;
+
+      let typeEmoji = '🏠';
+      if (candidate.type === 'srflx') typeEmoji = '🌐';
+      if (candidate.type === 'relay') typeEmoji = '🔄';
+      console.log(`${typeEmoji} Candidat ${candidate.type || '?'} reçu du patient`);
+
+      try {
+        await pc.addIceCandidate(iceCandidate);
+        console.log('✅ Candidat ajouté avec succès');
+      } catch (e) {
+        console.warn('❌ Erreur addIceCandidate:', {
+          error:              e.message,
+          signalingState:     pc?.signalingState,
+          iceConnectionState: pc?.iceConnectionState,
         });
+        // En cas d'erreur de timing, on tente de mettre en attente
+        pendingCandidatesRef.current.push(candidate);
       }
     };
 
@@ -215,29 +228,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initSocket, _finishCall]);
-
-  // ── Gestion des candidats en attente après setRemoteDescription ───────────
-  useEffect(() => {
-    if (callStatus === 'connecting' && peerConnectionRef.current) {
-      const checkPendingCandidates = setInterval(() => {
-        if (peerConnectionRef.current?.signalingState === 'stable' && 
-            pendingCandidatesRef.current.length > 0) {
-          console.log(`📨 Traitement de ${pendingCandidatesRef.current.length} candidats en attente`);
-          pendingCandidatesRef.current.forEach(async (candidate) => {
-            try {
-              await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(candidate));
-              console.log('✅ Candidat en attente ajouté');
-            } catch (e) {
-              console.warn('❌ Erreur candidat en attente:', e);
-            }
-          });
-          pendingCandidatesRef.current = [];
-        }
-      }, 1000);
-      
-      return () => clearInterval(checkPendingCandidates);
-    }
-  }, [callStatus, peerConnectionRef]);
 
   // ── DataChannel messages ──────────────────────────────────────────────────
   useEffect(() => {
@@ -390,6 +380,25 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       await pc.setRemoteDescription(new RTCSessionDescription(call.offer));
       const answer = await pc.createAnswer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
       await pc.setLocalDescription(answer);
+
+      // ✅ CORRECTION ICE : Traiter immédiatement les candidats arrivés
+      // avant que la PeerConnection soit initialisée (race condition fréquente
+      // quand le patient envoie des candidats juste après l'offer)
+      if (pendingCandidatesRef.current.length > 0) {
+        console.log(`📨 Traitement de ${pendingCandidatesRef.current.length} candidat(s) en attente`);
+        for (const c of pendingCandidatesRef.current) {
+          const iceCandidate = buildIceCandidate(c);
+          if (!iceCandidate) continue;
+          try {
+            await pc.addIceCandidate(iceCandidate);
+            console.log('✅ Candidat en attente ajouté');
+          } catch (e) {
+            console.warn('❌ Erreur candidat en attente:', e.message);
+          }
+        }
+        pendingCandidatesRef.current = [];
+      }
+
       socketRef.current.emit('accept-call', {
         roomId:   call.roomId,
         answer:   pc.localDescription,
@@ -412,7 +421,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       setActiveCall(null);
       console.error('❌ Erreur acceptation appel:', err);
     }
-  }, [sounds, getLocalStream, createPeerConnection, cleanupCall, setError, setCallStatus, socketRef, initReport, loadNextAppointments]);
+  }, [sounds, getLocalStream, createPeerConnection, buildIceCandidate, cleanupCall, setError, setCallStatus, socketRef, initReport, loadNextAppointments]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // REFUSER UN APPEL

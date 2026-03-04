@@ -37,7 +37,7 @@ import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import CloseIcon from '@mui/icons-material/Close';
 import PrintIcon from '@mui/icons-material/Print';
-import { API_BASE_URL } from './config';
+import { API_BASE_URL } from '../config';
 
 /**
  * 🎯 Composant principal du dossier médical patient - VERSION PRODUCTION

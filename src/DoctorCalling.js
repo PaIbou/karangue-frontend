@@ -14,6 +14,7 @@
 //   8. ✅ AJOUT : useEffect de réassignation des streams vidéo
 //   9. ✅ AJOUT : localStreamRef, remoteStreamRef dans la déstructuration du hook
 //  10. ✅ AJOUT : Logs détaillés pour diagnostic ICE (candidats reçus)
+//  11. ✅ CORRECTION : Déplacement de _finishCall avant son utilisation dans les effets
 //
 // Props :
 //   selectedPatient {object}   — patient sélectionné dans le dashboard (peut être null)
@@ -82,6 +83,52 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
   // Stockage des candidats en attente
   const pendingCandidatesRef = useRef([]);
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // FIN D'APPEL - DÉFINIE AVANT SON UTILISATION DANS LES EFFETS
+  // ─────────────────────────────────────────────────────────────────────────
+  const _finishCall = useCallback(async (initiator = 'doctor') => {
+    console.log(`📞 Fin d'appel initiée par: ${initiator}`);
+    sounds.playEnded();
+
+    const duration = initiator === 'doctor'
+      ? endCallAndNotify({ roomId: activeCall?.roomId, appointmentId: activeCall?.appointmentId })
+      : (() => { cleanupCall(); return callDuration; })();
+
+    const patientName = activeCall?.fromUser
+      ? `${activeCall.fromUser.firstname} ${activeCall.fromUser.lastname}`
+      : 'Patient';
+
+    const formData = diagnosticFormRef.current;
+    if (activeCall?.reportId && formData) {
+      try {
+        await api.put(`/consultation-reports/${activeCall.reportId}/autosave`, {
+          ...formData,
+          callDuration: duration || callDuration,
+        });
+        console.log('✅ Rapport sauvegardé automatiquement');
+      } catch (_) {
+        console.warn('⚠️ Échec sauvegarde rapport');
+      }
+    }
+
+    setCallSummary({
+      reportId:    activeCall?.reportId  || null,
+      patientId:   activeCall?.from      || null,
+      patientName,
+      duration:    duration || callDuration,
+    });
+
+    setCallStatus('ended');
+    setActiveCall(null);
+    setPanel(null);
+    setQuickModal(null);
+    setUnread(0);
+    pendingCandidatesRef.current = [];
+    
+    console.log(`📞 Appel terminé - Durée: ${duration || callDuration}s`);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCall, callDuration, sounds, endCallAndNotify, cleanupCall, setCallStatus]);
 
   // ── Init socket avec logs ICE détaillés ───────────────────────────────────
   useEffect(() => {
@@ -213,10 +260,12 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       if (localVideoRef.current && localStreamRef.current && !localVideoRef.current.srcObject) {
         localVideoRef.current.srcObject = localStreamRef.current;
         localVideoRef.current.play().catch(() => {});
+        console.log('📹 Flux local réassigné');
       }
       if (remoteVideoRef.current && remoteStreamRef.current && !remoteVideoRef.current.srcObject) {
         remoteVideoRef.current.srcObject = remoteStreamRef.current;
         remoteVideoRef.current.play().catch(() => {});
+        console.log('📹 Flux distant réassigné');
       }
     }
   }, [callStatus, localVideoRef, remoteVideoRef, localStreamRef, remoteStreamRef]);
@@ -228,6 +277,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       if (callDuration >= m && !milestonesFiredRef.current.has(m)) {
         milestonesFiredRef.current.add(m);
         sounds.playMilestone();
+        console.log(`⏰ Milestone atteint: ${Math.floor(m/60)} minutes`);
       }
     });
   }, [callDuration, callStatus, sounds]);
@@ -245,6 +295,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
         .filter(a => a.patient && new Date(a.date) > now)
         .sort((a, b) => new Date(a.date) - new Date(b.date));
       setNextAppointments(upcoming);
+      console.log(`📅 ${upcoming.length} rendez-vous à venir chargés`);
     } catch (_) {}
   }, []);
 
@@ -268,6 +319,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
         minutesLeft,
         label: `Prochain rendez-vous avec ${patientName} dans ${minutesLeft} minutes`,
       });
+      console.log(`⚠️ Alerte: ${minutesLeft} min avant prochain RDV`);
     }
 
     if (minutesLeft <= 15 && minutesLeft > 0 && !alertFiredRef.current.has('15')) {
@@ -278,6 +330,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
         minutesLeft,
         label: `⚠️ Rappel — ${patientName} dans ${minutesLeft} minutes`,
       });
+      console.log(`🔴 URGENT: ${minutesLeft} min avant prochain RDV`);
     }
 
     if (minutesLeft <= 0) {
@@ -291,6 +344,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     if (callStatus !== 'connected') return;
     if (networkQuality !== 'good' && prevQualityRef.current === 'good') {
       sounds.playWarning();
+      console.log(`⚠️ Qualité réseau dégradée: ${networkQuality}`);
     }
     prevQualityRef.current = networkQuality;
   }, [networkQuality, callStatus, sounds]);
@@ -303,6 +357,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       const res = await api.post(`/consultation-reports/init/${appointmentId}`);
       const reportId = res.data.data._id;
       setActiveCall(prev => ({ ...prev, reportId }));
+      console.log(`📋 Rapport initialisé: ${reportId}`);
       return reportId;
     } catch (err) {
       console.warn('⚠️ Rapport non initialisé (appel continue):', err.message);
@@ -325,6 +380,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     setUnread(0);
     pendingCandidatesRef.current = []; // Vider les candidats en attente
 
+    console.log('📞 Acceptation de l\'appel:', call);
     socketRef.current?.emit('call-seen', { callerId: call.from });
 
     try {
@@ -354,6 +410,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       cleanupCall();
       setCallStatus('idle');
       setActiveCall(null);
+      console.error('❌ Erreur acceptation appel:', err);
     }
   }, [sounds, getLocalStream, createPeerConnection, cleanupCall, setError, setCallStatus, socketRef, initReport, loadNextAppointments]);
 
@@ -365,46 +422,8 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     sounds.playRejected();
     socketRef.current?.emit('reject-call', { callerId: call.from });
     setIncomingCalls(prev => prev.filter(c => c.from !== call.from));
+    console.log('📞 Appel refusé:', call.from);
   }, [sounds, socketRef]);
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // FIN D'APPEL
-  // ─────────────────────────────────────────────────────────────────────────
-  const _finishCall = useCallback(async (initiator = 'doctor') => {
-    sounds.playEnded();
-
-    const duration = initiator === 'doctor'
-      ? endCallAndNotify({ roomId: activeCall?.roomId, appointmentId: activeCall?.appointmentId })
-      : (() => { cleanupCall(); return callDuration; })();
-
-    const patientName = activeCall?.fromUser
-      ? `${activeCall.fromUser.firstname} ${activeCall.fromUser.lastname}`
-      : 'Patient';
-
-    const formData = diagnosticFormRef.current;
-    if (activeCall?.reportId && formData) {
-      try {
-        await api.put(`/consultation-reports/${activeCall.reportId}/autosave`, {
-          ...formData,
-          callDuration: duration || callDuration,
-        });
-      } catch (_) {}
-    }
-
-    setCallSummary({
-      reportId:    activeCall?.reportId  || null,
-      patientId:   activeCall?.from      || null,
-      patientName,
-      duration:    duration || callDuration,
-    });
-
-    setCallStatus('ended');
-    setActiveCall(null);
-    setPanel(null);
-    setQuickModal(null);
-    setUnread(0);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeCall, callDuration, sounds, endCallAndNotify, cleanupCall, setCallStatus]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // CHAT
@@ -418,6 +437,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     if (sendMessage(msg)) {
       setChatMessages(prev => [...prev, msg]);
       setChatInput('');
+      console.log('💬 Message envoyé');
     }
   }, [chatInput, sendMessage]);
 
@@ -443,6 +463,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     const tab = TAB_MAP[pathWithoutQuery];
     if (tab && setActiveTab) {
       setActiveTab(tab);
+      console.log(`🧭 Navigation vers: ${tab}`);
     }
     reset();
   }, [setActiveTab]);
@@ -450,6 +471,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   const openPanel = useCallback((p) => {
     setPanel(prev => prev === p ? null : p);
     if (p === 'chat') setUnread(0);
+    console.log(`📂 Panneau ouvert: ${p}`);
   }, []);
 
   const reset = useCallback(() => {
@@ -461,6 +483,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     setNextApptAlert(null);
     setNextAppointments([]);
     pendingCandidatesRef.current = [];
+    console.log('🔄 Réinitialisation du composant');
   }, [setCallStatus]);
 
   // ─────────────────────────────────────────────────────────────────────────

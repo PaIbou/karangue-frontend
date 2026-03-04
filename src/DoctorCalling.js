@@ -47,6 +47,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     callDuration,
     localVideoRef, remoteVideoRef,
     socketRef, peerConnectionRef,
+    localStreamRef, remoteStreamRef,
     onMessageRef,
     initSocket, getLocalStream,
     createPeerConnection, sendMessage,
@@ -127,6 +128,23 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
+
+  // ── Réassigner les streams quand les éléments vidéo montent ──────────────
+  // Le flux distant peut arriver AVANT que callStatus passe à 'connected'
+  // et que les <video> soient montés dans le DOM. Ce useEffect garantit
+  // que srcObject est bien assigné une fois les deux prêts.
+  useEffect(() => {
+    if (callStatus === 'connected') {
+      if (localVideoRef.current && localStreamRef.current && !localVideoRef.current.srcObject) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+        localVideoRef.current.play().catch(() => {});
+      }
+      if (remoteVideoRef.current && remoteStreamRef.current && !remoteVideoRef.current.srcObject) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+        remoteVideoRef.current.play().catch(() => {});
+      }
+    }
+  }, [callStatus, localVideoRef, remoteVideoRef, localStreamRef, remoteStreamRef]);
 
   // ── Milestones durée ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -261,7 +279,8 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       }
       // Charger les prochains RDV pour les alertes de chevauchement
       await loadNextAppointments();
-      setCallStatus('connected');
+      // ✅ NE PAS forcer 'connected' ici — c'est onconnectionstatechange dans le hook
+      // qui le fera au bon moment (quand ICE est vraiment établi)
     } catch (err) {
       const msg = err.name === 'NotAllowedError' ? 'Permissions caméra/micro refusées.'
                 : err.name === 'NotFoundError'   ? 'Aucune caméra ou micro détecté.'

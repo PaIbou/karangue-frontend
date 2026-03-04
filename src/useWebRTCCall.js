@@ -8,6 +8,7 @@
 //   ✅ Backoff exponentiel plafonné à 30s
 //   ✅ DataChannel : gestion erreur si dc fermé
 //   ✅ Heartbeat stoppé proprement au cleanup (clearInterval stocké en ref)
+//   ✅ Serveurs TURN ajoutés pour compatibilité mobile 4G / NAT symétrique
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import io from 'socket.io-client';
@@ -17,9 +18,21 @@ const ICE_SERVERS = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun3.l.google.com:19302' },
-    { urls: 'stun:stun4.l.google.com:19302' },
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
   ],
   iceCandidatePoolSize: 10,
 };
@@ -368,13 +381,13 @@ const useWebRTCCall = () => {
     // pour éviter que onconnectionstatechange déclenche d'autres effets de bord
     if (peerConnectionRef.current) {
       const pc = peerConnectionRef.current;
-      pc.onconnectionstatechange  = null;
+      pc.onconnectionstatechange    = null;
       pc.oniceconnectionstatechange = null;
-      pc.onicecandidate           = null;
-      pc.ontrack                  = null;
-      pc.ondatachannel            = null;
+      pc.onicecandidate             = null;
+      pc.ontrack                    = null;
+      pc.ondatachannel              = null;
       pc.close();
-      peerConnectionRef.current   = null;
+      peerConnectionRef.current     = null;
     }
 
     // Streams locaux
@@ -446,7 +459,7 @@ const useWebRTCCall = () => {
     peerConnectionRef,
     localStreamRef,   // utilisé par les composants pour ré-assigner srcObject au montage
     remoteStreamRef,  // idem pour le flux distant
-    onMessageRef,    // injecter via : hook.onMessageRef.current = (msg) => { ... }
+    onMessageRef,     // injecter via : hook.onMessageRef.current = (msg) => { ... }
 
     // Méthodes
     initSocket,

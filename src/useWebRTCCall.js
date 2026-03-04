@@ -1,82 +1,48 @@
 // src/useWebRTCCall.js
 // Hook partagé utilisé par DoctorCalling ET PatientCalling
 //
-// ✅ CORRECTIONS ICE (v2) :
+// ✅ CORRECTIONS ICE (v3) :
+//   ✅ TURN Metered.ca (credentials personnels, fiables)
 //   ✅ Sérialisation explicite du candidat ICE avant envoi Socket.io
-//      (les getters de RTCIceCandidate ne se sérialisent pas automatiquement)
 //   ✅ socketRef stable ne doit pas être en dépendance useCallback
-//   ✅ autoSaveRef pattern pour éviter de recréer les intervals sur chaque frappe
 //   ✅ Nettoyage complet des handlers pc avant close() pour éviter les memory leaks
 //   ✅ Backoff exponentiel plafonné à 30s
 //   ✅ DataChannel : gestion erreur si dc fermé
 //   ✅ Heartbeat stoppé proprement au cleanup (clearInterval stocké en ref)
-//   ✅ 4 serveurs TURN ajoutés pour compatibilité mobile 4G / NAT symétrique
 //   ✅ Logs détaillés pour diagnostic ICE (🧊) avec compteurs de candidats
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import io from 'socket.io-client';
 import { SOCKET_URL } from './config';
 
-// 4 fournisseurs TURN + logs de diagnostic
 const ICE_SERVERS = {
   iceServers: [
-    // STUN (gratuits, pour découverte directe)
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun3.l.google.com:19302' },
-    { urls: 'stun:stun4.l.google.com:19302' },
-    
-    // TURN 1 - Metered.ca (gratuit)
     {
-      urls: 'turn:openrelay.metered.ca:80',
-      username: 'openrelayproject',
-      credential: 'openrelayproject',
+      urls: "stun:stun.relay.metered.ca:80",
     },
     {
-      urls: 'turn:openrelay.metered.ca:443',
-      username: 'openrelayproject',
-      credential: 'openrelayproject',
+      urls: "turn:global.relay.metered.ca:80",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
     },
     {
-      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-      username: 'openrelayproject',
-      credential: 'openrelayproject',
-    },
-    
-    // TURN 2 - Twillio (gratuit - à vérifier si toujours actif)
-    {
-      urls: 'turn:global.turn.twilio.com:3478?transport=udp',
-      username: 'frank',
-      credential: 'frank',
+      urls: "turn:global.relay.metered.ca:80?transport=tcp",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
     },
     {
-      urls: 'turn:global.turn.twilio.com:3478?transport=tcp',
-      username: 'frank',
-      credential: 'frank',
+      urls: "turn:global.relay.metered.ca:443",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
     },
     {
-      urls: 'turn:global.turn.twilio.com:443?transport=tcp',
-      username: 'frank',
-      credential: 'frank',
-    },
-    
-    // TURN 3 - Xirsys (démo - peut être limité)
-    {
-      urls: 'turn:turn.xten.dev:3478',
-      username: 'xten',
-      credential: 'xten',
-    },
-    
-    // TURN 4 - Viagenie (démo)
-    {
-      urls: 'turn:numb.viagenie.ca:3478',
-      username: 'webrtc@live.com',
-      credential: 'muazkh',
+      urls: "turns:global.relay.metered.ca:443?transport=tcp",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
     },
   ],
   iceCandidatePoolSize: 10,
-  iceTransportPolicy: 'all', // 'relay' pour forcer TURN (debug)
+  iceTransportPolicy: 'all',
 };
 
 const MAX_RECONNECT    = 5;
@@ -91,7 +57,7 @@ const useWebRTCCall = () => {
   const [networkQuality,  setNetworkQuality]  = useState('good');
   const [error,           setError]           = useState('');
   const [callDuration,    setCallDuration]    = useState(0);
-  const [iceDebug,        setIceDebug]        = useState([]); // Pour logs ICE
+  const [iceDebug,        setIceDebug]        = useState([]);
 
   // ── Refs vidéo DOM (à passer aux <video> dans les composants) ───────────────
   const localVideoRef  = useRef(null);
@@ -140,7 +106,6 @@ const useWebRTCCall = () => {
       if (!data.success) setError("Erreur d'authentification");
     });
 
-    // Heartbeat stocké en ref pour pouvoir le stopper dans cleanupCall
     heartbeatRef.current = setInterval(() => {
       if (socket.connected) socket.emit('heartbeat');
     }, 10000);
@@ -243,10 +208,6 @@ const useWebRTCCall = () => {
     };
   }, []);
 
-  /**
-   * Envoie un message via le DataChannel.
-   * Retourne true si envoyé, false si le canal n'est pas disponible.
-   */
   const sendMessage = useCallback((payload) => {
     const dc = dataChannelRef.current;
     if (dc?.readyState === 'open') {
@@ -297,29 +258,22 @@ const useWebRTCCall = () => {
   // ════════════════════════════════════════════════════════════════════════════
   // PEER CONNECTION
   // ════════════════════════════════════════════════════════════════════════════
-  /**
-   * Crée la RTCPeerConnection et configure tous les handlers.
-   * @param {string}  roomId       - identifiant de la room
-   * @param {boolean} isInitiator  - true pour le patient (crée le DataChannel)
-   */
   const createPeerConnection = useCallback((roomId, { isInitiator = false } = {}) => {
     roomIdRef.current         = roomId;
     reconnectCountRef.current = 0;
     candidatesCountRef.current = { host: 0, srflx: 0, relay: 0, total: 0 };
-    setIceDebug([]); // Reset des logs ICE
+    setIceDebug([]);
 
     console.log('🧊 Création PeerConnection avec ICE servers:', ICE_SERVERS);
     const pc = new RTCPeerConnection(ICE_SERVERS);
     peerConnectionRef.current = pc;
 
-    // DataChannel : l'initiateur crée, le répondeur reçoit
     if (isInitiator) {
       setupDataChannel(pc.createDataChannel('chat', { ordered: true }));
     } else {
       pc.ondatachannel = (e) => setupDataChannel(e.channel);
     }
 
-    // Pistes distantes
     pc.ontrack = (event) => {
       console.log('📹 Track reçu:', event.track.kind);
       if (event.streams?.[0]) {
@@ -331,26 +285,18 @@ const useWebRTCCall = () => {
       }
     };
 
-    // ✅ CORRECTION PRINCIPALE : Sérialisation explicite du candidat ICE
-    // RTCIceCandidate est un objet natif dont les propriétés (type, protocol,
-    // address, etc.) sont des GETTERS sur le prototype — pas des propriétés
-    // énumérables. JSON.stringify (utilisé implicitement par Socket.io) ne les
-    // capture pas. On doit donc construire un objet plain avant l'envoi.
     pc.onicecandidate = (event) => {
       if (event.candidate) {
-        // Mise à jour des compteurs
         candidatesCountRef.current.total++;
         if (event.candidate.type === 'host')  candidatesCountRef.current.host++;
         else if (event.candidate.type === 'srflx') candidatesCountRef.current.srflx++;
         else if (event.candidate.type === 'relay') candidatesCountRef.current.relay++;
 
-        // Log détaillé
         let typeEmoji = '🏠';
         if (event.candidate.type === 'srflx') typeEmoji = '🌐';
         if (event.candidate.type === 'relay') typeEmoji = '🔄';
         console.log(`${typeEmoji} Candidat ${event.candidate.type} (${event.candidate.protocol}): ${event.candidate.address || 'N/A'}`);
 
-        // Ajouter aux logs de debug
         setIceDebug(prev => [...prev, {
           time:     new Date().toISOString(),
           type:     event.candidate.type,
@@ -360,14 +306,11 @@ const useWebRTCCall = () => {
         }]);
 
         if (socketRef.current?.connected) {
-          // ✅ SÉRIALISATION EXPLICITE : extraire toutes les propriétés en objet plain
-          // car les getters de RTCIceCandidate ne survivent pas à JSON.stringify
           const candidateData = {
-            candidate:        event.candidate.candidate,        // chaîne SDP complète (ESSENTIELLE)
+            candidate:        event.candidate.candidate,
             sdpMid:           event.candidate.sdpMid,
             sdpMLineIndex:    event.candidate.sdpMLineIndex,
             usernameFragment: event.candidate.usernameFragment,
-            // Champs supplémentaires pour les logs côté récepteur
             type:             event.candidate.type,
             protocol:         event.candidate.protocol,
             address:          event.candidate.address,
@@ -381,7 +324,7 @@ const useWebRTCCall = () => {
 
           socketRef.current.emit('ice-candidate', {
             roomId,
-            candidate: candidateData, // objet plain sérialisable
+            candidate: candidateData,
           });
         }
       } else {
@@ -390,7 +333,6 @@ const useWebRTCCall = () => {
       }
     };
 
-    // Changements état ICE
     pc.oniceconnectionstatechange = () => {
       const state = pc.iceConnectionState;
       console.log('🧊 ICE connection state:', state);
@@ -398,7 +340,6 @@ const useWebRTCCall = () => {
       if (state === 'connected') {
         setNetworkQuality('good');
         console.log('✅ ICE connecté - communication P2P établie');
-        console.log(`📊 Candidats utilisés: host=${candidatesCountRef.current.host}, srflx=${candidatesCountRef.current.srflx}, relay=${candidatesCountRef.current.relay}`);
       }
       if (state === 'failed') {
         console.error('❌ ICE failed - tentative de restart');
@@ -409,12 +350,10 @@ const useWebRTCCall = () => {
       }
     };
 
-    // Changements état ice gathering
     pc.onicegatheringstatechange = () => {
       console.log('🧊 ICE gathering state:', pc.iceGatheringState);
     };
 
-    // Changements état connexion globale
     pc.onconnectionstatechange = () => {
       const state = pc.connectionState;
       console.log('📡 Connection state:', state);
@@ -509,18 +448,14 @@ const useWebRTCCall = () => {
   const cleanupCall = useCallback(() => {
     console.log('🧹 Nettoyage de l\'appel');
 
-    // Timers
     stopTimer();
     stopQualityMonitor();
     clearTimeout(reconnectTimerRef.current);
     reconnectTimerRef.current = null;
 
-    // DataChannel
     dataChannelRef.current?.close();
     dataChannelRef.current = null;
 
-    // PeerConnection : on retire TOUS les handlers avant de fermer
-    // pour éviter que onconnectionstatechange déclenche d'autres effets de bord
     if (peerConnectionRef.current) {
       const pc = peerConnectionRef.current;
       pc.onconnectionstatechange    = null;
@@ -533,7 +468,6 @@ const useWebRTCCall = () => {
       peerConnectionRef.current     = null;
     }
 
-    // Streams locaux
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach(t => {
         t.stop();
@@ -542,17 +476,14 @@ const useWebRTCCall = () => {
       localStreamRef.current = null;
     }
 
-    // Stream distant
     if (remoteStreamRef.current) {
       remoteStreamRef.current.getTracks().forEach(t => t.stop());
       remoteStreamRef.current = null;
     }
 
-    // Éléments DOM
     if (localVideoRef.current)  localVideoRef.current.srcObject  = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
 
-    // Refs d'état
     callStartTimeRef.current  = null;
     roomIdRef.current         = null;
     reconnectCountRef.current = 0;
@@ -564,10 +495,6 @@ const useWebRTCCall = () => {
     setIsAudioEnabled(true);
   }, [stopTimer, stopQualityMonitor]);
 
-  /**
-   * Termine l'appel ET notifie le serveur.
-   * Retourne la durée en secondes.
-   */
   const endCallAndNotify = useCallback(({ roomId, appointmentId } = {}) => {
     const duration = getDurationSeconds();
     const room     = roomId || roomIdRef.current;
@@ -597,26 +524,22 @@ const useWebRTCCall = () => {
   // API PUBLIQUE
   // ════════════════════════════════════════════════════════════════════════════
   return {
-    // État
     callStatus,    setCallStatus,
     isVideoEnabled, isAudioEnabled,
     networkQuality,
     error,         setError,
     callDuration,
-    iceDebug,      // Pour affichage diagnostic
+    iceDebug,
 
-    // Refs DOM
     localVideoRef,
     remoteVideoRef,
 
-    // Refs internes (lecture seule pour les composants)
     socketRef,
     peerConnectionRef,
     localStreamRef,
     remoteStreamRef,
     onMessageRef,
 
-    // Méthodes
     initSocket,
     getLocalStream,
     createPeerConnection,

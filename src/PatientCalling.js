@@ -16,11 +16,11 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 import useWebRTCCall from './useWebRTCCall';
 import useNotificationSoundTeleconsultation from './useNotificationSoundTeleconsultation';
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
-const api = axios.create({ baseURL: API_URL });
+const api = axios.create({ baseURL: `${API_BASE_URL}` });
 api.interceptors.request.use(cfg => {
   const token = localStorage.getItem('token');
   if (token) cfg.headers.Authorization = `Bearer ${token}`;

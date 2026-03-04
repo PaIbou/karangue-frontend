@@ -1,5 +1,6 @@
 // useDocumentUpload.js - Gestion optimisée de l'upload
 import { useState } from 'react';
+import { API_BASE_URL } from './config';
 
 export const useDocumentUpload = () => {
   const [isUploading, setIsUploading] = useState(false);
@@ -48,7 +49,7 @@ export const useDocumentUpload = () => {
           resolve({ success: false, error: 'Erreur réseau' });
         });
 
-        xhr.open('POST', 'http://localhost:5000/api/documents/upload');
+        xhr.open('POST', `${API_BASE_URL}/documents/upload`);
         xhr.setRequestHeader('Authorization', `Bearer ${token}`);
         xhr.send(formData);
       });

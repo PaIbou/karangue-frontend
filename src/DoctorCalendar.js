@@ -1,6 +1,7 @@
 // DoctorCalendar.js - VERSION COMPLÈTE AVEC GESTION DES INDISPONIBILITÉS ET CRÉATION DE CRÉNEAUX
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 import { 
   format, 
   startOfMonth, 
@@ -60,13 +61,13 @@ const DoctorCalendar = () => {
       }
 
       // Charger les rendez-vous
-      const appointmentsRes = await axios.get('http://localhost:5000/api/appointments/doctor-appointments', {
+      const appointmentsRes = await axios.get(`${API_BASE_URL}/appointments/doctor-appointments`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setAppointments(appointmentsRes.data);
 
       // Charger les indisponibilités
-      const unavailabilitiesRes = await axios.get('http://localhost:5000/api/unavailabilities/doctor?filter=future', {
+      const unavailabilitiesRes = await axios.get(`${API_BASE_URL}/unavailabilities/doctor?filter=future`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setUnavailabilities(unavailabilitiesRes.data);
@@ -137,7 +138,7 @@ const DoctorCalendar = () => {
       }
 
       await axios.post(
-        'http://localhost:5000/api/appointments/create', 
+        `${API_BASE_URL}/appointments/create`, 
         { date: utcDate }, 
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -171,7 +172,7 @@ const DoctorCalendar = () => {
       const endDateTime = `${unavailabilityForm.endDate}T${unavailabilityForm.endTime}:00`;
       
       const response = await axios.post(
-        'http://localhost:5000/api/unavailabilities/create',
+        `${API_BASE_URL}/unavailabilities/create`,
         {
           startDate: new Date(startDateTime).toISOString(),
           endDate: new Date(endDateTime).toISOString(),
@@ -223,7 +224,7 @@ const DoctorCalendar = () => {
             
             const token = getAuthToken();
             const response = await axios.post(
-              'http://localhost:5000/api/unavailabilities/create',
+              `${API_BASE_URL}/unavailabilities/create`,
               {
                 startDate: new Date(startDateTime).toISOString(),
                 endDate: new Date(endDateTime).toISOString(),
@@ -258,7 +259,7 @@ const DoctorCalendar = () => {
     
     try {
       const token = getAuthToken();
-      await axios.delete(`http://localhost:5000/api/unavailabilities/${id}`, {
+      await axios.delete(`${API_BASE_URL}/unavailabilities/${id}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       showMessage('✅ Indisponibilité supprimée', 'success');

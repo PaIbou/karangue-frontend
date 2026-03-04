@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 
 const ForgotPasswordPage = () => {
   const [email, setEmail] = useState('');
@@ -21,7 +22,7 @@ const ForgotPasswordPage = () => {
     }
 
     try {
-      const res = await axios.post('http://localhost:5000/api/auth/forgot-password', { email });
+      const res = await axios.post(`${API_BASE_URL}/auth/forgot-password`, { email });
       setMessage('✅ ' + res.data.msg);
       setIsSubmitted(true);
     } catch (error) {

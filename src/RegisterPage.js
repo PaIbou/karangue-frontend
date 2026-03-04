@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 
 const RegisterPage = () => {
   const navigate = useNavigate();
@@ -156,8 +157,8 @@ const RegisterPage = () => {
 
     console.log('Données envoyées au backend:', body);
 
-    // Appel API vers le backend
-    const res = await axios.post('http://localhost:5000/api/auth/register', body, config);
+    // Appel API vers le backend avec l'URL configurable
+    const res = await axios.post(`${API_BASE_URL}/auth/register`, body, config);
 
     console.log('Inscription réussie:', res.data);
     setMessage('✅ Inscription réussie ! Un email de vérification a été envoyé. Vérifiez votre boîte mail (et vos spams) pour activer votre compte avant de vous connecter.');
@@ -185,7 +186,7 @@ const RegisterPage = () => {
         setMessage(`❌ Erreur (${status}): ${JSON.stringify(data) || 'Erreur inconnue'}`);
       }
     } else if (err.request) {
-      setMessage('❌ Impossible de contacter le serveur. Vérifiez que votre backend est démarré sur le port 5000.');
+      setMessage('❌ Impossible de contacter le serveur. Vérifiez que votre backend est démarré.');
     } else {
       setMessage(`❌ Erreur: ${err.message}`);
     }

@@ -37,6 +37,7 @@ import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import CloseIcon from '@mui/icons-material/Close';
 import PrintIcon from '@mui/icons-material/Print';
+import { API_BASE_URL } from './config';
 
 /**
  * 🎯 Composant principal du dossier médical patient - VERSION PRODUCTION
@@ -76,7 +77,7 @@ const PatientMedicalProfile = ({
     get: async (url) => {
       const token = localStorage.getItem('token');
       const response = await fetch(
-        `${process.env.REACT_APP_API_URL || 'http://localhost:5000/api'}${url}`,
+        `${API_BASE_URL}${url}`,
         {
           headers: {
             'Authorization': `Bearer ${token}`,
@@ -209,7 +210,7 @@ const PatientMedicalProfile = ({
     
     try {
       const token = localStorage.getItem('token');
-      const response = await fetch(`http://localhost:5000/api/prescriptions/${prescriptionId}`, {
+      const response = await fetch(`${API_BASE_URL}/prescriptions/${prescriptionId}`, {
         method: 'GET',
         headers: {
           'Authorization': `Bearer ${token}`,

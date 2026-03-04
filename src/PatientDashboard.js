@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 import PatientMessaging from './PatientMessaging';
 import PatientCalling from './PatientCalling';
 import PatientPrescriptions from './PatientPrescriptions';
@@ -12,7 +13,7 @@ import { useNotificationSound } from './useNotificationSound';
 
 // Configuration Axios centralisée avec timeout
 const api = axios.create({
-  baseURL: 'http://localhost:5000/api',
+  baseURL: `${API_BASE_URL}`,
   timeout: 30000,
   headers: {
     'Content-Type': 'application/json'

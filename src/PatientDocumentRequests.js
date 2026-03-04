@@ -34,6 +34,7 @@ import {
   Warning
 } from '@mui/icons-material';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 
 const PatientDocumentRequests = ({ doctors }) => {
   const [requests, setRequests] = useState([]);
@@ -82,7 +83,7 @@ const PatientDocumentRequests = ({ doctors }) => {
     try {
       const token = localStorage.getItem('token');
       const response = await axios.get(
-        'http://localhost:5000/api/document-requests/patient/me',
+        `${API_BASE_URL}/document-requests/patient/me`,
         {
           headers: { 'x-auth-token': token }
         }
@@ -113,7 +114,7 @@ const PatientDocumentRequests = ({ doctors }) => {
     try {
       const token = localStorage.getItem('token');
       await axios.post(
-        'http://localhost:5000/api/document-requests',
+        `${API_BASE_URL}/document-requests`,
         formData,
         {
           headers: { 'x-auth-token': token }
@@ -146,7 +147,7 @@ const PatientDocumentRequests = ({ doctors }) => {
     try {
       const token = localStorage.getItem('token');
       await axios.delete(
-        `http://localhost:5000/api/document-requests/${requestId}`,
+        `${API_BASE_URL}/document-requests/${requestId}`,
         {
           headers: { 'x-auth-token': token }
         }
@@ -164,7 +165,7 @@ const PatientDocumentRequests = ({ doctors }) => {
     try {
       const token = localStorage.getItem('token');
       window.open(
-        `http://localhost:5000/api/documents/download/${documentId}?token=${token}`,
+        `${API_BASE_URL}/documents/download/${documentId}?token=${token}`,
         '_blank'
       );
     } catch (err) {

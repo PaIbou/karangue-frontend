@@ -18,9 +18,7 @@ import axios from 'axios';
 import { LiveKitRoom, VideoConference, RoomAudioRenderer } from '@livekit/components-react';
 import { VideoPresets } from 'livekit-client';
 import '@livekit/components-styles';
-
-const API_URL     = process.env.REACT_APP_API_URL     || 'http://localhost:5000/api';
-const LIVEKIT_URL = process.env.REACT_APP_LIVEKIT_URL || 'ws://localhost:7880';
+import { API_BASE_URL, LIVEKIT_URL } from '../config';
 
 const MeetingRoom = ({ session, user, onLeave }) => {
   const [token,     setToken]     = useState(null);
@@ -100,7 +98,7 @@ const MeetingRoom = ({ session, user, onLeave }) => {
       setError(null);
 
       const response = await axios.post(
-        `${API_URL}/livekit/token`,
+        `${API_BASE_URL}/livekit/token`,
         {
           roomName,
           // ✅ On envoie userId ET displayName séparément
@@ -126,7 +124,7 @@ const MeetingRoom = ({ session, user, onLeave }) => {
     } finally {
       setIsLoading(false);
     }
-  }, [roomName, userId, displayName, authToken]);
+  }, [roomName, userId, displayName, authToken, session]);
 
   useEffect(() => {
     fetchToken();

@@ -24,10 +24,9 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 
-const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
-
-const api = axios.create({ baseURL: API_BASE, timeout: 15000 });
+const api = axios.create({ baseURL: `${API_BASE_URL}`, timeout: 15000 });
 api.interceptors.request.use(cfg => {
   const t = localStorage.getItem('token');
   if (t) cfg.headers.Authorization = `Bearer ${t}`;

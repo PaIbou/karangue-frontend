@@ -18,6 +18,7 @@ import {
 } from '@mui/material';
 import { CloudUpload, Description } from '@mui/icons-material';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 
 const PatientUpload = ({ onUploadSuccess }) => {
   const [formData, setFormData] = useState({
@@ -94,7 +95,7 @@ const PatientUpload = ({ onUploadSuccess }) => {
       uploadData.append('uploadedByPatient', 'true'); // Marquer comme uploadé par le patient
 
       const response = await axios.post(
-        'http://localhost:5000/api/documents/upload-patient',
+        `${API_BASE_URL}/documents/upload-patient`,
         uploadData,
         {
           headers: {

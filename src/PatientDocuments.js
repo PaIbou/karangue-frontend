@@ -14,10 +14,10 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 
 const PatientDocuments = () => {
   // ===== CONFIGURATIONS =====
-  const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
   const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
   const ALLOWED_TYPES = [
     'application/pdf',

@@ -1,10 +1,11 @@
 // PatientMessaging.js — Interface de messagerie patient, version professionnelle v3
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 import { useNotificationSound } from './useNotificationSound';
 
 // ─── Constantes ────────────────────────────────────────────────────────────────
-const API_BASE = 'http://localhost:5000/api/messages';
+const API_BASE = `${API_BASE_URL}/messages`;
 const POLLING_INTERVAL = 5000;
 const TYPING_TIMEOUT = 2500;
 const MAX_ATTACHMENT_SIZE_MB = 10;

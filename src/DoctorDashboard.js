@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import DoctorMessaging from './DoctorMessaging';
@@ -14,7 +15,7 @@ import CommunicationRoom from './communication/CommunicationRoom';
 
 // Configuration Axios centralisée avec timeout
 const api = axios.create({
-  baseURL: 'http://localhost:5000/api',
+  baseURL: `${API_BASE_URL}`,
   timeout: 30000, // 30 secondes (correspond à votre variable d'env)
   headers: {
     'Content-Type': 'application/json'

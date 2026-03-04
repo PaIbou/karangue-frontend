@@ -8,11 +8,11 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 import PrescriptionView from './PrescriptionView';
 
 const DoctorPrescriptions = ({ initialPatientId = null }) => {
   // ===== CONSTANTES ET CONFIGURATIONS =====
-  const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
   
   // Base de données complète des médicaments
   const MEDICAMENTS_DB = [

@@ -4,6 +4,7 @@
 
 import { useEffect, useCallback, useRef } from 'react';
 import io from 'socket.io-client';
+import { SOCKET_URL } from '../config';
 
 /**
  * Hook avancé pour la synchronisation temps réel des sessions
@@ -112,9 +113,7 @@ const useCommunicationSync = ({
 
     log('Initialisation Socket.IO...');
     
-    const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:5000';
-    
-    const socket = io(`${apiUrl}/communications`, {
+    const socket = io(`${SOCKET_URL}/communications`, {
       transports: ['polling', 'websocket'],
       reconnection: true,
       reconnectionDelay: 1000,

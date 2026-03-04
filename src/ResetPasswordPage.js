@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 
 const ResetPasswordPage = () => {
   const [searchParams] = useSearchParams();
@@ -59,7 +60,7 @@ const ResetPasswordPage = () => {
     }
 
     try {
-      const res = await axios.post('http://localhost:5000/api/auth/reset-password', {
+      const res = await axios.post(`${API_BASE_URL}/auth/reset-password`, {
         token,
         newPassword: formData.newPassword
       });

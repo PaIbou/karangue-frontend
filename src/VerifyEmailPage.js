@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 
 const VerifyEmailPage = () => {
   const [searchParams] = useSearchParams();
@@ -25,7 +26,7 @@ const VerifyEmailPage = () => {
       }
 
       try {
-        const res = await axios.get(`http://localhost:5000/api/auth/verify-email?token=${token}`);
+        const res = await axios.get(`${API_BASE_URL}/auth/verify-email?token=${token}`);
         setStatus('success');
         setMessage(res.data.msg);
         

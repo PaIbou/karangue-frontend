@@ -618,6 +618,7 @@ const CommunicationRoom = ({ user }) => {
     }
   }, [showMessage]);
 
+  // ✅ CORRIGÉ: createSession avec toutes les dépendances
   const createSession = useCallback(async () => {
     if (!newSessionTitle.trim()) {
       showMessage('Veuillez entrer un titre', 'warning');
@@ -676,7 +677,16 @@ const CommunicationRoom = ({ user }) => {
     } finally {
       setIsCreating(false);
     }
-  }, [newSessionTitle, newSessionDescription, newSessionType, userRole, showMessage]);
+  }, [
+    newSessionTitle, 
+    newSessionDescription, 
+    newSessionType, 
+    newSessionAccessType, // ✅ Ajouté
+    userRole, 
+    user?.userType,      // ✅ Ajouté
+    showMessage, 
+    joinRoom
+  ]);
 
   const joinRoom = useCallback(async (session) => {
     setIsConnecting(true);

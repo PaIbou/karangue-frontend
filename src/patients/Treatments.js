@@ -62,6 +62,7 @@ import DateRangeIcon from '@mui/icons-material/DateRange';
 import DeleteIcon from '@mui/icons-material/Delete';
 import HistoryIcon from '@mui/icons-material/History';
 import axios from 'axios';
+import { API_BASE_URL } from '../config';
 
 // ==================== CONSTANTES ====================
 const ADMINISTRATION_ROUTES = [
@@ -420,14 +421,9 @@ const AddNoteDialog = ({ open, onClose, treatment, patientId, onSuccess, showSna
     setLoading(true);
     try {
       const token = localStorage.getItem('token');
-      // await axios.patch(
-      //   `http://localhost:5000/api/treatments/${patientId}/${treatment._id}/notes`,
-      //   { note: note.trim() },
-      //   { headers: { Authorization: `Bearer ${token}` } }
-      // );
 
       await axios.patch(
-        `http://localhost:5000/api/patients/${patientId}/treatments/${treatment._id}/notes`,
+        `${API_BASE_URL}/patients/${patientId}/treatments/${treatment._id}/notes`,
         { note: note.trim() },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -496,17 +492,9 @@ const StopTreatmentDialog = ({ open, onClose, treatment, patientId, onSuccess, s
     setLoading(true);
     try {
       const token = localStorage.getItem('token');
-      // await axios.patch(
-      //   `http://localhost:5000/api/treatments/${patientId}/${treatment._id}/status`,
-      //   { 
-      //     status: 'stopped',
-      //     reason: reason.trim() || 'Arrêt prématuré par le médecin'
-      //   },
-      //   { headers: { Authorization: `Bearer ${token}` } }
-      // );
 
       await axios.patch(
-        `http://localhost:5000/api/patients/${patientId}/treatments/${treatment._id}/status`,
+        `${API_BASE_URL}/patients/${patientId}/treatments/${treatment._id}/status`,
         { status: 'stopped', reason: reason.trim() || 'Arrêt prématuré par le médecin' },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -594,17 +582,9 @@ const ExtendTreatmentDialog = ({ open, onClose, treatment, patientId, onSuccess,
     setLoading(true);
     try {
       const token = localStorage.getItem('token');
-      // await axios.patch(
-      //   `http://localhost:5000/api/treatments/${patientId}/${treatment._id}/extend`,
-      //   { 
-      //     newEndDate,
-      //     reason: reason.trim() || 'Prolongation du traitement'
-      //   },
-      //   { headers: { Authorization: `Bearer ${token}` } }
-      // );
 
       await axios.patch(
-        `http://localhost:5000/api/patients/${patientId}/treatments/${treatment._id}/extend`,
+        `${API_BASE_URL}/patients/${patientId}/treatments/${treatment._id}/extend`,
         { newEndDate, reason: reason.trim() || 'Prolongation du traitement' },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -1342,7 +1322,7 @@ const Treatments = ({
     try {
       const token = localStorage.getItem('token');
       const res = await axios.get(
-        `http://localhost:5000/api/prescriptions/${treatment.prescriptionId}`,
+        `${API_BASE_URL}/prescriptions/${treatment.prescriptionId}`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       

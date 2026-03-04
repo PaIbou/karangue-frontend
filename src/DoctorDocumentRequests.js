@@ -32,6 +32,7 @@ import {
   Upload
 } from '@mui/icons-material';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 
 const DoctorDocumentRequests = ({ onUploadForRequest }) => {
   const [requests, setRequests] = useState([]);
@@ -78,8 +79,8 @@ const DoctorDocumentRequests = ({ onUploadForRequest }) => {
     try {
       const token = localStorage.getItem('token');
       const url = status 
-        ? `http://localhost:5000/api/document-requests/doctor?status=${status}`
-        : 'http://localhost:5000/api/document-requests/doctor';
+        ? `${API_BASE_URL}/document-requests/doctor?status=${status}`
+        : `${API_BASE_URL}/document-requests/doctor`;
       
       const response = await axios.get(url, {
         headers: { 'x-auth-token': token }
@@ -97,7 +98,7 @@ const DoctorDocumentRequests = ({ onUploadForRequest }) => {
     try {
       const token = localStorage.getItem('token');
       const response = await axios.get(
-        'http://localhost:5000/api/document-requests/doctor/pending-count',
+        `${API_BASE_URL}/document-requests/doctor/pending-count`,
         {
           headers: { 'x-auth-token': token }
         }
@@ -132,7 +133,7 @@ const DoctorDocumentRequests = ({ onUploadForRequest }) => {
     try {
       const token = localStorage.getItem('token');
       await axios.put(
-        `http://localhost:5000/api/document-requests/${selectedRequest._id}/approve`,
+        `${API_BASE_URL}/document-requests/${selectedRequest._id}/approve`,
         { message: responseMessage },
         {
           headers: { 'x-auth-token': token }
@@ -160,7 +161,7 @@ const DoctorDocumentRequests = ({ onUploadForRequest }) => {
     try {
       const token = localStorage.getItem('token');
       await axios.put(
-        `http://localhost:5000/api/document-requests/${selectedRequest._id}/reject`,
+        `${API_BASE_URL}/document-requests/${selectedRequest._id}/reject`,
         { message: responseMessage },
         {
           headers: { 'x-auth-token': token }

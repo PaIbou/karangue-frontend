@@ -10,6 +10,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from './config';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import PrescriptionView from './PrescriptionView';
@@ -44,7 +45,6 @@ const PatientPrescriptions = () => {
   const isMountedRef = useRef(true);
 
   // ===== CONFIG =====
-  const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
   // ===== CLEANUP ON UNMOUNT =====
   useEffect(() => {

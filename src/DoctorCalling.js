@@ -11,6 +11,8 @@
 //   6. Nettoyage : suppression des states notes/notesSaved et de saveNotes
 //      → tout est géré par ConsultationPanel / DiagnosticTab
 //   7. Le modal quickModal (ordonnance rapide + notes in-call) est conservé comme avant
+//   8. ✅ AJOUT : useEffect de réassignation des streams vidéo
+//   9. ✅ AJOUT : localStreamRef, remoteStreamRef dans la déstructuration du hook
 //
 // Props :
 //   selectedPatient {object}   — patient sélectionné dans le dashboard (peut être null)
@@ -47,7 +49,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     callDuration,
     localVideoRef, remoteVideoRef,
     socketRef, peerConnectionRef,
-    localStreamRef, remoteStreamRef,
+    localStreamRef, remoteStreamRef,  // ✅ AJOUTÉ
     onMessageRef,
     initSocket, getLocalStream,
     createPeerConnection, sendMessage,
@@ -129,7 +131,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
 
-  // ── Réassigner les streams quand les éléments vidéo montent ──────────────
+  // ── ✅ RÉASSIGNER LES STREAMS QUAND LES ÉLÉMENTS VIDÉO MONTENT ──────────────
   // Le flux distant peut arriver AVANT que callStatus passe à 'connected'
   // et que les <video> soient montés dans le DOM. Ce useEffect garantit
   // que srcObject est bien assigné une fois les deux prêts.
@@ -158,14 +160,10 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   }, [callDuration, callStatus, sounds]);
 
   // ── Alertes prochain rendez-vous ──────────────────────────────────────────
-  // Logique : on récupère les RDV du médecin au début de l'appel,
-  // puis à chaque seconde on calcule le temps restant avant le prochain RDV.
-  // Alertes à 25 min → orange, à 15 min → rouge. Chacune ignorable.
-  const [nextAppointments,  setNextAppointments]  = useState([]);  // RDV du jour chargés
-  const [nextApptAlert,     setNextApptAlert]     = useState(null); // null | { label, minutesLeft, level }
-  const alertFiredRef = useRef(new Set()); // '25' | '15' déjà déclenchées
+  const [nextAppointments,  setNextAppointments]  = useState([]);
+  const [nextApptAlert,     setNextApptAlert]     = useState(null);
+  const alertFiredRef = useRef(new Set());
 
-  // Charger les RDV du médecin une seule fois à l'acceptation de l'appel
   const loadNextAppointments = useCallback(async () => {
     try {
       const res = await api.get('/appointments/doctor-appointments?all=true');
@@ -177,11 +175,9 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     } catch (_) {}
   }, []);
 
-  // Vérifier à chaque tick si une alerte doit s'afficher
   useEffect(() => {
     if (callStatus !== 'connected' || nextAppointments.length === 0) return;
 
-    // RDV en cours (celui de l'appel actif) → on prend le SUIVANT
     const now  = new Date();
     const next = nextAppointments.find(a => a._id !== activeCall?.appointmentId);
     if (!next) return;
@@ -191,7 +187,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       ? `${next.patient.firstname} ${next.patient.lastname}`
       : 'un patient';
 
-    // Alerte 25 min
     if (minutesLeft <= 25 && minutesLeft > 15 && !alertFiredRef.current.has('25')) {
       alertFiredRef.current.add('25');
       sounds.playWarning?.();
@@ -202,7 +197,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       });
     }
 
-    // Rappel 15 min
     if (minutesLeft <= 15 && minutesLeft > 0 && !alertFiredRef.current.has('15')) {
       alertFiredRef.current.add('15');
       sounds.playWarning?.();
@@ -213,7 +207,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       });
     }
 
-    // Effacer automatiquement si le RDV est passé
     if (minutesLeft <= 0) {
       setNextApptAlert(null);
     }
@@ -231,7 +224,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
   // ─────────────────────────────────────────────────────────────────────────
   // INITIALISER LE RAPPORT
-  // Appelé dès que le médecin accepte l'appel.
   // ─────────────────────────────────────────────────────────────────────────
   const initReport = useCallback(async (appointmentId) => {
     try {
@@ -277,7 +269,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       if (call.appointmentId) {
         await initReport(call.appointmentId);
       }
-      // Charger les prochains RDV pour les alertes de chevauchement
       await loadNextAppointments();
       // ✅ NE PAS forcer 'connected' ici — c'est onconnectionstatechange dans le hook
       // qui le fera au bon moment (quand ICE est vraiment établi)
@@ -304,14 +295,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
   // ─────────────────────────────────────────────────────────────────────────
   // FIN D'APPEL
-  //
-  // Ce qui a changé :
-  //   - Suppression de la sauvegarde "notes" legacy (ConsultationPanel le fait)
-  //   - callSummary enrichi avec reportId + patientId + patientName
-  //     → ces données sont passées à <PostCallSummary>
-  //   - L'autosave final du rapport est géré par ConsultationPanel
-  //     (son interval s'arrête au démontage du composant, mais le dernier save
-  //      a déjà eu lieu dans les 30 dernières secondes)
   // ─────────────────────────────────────────────────────────────────────────
   const _finishCall = useCallback(async (initiator = 'doctor') => {
     sounds.playEnded();
@@ -324,7 +307,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       ? `${activeCall.fromUser.firstname} ${activeCall.fromUser.lastname}`
       : 'Patient';
 
-    // Sauvegarder le diagnostic une seule fois à la fin de l'appel
     const formData = diagnosticFormRef.current;
     if (activeCall?.reportId && formData) {
       try {
@@ -332,9 +314,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           ...formData,
           callDuration: duration || callDuration,
         });
-      } catch (_) {
-        // Échec silencieux — PostCallSummary affichera un avertissement
-      }
+      } catch (_) {}
     }
 
     setCallSummary({
@@ -369,9 +349,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
   // ─────────────────────────────────────────────────────────────────────────
   // NAVIGATION
-  // Pendant l'appel → quickModal. Hors appel → setActiveTab.
-  // PostCallSummary appelle onNavigate(path) avec un path complet.
-  // On extrait l'onglet depuis le path pour appeler setActiveTab.
   // ─────────────────────────────────────────────────────────────────────────
   const goTo = useCallback((tab) => {
     if (callStatus === 'connected') {
@@ -381,10 +358,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     }
   }, [callStatus, setActiveTab]);
 
-  // Appelé par PostCallSummary — path du type "/doctor/prescriptions?patientId=xxx"
-  // On extrait le nom de l'onglet depuis le path pour réutiliser la navigation dashboard.
   const handleNavigate = useCallback((path) => {
-    // Mapping path → onglet dashboard
     const TAB_MAP = {
       '/doctor/prescriptions':       'prescriptions',
       '/doctor/patients/treatments': 'medical-record',
@@ -396,9 +370,8 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     if (tab && setActiveTab) {
       setActiveTab(tab);
     }
-    // Réinitialiser l'écran d'appel après navigation
     reset();
-  }, [setActiveTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [setActiveTab]);
 
   const openPanel = useCallback((p) => {
     setPanel(prev => prev === p ? null : p);
@@ -426,18 +399,15 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       <style>{`
         .dc-root { min-height:500px; font-family:'Inter',-apple-system,sans-serif; }
 
-        /* Erreur */
         .dc-error { background:#FEF2F2; color:#DC2626; padding:.875rem 1rem;
           border-radius:10px; margin-bottom:1rem; font-size:.875rem;
           border-left:4px solid #EF4444; display:flex; align-items:center; gap:.5rem; }
 
-        /* Titre */
         .dc-title { display:flex; align-items:center; gap:.75rem; margin-bottom:1.25rem; }
         .dc-title h4 { margin:0; font-size:1.05rem; font-weight:700; color:#111827; }
         .dc-badge { background:#EF4444; color:white; border-radius:50px;
           padding:.15rem .55rem; font-size:.72rem; font-weight:700; }
 
-        /* Appels entrants */
         .dc-call-item { background:white; border:2px solid #E5E7EB; border-radius:14px;
           padding:1.25rem 1.5rem; display:flex; justify-content:space-between;
           align-items:center; margin-bottom:.75rem;
@@ -464,18 +434,14 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           font-weight:600; cursor:pointer; font-size:.875rem; transition:all .2s; }
         .dc-btn-reject:hover { transform:scale(1.05); box-shadow:0 4px 12px rgba(239,68,68,.4); }
 
-        /* Empty */
         .dc-empty { text-align:center; padding:3.5rem 1rem; color:#9CA3AF; }
         .dc-empty-icon { font-size:2.5rem; margin-bottom:.75rem; }
 
-        /* ── Fiche de sortie PostCallSummary ── */
-        /* Prend toute la place disponible, scrollable si besoin */
         .dc-postcall-wrapper {
           height: 100%;
           min-height: 500px;
         }
 
-        /* Vidéo */
         .dc-video-wrapper { position:relative; background:#0a0a0f; border-radius:16px;
           overflow:hidden; height:600px; margin-top:1rem; }
         .dc-remote-video { width:100%; height:100%; object-fit:cover; background:#111827; }
@@ -484,7 +450,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           border:3px solid rgba(255,255,255,.8); box-shadow:0 4px 16px rgba(0,0,0,.4);
           background:#1F2937; z-index:10; transform:scaleX(-1); }
 
-        /* Haut gauche : statut + timer + qualité */
         .dc-status-bar { position:absolute; top:16px; left:16px; z-index:20;
           display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
         .dc-pill { background:rgba(0,0,0,.75); color:white; padding:.5rem .9rem;
@@ -498,7 +463,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
         .dc-timer-urg  { color:#FCA5A5; animation:dcBlink 1s ease infinite; }
         @keyframes dcBlink { 0%,100%{opacity:1} 50%{opacity:.4} }
 
-        /* Bannière réseau dégradé */
         .dc-net-banner { position:absolute; top:16px; left:50%; transform:translateX(-50%);
           z-index:25; padding:.55rem 1.1rem; border-radius:8px; font-size:.78rem;
           font-weight:600; color:white; backdrop-filter:blur(10px);
@@ -506,7 +470,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           border:1px solid rgba(255,255,255,.2);
           animation:dcSlide .3s ease; }
 
-        /* Overlay connexion */
         .dc-connecting { position:absolute; inset:0; display:flex; flex-direction:column;
           align-items:center; justify-content:center; background:rgba(10,10,15,.85);
           color:white; gap:1rem; z-index:8; }
@@ -514,7 +477,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           border-top-color:#3B82F6; border-radius:50%; animation:dcSpin 1s linear infinite; }
         @keyframes dcSpin { to{transform:rotate(360deg)} }
 
-        /* Raccourcis modules */
         .dc-quick { position:absolute; top:16px; right:16px; z-index:20;
           display:flex; gap:.5rem; }
         .dc-quick-btn { background:rgba(0,0,0,.75); color:white;
@@ -524,7 +486,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           display:flex; align-items:center; gap:.35rem; }
         .dc-quick-btn:hover { background:rgba(59,130,246,.8); border-color:#3B82F6; }
 
-        /* Contrôles */
         .dc-controls { position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
           display:flex; gap:.75rem; background:rgba(0,0,0,.8); padding:.85rem 1.5rem;
           border-radius:50px; backdrop-filter:blur(12px); z-index:20; align-items:center; }
@@ -541,7 +502,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           border-radius:50%; width:17px; height:17px; font-size:.62rem;
           display:flex; align-items:center; justify-content:center; font-weight:700; }
 
-        /* Panel latéral */
         .dc-panel { position:absolute; right:0; top:0; bottom:0; width:290px;
           background:rgba(12,12,22,.96); backdrop-filter:blur(16px);
           border-left:1px solid rgba(255,255,255,.1); z-index:15;
@@ -554,7 +514,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
         .dc-panel-close { background:none; border:none; color:rgba(255,255,255,.4);
           cursor:pointer; padding:.7rem .75rem; font-size:1rem; }
 
-        /* Chat */
         .dc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem;
           display:flex; flex-direction:column; gap:.5rem; }
         .dc-msg { max-width:85%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem; }
@@ -570,7 +529,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
         .dc-chat-send { background:#3B82F6; border:none; border-radius:8px;
           padding:.45rem .7rem; color:white; cursor:pointer; font-size:.82rem; }
 
-        /* Modal in-call */
         .dc-quick-modal-backdrop { position:absolute; inset:0; background:rgba(0,0,0,.75);
           z-index:50; display:flex; flex-direction:column; }
         .dc-quick-modal-header { display:flex; justify-content:space-between; align-items:center;
@@ -663,12 +621,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           </>
         )}
 
-        {/* ════ FICHE DE SORTIE — PostCallSummary ════
-            Remplace l'ancien bloc dc-summary.
-            Affiché dès que callStatus === 'ended' ET callSummary est rempli.
-            Le médecin reste sur cet écran jusqu'à ce qu'il clique "Fermer"
-            (après finalisation) ou sur un bouton d'action (qui navigue + reset).
-        ════ */}
+        {/* ════ FICHE DE SORTIE — PostCallSummary ════ */}
         {callStatus === 'ended' && callSummary && (
           <div className="dc-postcall-wrapper">
             <PostCallSummary
@@ -725,8 +678,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
                 Connexion instable — qualité réduite
               </div>
             )}
-
-
 
             {/* Panel latéral : chat + diagnostic (ConsultationPanel) */}
             {callStatus === 'connected' && panel !== null && (

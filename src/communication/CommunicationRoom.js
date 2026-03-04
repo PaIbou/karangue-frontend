@@ -4376,3 +4376,5 @@ const CommunicationRoom = ({ user }) => {
     </div>
   )
 };
+
+export default CommunicationRoom;

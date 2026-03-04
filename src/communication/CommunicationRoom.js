@@ -619,75 +619,6 @@ const CommunicationRoom = ({ user }) => {
   }, [showMessage]);
 
   // ✅ CORRIGÉ: createSession avec toutes les dépendances
-  const createSession = useCallback(async () => {
-    if (!newSessionTitle.trim()) {
-      showMessage('Veuillez entrer un titre', 'warning');
-      return;
-    }
-
-    setIsCreating(true);
-    try {
-      const token = localStorage.getItem('token');
-      const res = await axios.post(
-        `${API_BASE_URL}/communications/sessions`,
-        {
-          title: newSessionTitle,
-          description: newSessionDescription,
-          sessionType: newSessionType,
-          mediaType: 'mixed',
-          // ✅ FIX : respecter les limites selon le userType du serveur
-          // patient → 10 max, medecin → 50 max, admin → 1000 max
-          maxParticipants: newSessionType === 'one-to-one' ? 2 : 
-                          user?.userType === 'admin' ? 1000 :
-                          user?.userType === 'medecin' ? 50 : 10,
-          accessType: newSessionAccessType, // ✅ Choix de l'utilisateur
-          category: 'medical',
-          settings: {
-            allowScreenSharing: true,
-            allowRecording: true,
-            allowChat: true,
-            requireAuth: true,
-            allowRaiseHand: true,
-            autoMuteOnJoin: false,
-            waitingRoom: userRole === 'host' // Salle d'attente activée pour les médecins
-          }
-        },
-        { 
-          headers: { Authorization: `Bearer ${token}` },
-          timeout: 15000
-        }
-      );
-
-      const createdSession = res.data.data.session;
-      setSelectedSession(createdSession);
-      currentSessionRef.current = createdSession;
-      setShowCreateModal(false);
-      setNewSessionTitle('');
-      setNewSessionDescription('');
-      showMessage('Conférence créée avec succès', 'success');
-      if (newSessionAccessType === 'link_only' && createdSession.joinCode) {
-        setCreatedJoinCode(createdSession.joinCode);
-        // Ne pas joindre tout de suite - attendre que le createur ferme le modal du code
-      } else {
-        joinRoom(createdSession);
-      }
-    } catch (error) {
-      console.error('Erreur création session:', error);
-      showMessage('Erreur lors de la création', 'error');
-    } finally {
-      setIsCreating(false);
-    }
-  }, [
-    newSessionTitle, 
-    newSessionDescription, 
-    newSessionType, 
-    newSessionAccessType, // ✅ Ajouté
-    userRole, 
-    user?.userType,      // ✅ Ajouté
-    showMessage, 
-    joinRoom
-  ]);
-
   const joinRoom = useCallback(async (session) => {
     setIsConnecting(true);
     try {
@@ -1831,6 +1762,76 @@ const CommunicationRoom = ({ user }) => {
   }, [localStream, isVideoEnabled, isScreenSharing, user, showMessage]);
 
   // Gestion sortie
+
+  const createSession = useCallback(async () => {
+    if (!newSessionTitle.trim()) {
+      showMessage('Veuillez entrer un titre', 'warning');
+      return;
+    }
+
+    setIsCreating(true);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.post(
+        `${API_BASE_URL}/communications/sessions`,
+        {
+          title: newSessionTitle,
+          description: newSessionDescription,
+          sessionType: newSessionType,
+          mediaType: 'mixed',
+          // ✅ FIX : respecter les limites selon le userType du serveur
+          // patient → 10 max, medecin → 50 max, admin → 1000 max
+          maxParticipants: newSessionType === 'one-to-one' ? 2 : 
+                          user?.userType === 'admin' ? 1000 :
+                          user?.userType === 'medecin' ? 50 : 10,
+          accessType: newSessionAccessType, // ✅ Choix de l'utilisateur
+          category: 'medical',
+          settings: {
+            allowScreenSharing: true,
+            allowRecording: true,
+            allowChat: true,
+            requireAuth: true,
+            allowRaiseHand: true,
+            autoMuteOnJoin: false,
+            waitingRoom: userRole === 'host' // Salle d'attente activée pour les médecins
+          }
+        },
+        { 
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 15000
+        }
+      );
+
+      const createdSession = res.data.data.session;
+      setSelectedSession(createdSession);
+      currentSessionRef.current = createdSession;
+      setShowCreateModal(false);
+      setNewSessionTitle('');
+      setNewSessionDescription('');
+      showMessage('Conférence créée avec succès', 'success');
+      if (newSessionAccessType === 'link_only' && createdSession.joinCode) {
+        setCreatedJoinCode(createdSession.joinCode);
+        // Ne pas joindre tout de suite - attendre que le createur ferme le modal du code
+      } else {
+        joinRoom(createdSession);
+      }
+    } catch (error) {
+      console.error('Erreur création session:', error);
+      showMessage('Erreur lors de la création', 'error');
+    } finally {
+      setIsCreating(false);
+    }
+  }, [
+    newSessionTitle, 
+    newSessionDescription, 
+    newSessionType, 
+    newSessionAccessType, // ✅ Ajouté
+    userRole, 
+    user?.userType,      // ✅ Ajouté
+    showMessage, 
+    joinRoom
+  ]);
+
   const leaveRoom = useCallback(async () => {
     cleanup();
     setIsInRoom(false);
@@ -4375,5 +4376,3 @@ const CommunicationRoom = ({ user }) => {
     </div>
   )
 };
-
-export default CommunicationRoom;

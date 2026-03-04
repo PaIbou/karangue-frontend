@@ -13,6 +13,7 @@
 //   7. Le modal quickModal (ordonnance rapide + notes in-call) est conservé comme avant
 //   8. ✅ AJOUT : useEffect de réassignation des streams vidéo
 //   9. ✅ AJOUT : localStreamRef, remoteStreamRef dans la déstructuration du hook
+//  10. ✅ AJOUT : Logs détaillés pour diagnostic ICE (candidats reçus)
 //
 // Props :
 //   selectedPatient {object}   — patient sélectionné dans le dashboard (peut être null)
@@ -55,6 +56,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     createPeerConnection, sendMessage,
     toggleVideo, toggleAudio,
     cleanupCall, endCallAndNotify, formatDuration,
+    iceDebug,  // Pour diagnostic
   } = hook;
 
   const sounds = useNotificationSoundTeleconsultation({ volume: 0.65 });
@@ -76,10 +78,12 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   const milestonesFiredRef = useRef(new Set());
 
   // Référence vers les données du formulaire diagnostic (ConsultationPanel)
-  // Lue une seule fois à la fin de l'appel pour sauvegarder le rapport
   const diagnosticFormRef = useRef(null);
 
-  // ── Init socket ───────────────────────────────────────────────────────────
+  // Stockage des candidats en attente
+  const pendingCandidatesRef = useRef([]);
+
+  // ── Init socket avec logs ICE détaillés ───────────────────────────────────
   useEffect(() => {
     const socket = initSocket();
 
@@ -92,10 +96,59 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       });
     };
 
-    const onIceCandidate = async ({ candidate }) => {
+    const onIceCandidate = async ({ candidate, from }) => {
+      console.log('📨 Candidat reçu:', {
+        type: candidate?.type,
+        protocol: candidate?.protocol,
+        address: candidate?.address,
+        from: from || 'patient',
+      });
+      
+      // Indicateur visuel selon le type reçu
+      if (candidate) {
+        let typeEmoji = '🏠';
+        if (candidate.type === 'srflx') typeEmoji = '🌐';
+        if (candidate.type === 'relay') typeEmoji = '🔄';
+        console.log(`${typeEmoji} Candidat ${candidate.type} reçu du patient`);
+      }
+
       if (peerConnectionRef.current && candidate) {
-        try { await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(candidate)); }
-        catch (_) {}
+        try { 
+          // Vérifier que la peer connection est dans un état valide
+          if (peerConnectionRef.current.signalingState === 'closed') {
+            console.warn('⚠️ PeerConnection fermée, impossible d\'ajouter le candidat');
+            return;
+          }
+          
+          // Attendre que la remote description soit définie si nécessaire
+          if (peerConnectionRef.current.signalingState === 'have-local-offer') {
+            console.log('⏳ En attente de setRemoteDescription avant d\'ajouter le candidat');
+            pendingCandidatesRef.current.push(candidate);
+            return;
+          }
+          
+          await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+          console.log('✅ Candidat ajouté avec succès');
+        }
+        catch (e) {
+          console.warn('❌ Erreur addIceCandidate:', {
+            error: e.message,
+            candidateType: candidate?.type,
+            signalingState: peerConnectionRef.current?.signalingState,
+            iceConnectionState: peerConnectionRef.current?.iceConnectionState,
+          });
+          
+          // Tentative de récupération si l'erreur est due à un mauvais timing
+          if (e.message.includes('remote description')) {
+            console.log('⚠️ Tentative de mise en attente du candidat - sera ajouté après setRemoteDescription');
+            pendingCandidatesRef.current.push(candidate);
+          }
+        }
+      } else {
+        console.warn('⚠️ Impossible d\'ajouter le candidat:', {
+          hasPeerConnection: !!peerConnectionRef.current,
+          hasCandidate: !!candidate,
+        });
       }
     };
 
@@ -114,7 +167,30 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       socket.off('call-error',   onCallError);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initSocket]);
+  }, [initSocket, _finishCall]);
+
+  // ── Gestion des candidats en attente après setRemoteDescription ───────────
+  useEffect(() => {
+    if (callStatus === 'connecting' && peerConnectionRef.current) {
+      const checkPendingCandidates = setInterval(() => {
+        if (peerConnectionRef.current?.signalingState === 'stable' && 
+            pendingCandidatesRef.current.length > 0) {
+          console.log(`📨 Traitement de ${pendingCandidatesRef.current.length} candidats en attente`);
+          pendingCandidatesRef.current.forEach(async (candidate) => {
+            try {
+              await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+              console.log('✅ Candidat en attente ajouté');
+            } catch (e) {
+              console.warn('❌ Erreur candidat en attente:', e);
+            }
+          });
+          pendingCandidatesRef.current = [];
+        }
+      }, 1000);
+      
+      return () => clearInterval(checkPendingCandidates);
+    }
+  }, [callStatus, peerConnectionRef]);
 
   // ── DataChannel messages ──────────────────────────────────────────────────
   useEffect(() => {
@@ -131,10 +207,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
 
-  // ── ✅ RÉASSIGNER LES STREAMS QUAND LES ÉLÉMENTS VIDÉO MONTENT ──────────────
-  // Le flux distant peut arriver AVANT que callStatus passe à 'connected'
-  // et que les <video> soient montés dans le DOM. Ce useEffect garantit
-  // que srcObject est bien assigné une fois les deux prêts.
+  // ── RÉASSIGNER LES STREAMS QUAND LES ÉLÉMENTS VIDÉO MONTENT ──────────────
   useEffect(() => {
     if (callStatus === 'connected') {
       if (localVideoRef.current && localStreamRef.current && !localVideoRef.current.srcObject) {
@@ -250,6 +323,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     milestonesFiredRef.current.clear();
     setPanel(null);
     setUnread(0);
+    pendingCandidatesRef.current = []; // Vider les candidats en attente
 
     socketRef.current?.emit('call-seen', { callerId: call.from });
 
@@ -386,6 +460,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     alertFiredRef.current.clear();
     setNextApptAlert(null);
     setNextAppointments([]);
+    pendingCandidatesRef.current = [];
   }, [setCallStatus]);
 
   // ─────────────────────────────────────────────────────────────────────────

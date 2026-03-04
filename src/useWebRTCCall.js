@@ -1,7 +1,7 @@
 // src/useWebRTCCall.js
 // Hook partagé utilisé par DoctorCalling ET PatientCalling
 //
-// Version avec 4 fournisseurs TURN + logs 🧊 pour diagnostic
+// Version avec 4 fournisseurs TURN + logs 🧊 pour diagnostic ICE détaillé
 //
 // Corrections :
 //   ✅ socketRef stable ne doit pas être en dépendance useCallback
@@ -11,7 +11,7 @@
 //   ✅ DataChannel : gestion erreur si dc fermé
 //   ✅ Heartbeat stoppé proprement au cleanup (clearInterval stocké en ref)
 //   ✅ 4 serveurs TURN ajoutés pour compatibilité mobile 4G / NAT symétrique
-//   ✅ Logs détaillés pour diagnostic ICE (🧊)
+//   ✅ Logs détaillés pour diagnostic ICE (🧊) avec compteurs de candidats
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import io from 'socket.io-client';
@@ -110,6 +110,9 @@ const useWebRTCCall = () => {
   const heartbeatRef       = useRef(null);
   const reconnectCountRef  = useRef(0);
   const reconnectTimerRef  = useRef(null);
+
+  // Compteurs pour les candidats ICE
+  const candidatesCountRef = useRef({ host: 0, srflx: 0, relay: 0, total: 0 });
 
   // Callback DataChannel : le composant l'injecte via onMessageRef.current = fn
   const onMessageRef = useRef(null);
@@ -302,6 +305,7 @@ const useWebRTCCall = () => {
   const createPeerConnection = useCallback((roomId, { isInitiator = false } = {}) => {
     roomIdRef.current         = roomId;
     reconnectCountRef.current = 0;
+    candidatesCountRef.current = { host: 0, srflx: 0, relay: 0, total: 0 };
     setIceDebug([]); // Reset des logs ICE
 
     console.log('🧊 Création PeerConnection avec ICE servers:', ICE_SERVERS);
@@ -327,21 +331,35 @@ const useWebRTCCall = () => {
       }
     };
 
-    // Candidats ICE sortants
+    // Candidats ICE sortants - AVEC LOGS DÉTAILLÉS
     pc.onicecandidate = (event) => {
       if (event.candidate) {
-        // Log détaillé du candidat pour diagnostic
+        // Mise à jour des compteurs
+        candidatesCountRef.current.total++;
+        if (event.candidate.type === 'host') candidatesCountRef.current.host++;
+        else if (event.candidate.type === 'srflx') candidatesCountRef.current.srflx++;
+        else if (event.candidate.type === 'relay') candidatesCountRef.current.relay++;
+        
+        // Log DÉTAILLÉ du candidat pour diagnostic
         console.log('🧊 Candidat ICE généré:', {
-          type: event.candidate.type,
-          protocol: event.candidate.protocol,
-          address: event.candidate.address,
+          type: event.candidate.type,        // host / srflx / relay
+          protocol: event.candidate.protocol, // udp / tcp
+          address: event.candidate.address,   // IP (peut être privée ou publique)
           port: event.candidate.port,
           priority: event.candidate.priority,
           foundation: event.candidate.foundation,
-          component: event.candidate.component,
-          relatedAddress: event.candidate.relatedAddress,
+          component: event.candidate.component, // RTP ou RTCP
+          relatedAddress: event.candidate.relatedAddress, // pour srflx/relay
+          relatedPort: event.candidate.relatedPort,
           tcpType: event.candidate.tcpType,
         });
+        
+        // Indicateur visuel selon le type
+        let typeEmoji = '🏠'; // host
+        if (event.candidate.type === 'srflx') typeEmoji = '🌐'; // srflx (réflexif)
+        if (event.candidate.type === 'relay') typeEmoji = '🔄'; // relay (TURN)
+        
+        console.log(`${typeEmoji} Candidat ${event.candidate.type} (${event.candidate.protocol}): ${event.candidate.address || 'N/A'}`);
         
         // Ajouter aux logs de debug
         setIceDebug(prev => [...prev, {
@@ -353,10 +371,14 @@ const useWebRTCCall = () => {
         }]);
 
         if (socketRef.current?.connected) {
-          socketRef.current.emit('ice-candidate', { roomId, candidate: event.candidate });
+          socketRef.current.emit('ice-candidate', { 
+            roomId, 
+            candidate: event.candidate 
+          });
         }
       } else {
-        console.log('🧊 Fin des candidats ICE');
+        console.log('🧊 ICE gathering terminé — tous les candidats ont été envoyés');
+        console.log(`📊 Résumé: host=${candidatesCountRef.current.host}, srflx=${candidatesCountRef.current.srflx}, relay=${candidatesCountRef.current.relay}, total=${candidatesCountRef.current.total}`);
       }
     };
 
@@ -368,6 +390,7 @@ const useWebRTCCall = () => {
       if (state === 'connected') {
         setNetworkQuality('good');
         console.log('✅ ICE connecté - communication P2P établie');
+        console.log(`📊 Candidats utilisés: host=${candidatesCountRef.current.host}, srflx=${candidatesCountRef.current.srflx}, relay=${candidatesCountRef.current.relay}`);
       }
       if (state === 'failed') {
         console.error('❌ ICE failed - tentative de restart');
@@ -525,6 +548,7 @@ const useWebRTCCall = () => {
     callStartTimeRef.current  = null;
     roomIdRef.current         = null;
     reconnectCountRef.current = 0;
+    candidatesCountRef.current = { host: 0, srflx: 0, relay: 0, total: 0 };
     setIceDebug([]);
 
     setCallDuration(0);

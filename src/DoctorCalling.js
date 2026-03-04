@@ -13,9 +13,12 @@
 //   7. Le modal quickModal (ordonnance rapide + notes in-call) est conservé comme avant
 //   8. ✅ AJOUT : useEffect de réassignation des streams vidéo
 //   9. ✅ AJOUT : localStreamRef, remoteStreamRef dans la déstructuration du hook
-//  10. ✅ CORRECTION ICE : reconstruction correcte du RTCIceCandidate depuis la chaîne SDP
-//  11. ✅ CORRECTION ICE : candidats en attente traités immédiatement dans acceptCall
+//  10. ✅ CORRECTION ICE v1 : reconstruction correcte du RTCIceCandidate depuis la chaîne SDP
+//  11. ✅ CORRECTION ICE v1 : candidats en attente traités immédiatement dans acceptCall
 //  12. ✅ CORRECTION : Déplacement de _finishCall avant son utilisation dans les effets
+//  13. ✅ CORRECTION MOBILE v2 : suppression des .play() forcés dans le useEffect de réassignation
+//      → sur iOS Safari, forcer .play() sans geste utilisateur = écran noir silencieux
+//      → autoPlay + playsInline dans le JSX s'en charge correctement
 //
 // Props :
 //   selectedPatient {object}   — patient sélectionné dans le dashboard (peut être null)
@@ -249,12 +252,12 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     if (callStatus === 'connected') {
       if (localVideoRef.current && localStreamRef.current && !localVideoRef.current.srcObject) {
         localVideoRef.current.srcObject = localStreamRef.current;
-        localVideoRef.current.play().catch(() => {});
+        // ✅ Pas de .play() forcé → autoPlay + playsInline dans le JSX gère ça (iOS Safari)
         console.log('📹 Flux local réassigné');
       }
       if (remoteVideoRef.current && remoteStreamRef.current && !remoteVideoRef.current.srcObject) {
         remoteVideoRef.current.srcObject = remoteStreamRef.current;
-        remoteVideoRef.current.play().catch(() => {});
+        // ✅ Pas de .play() forcé → autoPlay + playsInline dans le JSX gère ça (iOS Safari)
         console.log('📹 Flux distant réassigné');
       }
     }

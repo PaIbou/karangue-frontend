@@ -1,4 +1,4 @@
-// PatientCalling.js — VERSION DÉFINITIVE
+// PatientCalling.js — VERSION DÉFINITIVE v2
 // Props reçus depuis PatientDashboard :
 //   setActiveTab : fonction pour naviguer vers un autre onglet
 //
@@ -13,7 +13,10 @@
 //   ✅ Indicateur statut médecin (en ligne / en consultation / hors ligne)
 //   ✅ Résumé post-consultation avec durée
 //   ✅ Fenêtre d'accès élargie : -30 min / +10 min (au lieu de ±10 min serveur)
-//   ✅ CORRECTION ICE : reconstruction correcte du RTCIceCandidate depuis la chaîne SDP
+//   ✅ CORRECTION ICE v1 : reconstruction correcte du RTCIceCandidate depuis la chaîne SDP
+//   ✅ CORRECTION ICE v2 : buffer pendingCandidates côté patient — les candidats ICE du
+//      médecin arrivant avant setRemoteDescription(answer) sont mis en attente et traités
+//      immédiatement après. CRITIQUE pour mobile (4G/5G) où la race condition est systématique.
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
@@ -89,6 +92,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const timeoutRef  = useRef(null);
   const progressRef = useRef(null);
 
+  // ✅ CORRECTION ICE v2 : buffer pour les candidats ICE du médecin arrivant
+  // avant que setRemoteDescription(answer) soit appelé (race condition mobile)
+  const pendingCandidatesRef = useRef([]);
+
   // ─────────────────────────────────────────────────────────────────────────
   // HELPER : construire un RTCIceCandidate depuis l'objet reçu du serveur
   // ─────────────────────────────────────────────────────────────────────────
@@ -119,6 +126,25 @@ const PatientCalling = ({ setActiveTab = null }) => {
         await peerConnectionRef.current.setRemoteDescription(
           new RTCSessionDescription(data.answer)
         );
+
+        // ✅ CORRECTION ICE v2 : vider le buffer APRÈS setRemoteDescription
+        // Les candidats ICE du médecin arrivés avant l'answer peuvent maintenant être ajoutés
+        if (pendingCandidatesRef.current.length > 0) {
+          console.log(`📨 Traitement de ${pendingCandidatesRef.current.length} candidat(s) en attente (patient)`);
+          for (const c of pendingCandidatesRef.current) {
+            const ice = buildIceCandidate(c);
+            if (ice) {
+              try {
+                await peerConnectionRef.current.addIceCandidate(ice);
+                console.log('✅ Candidat en attente ajouté (patient)');
+              } catch (e) {
+                console.warn('❌ Candidat en attente échoué (patient):', e.message);
+              }
+            }
+          }
+          pendingCandidatesRef.current = [];
+        }
+
         sounds.playAccepted();
         // setCallStatus('connected') déclenché par onconnectionstatechange dans le hook
       } catch (_) {
@@ -140,8 +166,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
     const onCallSeen = () => setWaitStep(1);
 
-    // ✅ CORRECTION ICE : reconstruction correcte depuis la chaîne SDP
-    // Le médecin envoie maintenant un objet plain avec la chaîne SDP explicite
+    // ✅ CORRECTION ICE v2 : buffer si remoteDescription pas encore settée
+    // Sur mobile (4G/5G), les candidats ICE du médecin arrivent souvent
+    // AVANT que le patient ait reçu et traité le 'call-accepted' (answer).
+    // Sans buffer → addIceCandidate échoue silencieusement → ICE bloqué.
     const onIceCandidate = async ({ candidate }) => {
       if (!candidate?.candidate) {
         console.warn('⚠️ Candidat ICE ignoré : chaîne SDP manquante');
@@ -149,7 +177,20 @@ const PatientCalling = ({ setActiveTab = null }) => {
       }
 
       const pc = peerConnectionRef.current;
-      if (!pc || pc.signalingState === 'closed') return;
+
+      // Pas encore de PeerConnection → mettre en attente
+      if (!pc || pc.signalingState === 'closed') {
+        console.log('⏳ PC absente — candidat mis en attente');
+        pendingCandidatesRef.current.push(candidate);
+        return;
+      }
+
+      // remoteDescription pas encore settée → mettre en attente
+      if (!pc.remoteDescription) {
+        console.log('⏳ remoteDescription absente — candidat mis en attente');
+        pendingCandidatesRef.current.push(candidate);
+        return;
+      }
 
       const iceCandidate = buildIceCandidate(candidate);
       if (!iceCandidate) return;
@@ -158,6 +199,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
         await pc.addIceCandidate(iceCandidate);
       } catch (e) {
         console.warn('❌ addIceCandidate (patient):', e.message);
+        // En cas d'erreur de timing résiduelle, remettre en attente
+        pendingCandidatesRef.current.push(candidate);
       }
     };
 
@@ -216,11 +259,11 @@ const PatientCalling = ({ setActiveTab = null }) => {
     if (callStatus === 'connected') {
       if (localVideoRef.current && localStreamRef.current && !localVideoRef.current.srcObject) {
         localVideoRef.current.srcObject = localStreamRef.current;
-        localVideoRef.current.play().catch(() => {});
+        // ✅ Pas de .play() forcé → autoPlay + playsInline dans le JSX gère ça (iOS Safari)
       }
       if (remoteVideoRef.current && remoteStreamRef.current && !remoteVideoRef.current.srcObject) {
         remoteVideoRef.current.srcObject = remoteStreamRef.current;
-        remoteVideoRef.current.play().catch(() => {});
+        // ✅ Pas de .play() forcé → autoPlay + playsInline dans le JSX gère ça (iOS Safari)
       }
     }
   }, [callStatus, localVideoRef, remoteVideoRef, localStreamRef, remoteStreamRef]);
@@ -302,6 +345,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
     setWaitStep(0);
     setChatMessages([]);
     setCurrentCall({ doctor, appointment, roomId: `room_${appointment._id}` });
+    pendingCandidatesRef.current = []; // Vider le buffer au démarrage d'un nouvel appel
 
     try {
       const stream = await getLocalStream();
@@ -337,6 +381,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const _finishCall = useCallback((initiator = 'patient') => {
     clearTimers();
     sounds.playEnded();
+    pendingCandidatesRef.current = [];
 
     const duration = initiator === 'patient'
       ? endCallAndNotify({ roomId: currentCall?.roomId, appointmentId: currentCall?.appointment?._id })
@@ -355,6 +400,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
   const cancelCall = useCallback(() => {
     clearTimers();
+    pendingCandidatesRef.current = [];
     if (currentCall?.roomId) {
       socketRef.current?.emit('end-call', { roomId: currentCall.roomId });
     }

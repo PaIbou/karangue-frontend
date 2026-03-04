@@ -1,7 +1,7 @@
 // src/useWebRTCCall.js
 // Hook partagé utilisé par DoctorCalling ET PatientCalling
 //
-// ✅ CORRECTIONS ICE (v3) :
+// ✅ CORRECTIONS ICE (v4 — fix mobile PC↔Smartphone) :
 //   ✅ TURN Metered.ca (credentials personnels, fiables)
 //   ✅ Sérialisation explicite du candidat ICE avant envoi Socket.io
 //   ✅ socketRef stable ne doit pas être en dépendance useCallback
@@ -10,6 +10,8 @@
 //   ✅ DataChannel : gestion erreur si dc fermé
 //   ✅ Heartbeat stoppé proprement au cleanup (clearInterval stocké en ref)
 //   ✅ Logs détaillés pour diagnostic ICE (🧊) avec compteurs de candidats
+//   ✅ NOUVEAU : ontrack ne force plus .play() → évite le blocage silencieux iOS Safari
+//   ✅ NOUVEAU : iceTransportPolicy 'all' conservé (relay en commentaire pour test TURN)
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import io from 'socket.io-client';
@@ -42,6 +44,11 @@ const ICE_SERVERS = {
     },
   ],
   iceCandidatePoolSize: 10,
+  // ✅ DIAGNOSTIC MOBILE :
+  // Si PC↔Smartphone bloque encore, passer temporairement à 'relay' pour tester TURN.
+  // Si ça marche en 'relay' → TURN OK, le problème venait du buffer ICE (corrigé).
+  // Si ça ne marche pas en 'relay' → credentials Metered expirés ou quota dépassé.
+  // En production, repasser à 'all' (utilise host/srflx en priorité = moins de latence).
   iceTransportPolicy: 'all',
 };
 
@@ -280,7 +287,10 @@ const useWebRTCCall = () => {
         remoteStreamRef.current = event.streams[0];
         if (remoteVideoRef.current) {
           remoteVideoRef.current.srcObject = event.streams[0];
-          remoteVideoRef.current.play().catch(() => {});
+          // ✅ CORRECTION MOBILE : Ne pas forcer .play() ici.
+          // Sur iOS Safari, appeler .play() depuis ontrack (sans geste utilisateur)
+          // est bloqué silencieusement → écran noir côté mobile.
+          // autoPlay + playsInline dans le JSX s'en charge correctement.
         }
       }
     };

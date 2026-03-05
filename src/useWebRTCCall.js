@@ -20,12 +20,11 @@ import { SOCKET_URL } from './config';
 const ICE_SERVERS = {
   iceServers: [
     {
-      urls: "turn:global.relay.metered.ca:443?transport=tcp",
-      username: "5d56b649bd8dfec222c96c49",
-      credential: "aFAeBn1Jo/nYX+sF",
-    },
-    {
-      urls: "turns:global.relay.metered.ca:443?transport=tcp",
+      urls: [
+        "turn:global.relay.metered.ca:80?transport=tcp",
+        "turn:global.relay.metered.ca:443?transport=tcp",
+        "turns:global.relay.metered.ca:443?transport=tcp",
+      ],
       username: "5d56b649bd8dfec222c96c49",
       credential: "aFAeBn1Jo/nYX+sF",
     },

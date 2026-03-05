@@ -13,12 +13,9 @@
 //   7. Le modal quickModal (ordonnance rapide + notes in-call) est conservé comme avant
 //   8. ✅ AJOUT : useEffect de réassignation des streams vidéo
 //   9. ✅ AJOUT : localStreamRef, remoteStreamRef dans la déstructuration du hook
-//  10. ✅ CORRECTION ICE v1 : reconstruction correcte du RTCIceCandidate depuis la chaîne SDP
-//  11. ✅ CORRECTION ICE v1 : candidats en attente traités immédiatement dans acceptCall
+//  10. ✅ CORRECTION ICE : reconstruction correcte du RTCIceCandidate depuis la chaîne SDP
+//  11. ✅ CORRECTION ICE : candidats en attente traités immédiatement dans acceptCall
 //  12. ✅ CORRECTION : Déplacement de _finishCall avant son utilisation dans les effets
-//  13. ✅ CORRECTION MOBILE v2 : suppression des .play() forcés dans le useEffect de réassignation
-//      → sur iOS Safari, forcer .play() sans geste utilisateur = écran noir silencieux
-//      → autoPlay + playsInline dans le JSX s'en charge correctement
 //
 // Props :
 //   selectedPatient {object}   — patient sélectionné dans le dashboard (peut être null)
@@ -186,9 +183,12 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
       const pc = peerConnectionRef.current;
 
-      // ✅ Si pas encore de PeerConnection (race condition), on met en attente
-      if (!pc || pc.signalingState === 'closed') {
-        console.log('⏳ PeerConnection absente — candidat mis en attente');
+      // ✅ CORRECTION MOBILE : buffer si PC absente OU remoteDescription pas encore settée
+      // Les candidats arrivant PENDANT acceptCall (entre createPeerConnection et
+      // setRemoteDescription) étaient ajoutés alors que remoteDescription = null
+      // → addIceCandidate échouait silencieusement → ICE bloqué à "checking"
+      if (!pc || pc.signalingState === 'closed' || !pc.remoteDescription) {
+        console.log('⏳ Candidat mis en attente (PC absente ou remoteDescription null)');
         pendingCandidatesRef.current.push(candidate);
         return;
       }
@@ -252,12 +252,12 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     if (callStatus === 'connected') {
       if (localVideoRef.current && localStreamRef.current && !localVideoRef.current.srcObject) {
         localVideoRef.current.srcObject = localStreamRef.current;
-        // ✅ Pas de .play() forcé → autoPlay + playsInline dans le JSX gère ça (iOS Safari)
+        localVideoRef.current.play().catch(() => {});
         console.log('📹 Flux local réassigné');
       }
       if (remoteVideoRef.current && remoteStreamRef.current && !remoteVideoRef.current.srcObject) {
         remoteVideoRef.current.srcObject = remoteStreamRef.current;
-        // ✅ Pas de .play() forcé → autoPlay + playsInline dans le JSX gère ça (iOS Safari)
+        remoteVideoRef.current.play().catch(() => {});
         console.log('📹 Flux distant réassigné');
       }
     }
@@ -384,11 +384,11 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       const answer = await pc.createAnswer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
       await pc.setLocalDescription(answer);
 
-      // ✅ CORRECTION ICE : Traiter immédiatement les candidats arrivés
-      // avant que la PeerConnection soit initialisée (race condition fréquente
-      // quand le patient envoie des candidats juste après l'offer)
+      // ✅ CORRECTION MOBILE : flush APRÈS setRemoteDescription + setLocalDescription
+      // Les candidats bufferisés (arrivés pendant acceptCall avant que remoteDescription
+      // soit settée) peuvent maintenant être traités correctement.
       if (pendingCandidatesRef.current.length > 0) {
-        console.log(`📨 Traitement de ${pendingCandidatesRef.current.length} candidat(s) en attente`);
+        console.log(`📨 Flush de ${pendingCandidatesRef.current.length} candidat(s) en attente`);
         for (const c of pendingCandidatesRef.current) {
           const iceCandidate = buildIceCandidate(c);
           if (!iceCandidate) continue;

@@ -378,15 +378,23 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
     try {
       const stream = await getLocalStream();
-      const pc     = createPeerConnection(call.roomId, { isInitiator: false });
+
+      // ✅ FIX ORDRE CRITIQUE : le médecin rejoint la room AVANT createPeerConnection.
+      // accept-call côté serveur fait socket.join(roomId) — ce qui met le médecin
+      // dans la room AVANT que son ICE gathering démarre → tous ses candidats
+      // relay sont bien reçus par le patient.
+      // On envoie accept-call en premier avec un answer vide, puis on met à jour.
+      // → NON : on garde le flux original mais on émet un join-room-doctor en amont.
+      socketRef.current?.emit('join-call-room', { roomId: call.roomId });
+      console.log(`📞 Médecin rejoint la room: ${call.roomId}`);
+
+      const pc = createPeerConnection(call.roomId, { isInitiator: false });
       stream.getTracks().forEach(track => pc.addTrack(track, stream));
       await pc.setRemoteDescription(new RTCSessionDescription(call.offer));
       const answer = await pc.createAnswer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
       await pc.setLocalDescription(answer);
 
-      // ✅ CORRECTION MOBILE : flush APRÈS setRemoteDescription + setLocalDescription
-      // Les candidats bufferisés (arrivés pendant acceptCall avant que remoteDescription
-      // soit settée) peuvent maintenant être traités correctement.
+      // ✅ Flush des candidats en attente
       if (pendingCandidatesRef.current.length > 0) {
         console.log(`📨 Flush de ${pendingCandidatesRef.current.length} candidat(s) en attente`);
         for (const c of pendingCandidatesRef.current) {

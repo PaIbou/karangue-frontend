@@ -1,4 +1,4 @@
-// PatientCalling.js — VERSION DÉFINITIVE v2
+// PatientCalling.js — VERSION DÉFINITIVE v3
 // Props reçus depuis PatientDashboard :
 //   setActiveTab : fonction pour naviguer vers un autre onglet
 //
@@ -17,6 +17,9 @@
 //   ✅ CORRECTION ICE v2 : buffer pendingCandidates côté patient — les candidats ICE du
 //      médecin arrivant avant setRemoteDescription(answer) sont mis en attente et traités
 //      immédiatement après. CRITIQUE pour mobile (4G/5G) où la race condition est systématique.
+//   ✅ CORRECTION ICE v3 FIX CRITIQUE : le patient rejoint explicitement la room Socket.io
+//      après emit('call-user') via join-call-room. Sans cela, socket.to(roomId) côté serveur
+//      ne délivre pas les ice-candidates du médecin au patient → ICE bloqué en 'checking'.
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
@@ -128,7 +131,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
         );
 
         // ✅ CORRECTION ICE v2 : vider le buffer APRÈS setRemoteDescription
-        // Les candidats ICE du médecin arrivés avant l'answer peuvent maintenant être ajoutés
         if (pendingCandidatesRef.current.length > 0) {
           console.log(`📨 Traitement de ${pendingCandidatesRef.current.length} candidat(s) en attente (patient)`);
           for (const c of pendingCandidatesRef.current) {
@@ -146,7 +148,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
         }
 
         sounds.playAccepted();
-        // setCallStatus('connected') déclenché par onconnectionstatechange dans le hook
       } catch (_) {
         setError('Erreur lors de la connexion avec le médecin.');
         cleanupCall();
@@ -167,9 +168,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
     const onCallSeen = () => setWaitStep(1);
 
     // ✅ CORRECTION ICE v2 : buffer si remoteDescription pas encore settée
-    // Sur mobile (4G/5G), les candidats ICE du médecin arrivent souvent
-    // AVANT que le patient ait reçu et traité le 'call-accepted' (answer).
-    // Sans buffer → addIceCandidate échoue silencieusement → ICE bloqué.
     const onIceCandidate = async ({ candidate }) => {
       if (!candidate?.candidate) {
         console.warn('⚠️ Candidat ICE ignoré : chaîne SDP manquante');
@@ -178,14 +176,12 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
       const pc = peerConnectionRef.current;
 
-      // Pas encore de PeerConnection → mettre en attente
       if (!pc || pc.signalingState === 'closed') {
         console.log('⏳ PC absente — candidat mis en attente');
         pendingCandidatesRef.current.push(candidate);
         return;
       }
 
-      // remoteDescription pas encore settée → mettre en attente
       if (!pc.remoteDescription) {
         console.log('⏳ remoteDescription absente — candidat mis en attente');
         pendingCandidatesRef.current.push(candidate);
@@ -199,7 +195,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
         await pc.addIceCandidate(iceCandidate);
       } catch (e) {
         console.warn('❌ addIceCandidate (patient):', e.message);
-        // En cas d'erreur de timing résiduelle, remettre en attente
         pendingCandidatesRef.current.push(candidate);
       }
     };
@@ -259,11 +254,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
     if (callStatus === 'connected') {
       if (localVideoRef.current && localStreamRef.current && !localVideoRef.current.srcObject) {
         localVideoRef.current.srcObject = localStreamRef.current;
-        // ✅ Pas de .play() forcé → autoPlay + playsInline dans le JSX gère ça (iOS Safari)
       }
       if (remoteVideoRef.current && remoteStreamRef.current && !remoteVideoRef.current.srcObject) {
         remoteVideoRef.current.srcObject = remoteStreamRef.current;
-        // ✅ Pas de .play() forcé → autoPlay + playsInline dans le JSX gère ça (iOS Safari)
       }
     }
   }, [callStatus, localVideoRef, remoteVideoRef, localStreamRef, remoteStreamRef]);
@@ -301,7 +294,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
     } finally {
       setIsLoading(false);
     }
-  // socketRef exclue intentionnellement (ref stable)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setError]);
 
@@ -345,7 +337,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
     setWaitStep(0);
     setChatMessages([]);
     setCurrentCall({ doctor, appointment, roomId: `room_${appointment._id}` });
-    pendingCandidatesRef.current = []; // Vider le buffer au démarrage d'un nouvel appel
+    pendingCandidatesRef.current = [];
 
     try {
       const stream = await getLocalStream();
@@ -361,6 +353,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
         appointmentId: appointment._id,
         offer:         pc.localDescription,
       });
+
+      // ✅ FIX CRITIQUE ICE v3 : rejoindre explicitement la room Socket.io
+      // Sans cela, socket.to(roomId).emit('ice-candidate') côté serveur
+      // ne délivre pas les candidats du médecin au patient car il n'est
+      // pas membre de la room → ICE bloqué en 'checking' indéfiniment.
+      socketRef.current.emit('join-call-room', { roomId });
+      console.log(`📞 Patient rejoint la room: ${roomId}`);
 
       startTimers();
     } catch (err) {

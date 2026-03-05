@@ -36,10 +36,10 @@ api.interceptors.request.use(cfg => {
 
 const CALL_TIMEOUT_SEC = 60;
 
-// Fenêtre client élargie : -30 min avant / +5 min après l'heure du RDV
+// Fenêtre client élargie : -10 min avant / +10 min après l'heure du RDV
 const isAppointmentSoon = (date) => {
   const diff = (new Date(date) - new Date()) / 60000;
-  return diff >= -30 && diff <= 10;
+  return diff >= -10 && diff <= 10;
 };
 
 const getDoctorStatusCfg = (status) => {

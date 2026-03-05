@@ -19,29 +19,29 @@ import { SOCKET_URL } from './config';
 
 const ICE_SERVERS = {
   iceServers: [
-    {
-      urls: "stun:stun.relay.metered.ca:80",
-    },
-    {
-      urls: "turn:global.relay.metered.ca:80",
-      username: "5d56b649bd8dfec222c96c49",
-      credential: "aFAeBn1Jo/nYX+sF",
-    },
-    {
-      urls: "turn:global.relay.metered.ca:80?transport=tcp",
-      username: "5d56b649bd8dfec222c96c49",
-      credential: "aFAeBn1Jo/nYX+sF",
-    },
-    {
-      urls: "turn:global.relay.metered.ca:443",
-      username: "5d56b649bd8dfec222c96c49",
-      credential: "aFAeBn1Jo/nYX+sF",
-    },
-    {
-      urls: "turns:global.relay.metered.ca:443?transport=tcp",
-      username: "5d56b649bd8dfec222c96c49",
-      credential: "aFAeBn1Jo/nYX+sF",
-    },
+      {
+        urls: "stun:stun.relay.metered.ca:80",
+      },
+      {
+        urls: "turn:global.relay.metered.ca:80",
+        username: "454eadbec03a506f162777a2",
+        credential: "SRSdDyiHkDdvuDr7",
+      },
+      {
+        urls: "turn:global.relay.metered.ca:80?transport=tcp",
+        username: "454eadbec03a506f162777a2",
+        credential: "SRSdDyiHkDdvuDr7",
+      },
+      {
+        urls: "turn:global.relay.metered.ca:443",
+        username: "454eadbec03a506f162777a2",
+        credential: "SRSdDyiHkDdvuDr7",
+      },
+      {
+        urls: "turns:global.relay.metered.ca:443?transport=tcp",
+        username: "454eadbec03a506f162777a2",
+        credential: "SRSdDyiHkDdvuDr7",
+      },
   ],
   iceCandidatePoolSize: 10,
   // ✅ DIAGNOSTIC MOBILE :

@@ -49,7 +49,7 @@ const ICE_SERVERS = {
   // Si ça marche en 'relay' → TURN OK, le problème venait du buffer ICE (corrigé).
   // Si ça ne marche pas en 'relay' → credentials Metered expirés ou quota dépassé.
   // En production, repasser à 'all' (utilise host/srflx en priorité = moins de latence).
-  iceTransportPolicy: 'all',
+  iceTransportPolicy: 'relay',
 };
 
 const MAX_RECONNECT    = 5;

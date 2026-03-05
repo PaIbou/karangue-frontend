@@ -316,22 +316,15 @@ const useWebRTCCall = () => {
         }]);
 
         if (socketRef.current?.connected) {
+          // ✅ FIX CRITIQUE : envoyer UNIQUEMENT les 4 champs fondamentaux.
+          // Les champs extra (type, address, port...) avec des valeurs undefined
+          // causent des erreurs silencieuses sur mobile → ICE reste en 'checking'.
           const candidateData = {
             candidate:        event.candidate.candidate,
             sdpMid:           event.candidate.sdpMid,
             sdpMLineIndex:    event.candidate.sdpMLineIndex,
-            usernameFragment: event.candidate.usernameFragment,
-            type:             event.candidate.type,
-            protocol:         event.candidate.protocol,
-            address:          event.candidate.address,
-            port:             event.candidate.port,
-            priority:         event.candidate.priority,
-            foundation:       event.candidate.foundation,
-            relatedAddress:   event.candidate.relatedAddress,
-            relatedPort:      event.candidate.relatedPort,
-            tcpType:          event.candidate.tcpType,
+            usernameFragment: event.candidate.usernameFragment ?? null,
           };
-
           socketRef.current.emit('ice-candidate', {
             roomId,
             candidate: candidateData,

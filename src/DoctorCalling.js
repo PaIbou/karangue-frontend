@@ -155,14 +155,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     const socket = initSocket();
 
     const onIncoming = (callData) => {
-      // ✅ FIX CRITIQUE : rejoindre la room DÈS réception de l appel
-      // Le patient envoie ses ICE candidates immédiatement après call-user.
-      // Si le médecin attend acceptCall pour rejoindre la room, il rate
-      // tous les candidats envoyés pendant la sonnerie → ICE bloqué.
-      if (callData.roomId) {
-        socket.emit('join-call-room', { roomId: callData.roomId });
-        console.log(`📞 Médecin pré-rejoint la room dès réception: ${callData.roomId}`);
-      }
       setIncomingCalls(prev => {
         if (prev.find(c => c.from === callData.from)) return prev;
         sounds.playIncoming();
@@ -191,12 +183,9 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
       const pc = peerConnectionRef.current;
 
-      // ✅ CORRECTION MOBILE : buffer si PC absente OU remoteDescription pas encore settée
-      // Les candidats arrivant PENDANT acceptCall (entre createPeerConnection et
-      // setRemoteDescription) étaient ajoutés alors que remoteDescription = null
-      // → addIceCandidate échouait silencieusement → ICE bloqué à "checking"
-      if (!pc || pc.signalingState === 'closed' || !pc.remoteDescription) {
-        console.log('⏳ Candidat mis en attente (PC absente ou remoteDescription null)');
+      // ✅ Si pas encore de PeerConnection (race condition), on met en attente
+      if (!pc || pc.signalingState === 'closed') {
+        console.log('⏳ PeerConnection absente — candidat mis en attente');
         pendingCandidatesRef.current.push(candidate);
         return;
       }
@@ -392,11 +381,11 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       const answer = await pc.createAnswer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
       await pc.setLocalDescription(answer);
 
-      // ✅ CORRECTION MOBILE : flush APRÈS setRemoteDescription + setLocalDescription
-      // Les candidats bufferisés (arrivés pendant acceptCall avant que remoteDescription
-      // soit settée) peuvent maintenant être traités correctement.
+      // ✅ CORRECTION ICE : Traiter immédiatement les candidats arrivés
+      // avant que la PeerConnection soit initialisée (race condition fréquente
+      // quand le patient envoie des candidats juste après l'offer)
       if (pendingCandidatesRef.current.length > 0) {
-        console.log(`📨 Flush de ${pendingCandidatesRef.current.length} candidat(s) en attente`);
+        console.log(`📨 Traitement de ${pendingCandidatesRef.current.length} candidat(s) en attente`);
         for (const c of pendingCandidatesRef.current) {
           const iceCandidate = buildIceCandidate(c);
           if (!iceCandidate) continue;

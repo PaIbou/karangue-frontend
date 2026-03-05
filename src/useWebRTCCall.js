@@ -1,7 +1,7 @@
 // src/useWebRTCCall.js
 // Hook partagé utilisé par DoctorCalling ET PatientCalling
 //
-// ✅ CORRECTIONS ICE (v4 — fix mobile PC↔Smartphone) :
+// ✅ CORRECTIONS ICE (v3) :
 //   ✅ TURN Metered.ca (credentials personnels, fiables)
 //   ✅ Sérialisation explicite du candidat ICE avant envoi Socket.io
 //   ✅ socketRef stable ne doit pas être en dépendance useCallback
@@ -10,8 +10,6 @@
 //   ✅ DataChannel : gestion erreur si dc fermé
 //   ✅ Heartbeat stoppé proprement au cleanup (clearInterval stocké en ref)
 //   ✅ Logs détaillés pour diagnostic ICE (🧊) avec compteurs de candidats
-//   ✅ NOUVEAU : ontrack ne force plus .play() → évite le blocage silencieux iOS Safari
-//   ✅ NOUVEAU : iceTransportPolicy 'all' conservé (relay en commentaire pour test TURN)
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import io from 'socket.io-client';
@@ -19,37 +17,32 @@ import { SOCKET_URL } from './config';
 
 const ICE_SERVERS = {
   iceServers: [
-      {
-        urls: "stun:stun.relay.metered.ca:80",
-      },
-      {
-        urls: "turn:global.relay.metered.ca:80",
-        username: "454eadbec03a506f162777a2",
-        credential: "SRSdDyiHkDdvuDr7",
-      },
-      {
-        urls: "turn:global.relay.metered.ca:80?transport=tcp",
-        username: "454eadbec03a506f162777a2",
-        credential: "SRSdDyiHkDdvuDr7",
-      },
-      {
-        urls: "turn:global.relay.metered.ca:443",
-        username: "454eadbec03a506f162777a2",
-        credential: "SRSdDyiHkDdvuDr7",
-      },
-      {
-        urls: "turns:global.relay.metered.ca:443?transport=tcp",
-        username: "454eadbec03a506f162777a2",
-        credential: "SRSdDyiHkDdvuDr7",
-      },
+    {
+      urls: "stun:stun.relay.metered.ca:80",
+    },
+    {
+      urls: "turn:global.relay.metered.ca:80",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
+    },
+    {
+      urls: "turn:global.relay.metered.ca:80?transport=tcp",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
+    },
+    {
+      urls: "turn:global.relay.metered.ca:443",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
+    },
+    {
+      urls: "turns:global.relay.metered.ca:443?transport=tcp",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
+    },
   ],
   iceCandidatePoolSize: 10,
-  // ✅ DIAGNOSTIC MOBILE :
-  // Si PC↔Smartphone bloque encore, passer temporairement à 'relay' pour tester TURN.
-  // Si ça marche en 'relay' → TURN OK, le problème venait du buffer ICE (corrigé).
-  // Si ça ne marche pas en 'relay' → credentials Metered expirés ou quota dépassé.
-  // En production, repasser à 'all' (utilise host/srflx en priorité = moins de latence).
-  iceTransportPolicy: 'relay',
+  iceTransportPolicy: 'all',
 };
 
 const MAX_RECONNECT    = 5;
@@ -287,10 +280,7 @@ const useWebRTCCall = () => {
         remoteStreamRef.current = event.streams[0];
         if (remoteVideoRef.current) {
           remoteVideoRef.current.srcObject = event.streams[0];
-          // ✅ CORRECTION MOBILE : Ne pas forcer .play() ici.
-          // Sur iOS Safari, appeler .play() depuis ontrack (sans geste utilisateur)
-          // est bloqué silencieusement → écran noir côté mobile.
-          // autoPlay + playsInline dans le JSX s'en charge correctement.
+          remoteVideoRef.current.play().catch(() => {});
         }
       }
     };
@@ -316,15 +306,22 @@ const useWebRTCCall = () => {
         }]);
 
         if (socketRef.current?.connected) {
-          // ✅ FIX CRITIQUE : envoyer UNIQUEMENT les 4 champs fondamentaux.
-          // Les champs extra (type, address, port...) avec des valeurs undefined
-          // causent des erreurs silencieuses sur mobile → ICE reste en 'checking'.
           const candidateData = {
             candidate:        event.candidate.candidate,
             sdpMid:           event.candidate.sdpMid,
             sdpMLineIndex:    event.candidate.sdpMLineIndex,
-            usernameFragment: event.candidate.usernameFragment ?? null,
+            usernameFragment: event.candidate.usernameFragment,
+            type:             event.candidate.type,
+            protocol:         event.candidate.protocol,
+            address:          event.candidate.address,
+            port:             event.candidate.port,
+            priority:         event.candidate.priority,
+            foundation:       event.candidate.foundation,
+            relatedAddress:   event.candidate.relatedAddress,
+            relatedPort:      event.candidate.relatedPort,
+            tcpType:          event.candidate.tcpType,
           };
+
           socketRef.current.emit('ice-candidate', {
             roomId,
             candidate: candidateData,

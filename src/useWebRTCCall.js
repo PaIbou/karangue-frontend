@@ -20,20 +20,7 @@ import { SOCKET_URL } from './config';
 const ICE_SERVERS = {
   iceServers: [
     {
-      urls: "stun:stun.relay.metered.ca:80",
-    },
-    {
-      urls: "turn:global.relay.metered.ca:80",
-      username: "5d56b649bd8dfec222c96c49",
-      credential: "aFAeBn1Jo/nYX+sF",
-    },
-    {
-      urls: "turn:global.relay.metered.ca:80?transport=tcp",
-      username: "5d56b649bd8dfec222c96c49",
-      credential: "aFAeBn1Jo/nYX+sF",
-    },
-    {
-      urls: "turn:global.relay.metered.ca:443",
+      urls: "turn:global.relay.metered.ca:443?transport=tcp",
       username: "5d56b649bd8dfec222c96c49",
       credential: "aFAeBn1Jo/nYX+sF",
     },
@@ -44,11 +31,6 @@ const ICE_SERVERS = {
     },
   ],
   iceCandidatePoolSize: 10,
-  // ✅ DIAGNOSTIC MOBILE :
-  // Si PC↔Smartphone bloque encore, passer temporairement à 'relay' pour tester TURN.
-  // Si ça marche en 'relay' → TURN OK, le problème venait du buffer ICE (corrigé).
-  // Si ça ne marche pas en 'relay' → credentials Metered expirés ou quota dépassé.
-  // En production, repasser à 'all' (utilise host/srflx en priorité = moins de latence).
   iceTransportPolicy: 'relay',
 };
 

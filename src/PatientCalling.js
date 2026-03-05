@@ -36,10 +36,10 @@ api.interceptors.request.use(cfg => {
 
 const CALL_TIMEOUT_SEC = 60;
 
-// Fenêtre client élargie : -10 min avant / +10 min après l'heure du RDV
+// Fenêtre client élargie : -30 min avant / +5 min après l'heure du RDV
 const isAppointmentSoon = (date) => {
   const diff = (new Date(date) - new Date()) / 60000;
-  return diff >= -10 && diff <= 10;
+  return diff >= -30 && diff <= 10;
 };
 
 const getDoctorStatusCfg = (status) => {
@@ -342,7 +342,15 @@ const PatientCalling = ({ setActiveTab = null }) => {
     try {
       const stream = await getLocalStream();
       const roomId = `room_${appointment._id}`;
-      const pc     = createPeerConnection(roomId, { isInitiator: true });
+
+      // ✅ FIX ORDRE CRITIQUE : rejoindre la room AVANT que l ICE gathering démarre.
+      // createPeerConnection lance immédiatement l ICE gathering → les premiers
+      // candidats ICE sont émis via socket AVANT join-call-room → le médecin
+      // ne les reçoit jamais car le patient n est pas encore dans la room.
+      socketRef.current.emit('join-call-room', { roomId });
+      console.log(`📞 Patient rejoint la room: ${roomId}`);
+
+      const pc = createPeerConnection(roomId, { isInitiator: true });
       stream.getTracks().forEach(track => pc.addTrack(track, stream));
 
       const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
@@ -353,13 +361,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
         appointmentId: appointment._id,
         offer:         pc.localDescription,
       });
-
-      // ✅ FIX CRITIQUE ICE v3 : rejoindre explicitement la room Socket.io
-      // Sans cela, socket.to(roomId).emit('ice-candidate') côté serveur
-      // ne délivre pas les candidats du médecin au patient car il n'est
-      // pas membre de la room → ICE bloqué en 'checking' indéfiniment.
-      socketRef.current.emit('join-call-room', { roomId });
-      console.log(`📞 Patient rejoint la room: ${roomId}`);
 
       startTimers();
     } catch (err) {

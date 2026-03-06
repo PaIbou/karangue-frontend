@@ -44,6 +44,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const chatEndRef = useRef(null);
   const timeoutRef = useRef(null);
   const progressRef = useRef(null);
+  const candidateCountRef = useRef(0);
 
   useEffect(() => {
     const socket = initSocket();
@@ -56,13 +57,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
       try {
         const pc = peerConnectionRef.current;
         if (!pc) {
-          console.error('❌ PC null quand appel accepté');
+          console.error('❌ PC null');
           return;
         }
         await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
         console.log('✅ Remote description set');
       } catch (err) {
-        console.error('❌ Erreur setRemoteDescription:', err);
+        console.error('❌ Erreur:', err);
         setError('Erreur de connexion');
         cleanupCall();
         setCallStatus('idle');
@@ -85,24 +86,12 @@ const PatientCalling = ({ setActiveTab = null }) => {
     });
 
     socket.on('ice-candidate', async ({ candidate }) => {
-      console.log('📥 CANDIDAT REÇU DÉTAILLÉ:', {
-        type: candidate?.type,
-        address: candidate?.address,
-        hasCandidate: !!candidate?.candidate,
-        sdpMid: candidate?.sdpMid,
-        sdpMLineIndex: candidate?.sdpMLineIndex
-      });
+      console.log('📥 Candidat reçu:', candidate?.type, candidate?.address);
 
-      if (!candidate?.candidate) {
-        console.warn('⚠️ Candidat sans SDP');
-        return;
-      }
+      if (!candidate?.candidate) return;
 
       const pc = peerConnectionRef.current;
-      if (!pc) {
-        console.log('⏳ PC pas encore prête');
-        return;
-      }
+      if (!pc) return;
 
       try {
         await pc.addIceCandidate({
@@ -110,9 +99,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
           sdpMid: candidate.sdpMid,
           sdpMLineIndex: candidate.sdpMLineIndex
         });
-        console.log('✅ Candidat ajouté avec succès');
+        console.log('✅ Candidat ajouté');
       } catch (e) {
-        console.error('❌ Erreur ajout candidat:', e.message);
+        console.warn('⚠️ Erreur ajout:', e.message);
       }
     });
 
@@ -151,10 +140,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
         const aptDate = new Date(apt.date);
         return aptDate > new Date(now.getTime() - 30 * 60 * 1000);
       });
-      console.log(`📅 ${upcoming.length} rendez-vous trouvés`);
       setAppointments(upcoming);
     } catch (err) {
-      console.error('❌ Erreur chargement RDV:', err);
       setError('Impossible de charger les rendez-vous');
     } finally {
       setIsLoading(false);
@@ -192,141 +179,82 @@ const PatientCalling = ({ setActiveTab = null }) => {
   }, [clearTimers, cleanupCall]);
 
   const startCall = useCallback(async (doctor, appointment) => {
-    console.log('📞 DÉMARRAGE APPEL - Étape 1: Vérification permissions');
+    console.log('📞 DÉMARRAGE APPEL');
     
     setError('');
     setCallStatus('calling');
     setWaitStep(0);
     setCurrentCall({ doctor, appointment, roomId: `room_${appointment._id}` });
+    candidateCountRef.current = 0;
 
     try {
       // ÉTAPE 1: Obtenir le flux local
-      console.log('📹 Étape 1: Obtention flux local');
+      console.log('📹 Obtention flux local...');
       const stream = await getLocalStream();
-      console.log('✅ Flux local obtenu:', {
-        video: stream.getVideoTracks().length,
-        audio: stream.getAudioTracks().length
-      });
+      console.log('✅ Flux local obtenu');
 
       // ÉTAPE 2: Créer la PeerConnection
-      console.log('🔧 Étape 2: Création PeerConnection');
-      console.log('   - STUN: stun.l.google.com:19302');
+      console.log('🔧 Création PeerConnection...');
       const pc = createPeerConnection(`room_${appointment._id}`, { isInitiator: true });
       
       if (!pc) {
         throw new Error('Échec création PeerConnection');
       }
-      console.log('✅ PeerConnection créée');
 
       // ÉTAPE 3: Ajouter les tracks
-      console.log('📹 Étape 3: Ajout des tracks');
       stream.getTracks().forEach(track => {
-        console.log(`   - Track ${track.kind} ajoutée (enabled: ${track.enabled})`);
+        console.log(`   - Track ${track.kind} ajoutée`);
         pc.addTrack(track, stream);
       });
 
-      // ÉTAPE 4: Surveiller la génération des candidats
-      console.log('🔍 Étape 4: Installation des handlers ICE');
-      
-      // Compter les candidats générés
-      let candidateCount = 0;
-      
+      // ÉTAPE 4: Compter les candidats
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          candidateCount++;
-          console.log(`📤 CANDIDAT #${candidateCount} GÉNÉRÉ:`, {
+          candidateCountRef.current++;
+          console.log(`📤 CANDIDAT #${candidateCountRef.current}:`, {
             type: event.candidate.type,
-            address: event.candidate.address,
-            protocol: event.candidate.protocol,
-            port: event.candidate.port
+            address: event.candidate.address
           });
-
-          // Vérifier si c'est un candidat host (réseau local)
-          if (event.candidate.type === 'host') {
-            console.log(`🏠 CANDIDAT LOCAL TROUVÉ: ${event.candidate.address}`);
-          }
         }
       };
 
       pc.onicegatheringstatechange = () => {
         console.log('🧊 ICE gathering state:', pc.iceGatheringState);
         if (pc.iceGatheringState === 'complete') {
-          console.log(`📊 TOTAL CANDIDATS GÉNÉRÉS: ${candidateCount}`);
-          if (candidateCount === 0) {
-            console.error('❌ AUCUN CANDIDAT GÉNÉRÉ - Vérifiez la connectivité STUN');
-          }
+          console.log(`📊 TOTAL CANDIDATS: ${candidateCountRef.current}`);
         }
       };
 
-      pc.oniceconnectionstatechange = () => {
-        console.log('🧊 ICE connection state:', pc.iceConnectionState);
-      };
-
       // ÉTAPE 5: Créer l'offer
-      console.log('📋 Étape 5: Création offer');
+      console.log('📋 Création offer...');
       const offer = await pc.createOffer({
         offerToReceiveAudio: true,
         offerToReceiveVideo: true
       });
-      
-      console.log('📋 Offer créée:', {
-        type: offer.type,
-        sdp: offer.sdp.substring(0, 100) + '...'
-      });
 
       // ÉTAPE 6: Set local description
-      console.log('📋 Étape 6: SetLocalDescription');
+      console.log('📋 SetLocalDescription...');
       await pc.setLocalDescription(offer);
       console.log('✅ Local description set');
 
-      // ÉTAPE 7: Vérification après 2 secondes
-      setTimeout(() => {
-        console.log('⏱️ ÉTAT APRÈS 2 SECONDES:', {
-          iceGatheringState: pc.iceGatheringState,
-          iceConnectionState: pc.iceConnectionState,
-          signalingState: pc.signalingState,
-          candidatesGénérés: candidateCount
-        });
-
-        if (candidateCount === 0) {
-          console.error('❌ TOUJOURS AUCUN CANDIDAT - Problème STUN ou réseau');
-          
-          // Tentative de restart ICE
-          console.log('🔄 Tentative de restart ICE...');
-          pc.restartIce();
-        }
-      }, 2000);
+      // ÉTAPE 7: Attendre 2 secondes pour les candidats
+      console.log('⏳ Attente génération candidats...');
+      await new Promise(resolve => setTimeout(resolve, 2000));
 
       // ÉTAPE 8: Envoyer l'offer
-      console.log('📤 Étape 8: Envoi offer au médecin');
+      console.log(`📤 Envoi offer (${candidateCountRef.current} candidats générés)`);
       socketRef.current.emit('call-user', {
         doctorId: doctor._id,
         appointmentId: appointment._id,
         offer: pc.localDescription
       });
-      console.log('✅ Offer envoyée');
 
       // ÉTAPE 9: Démarrer les timers
-      console.log('⏱️ Étape 9: Démarrage timers');
       startTimers();
 
     } catch (err) {
-      console.error('❌ ERREUR DÉTAILLÉE:', {
-        name: err.name,
-        message: err.message,
-        stack: err.stack
-      });
-      
-      let errorMessage = "Impossible de démarrer l'appel";
-      if (err.name === 'NotAllowedError') {
-        errorMessage = 'Permission caméra/micro refusée';
-      } else if (err.name === 'NotFoundError') {
-        errorMessage = 'Aucune caméra/micro trouvée';
-      } else if (err.name === 'NotReadableError') {
-        errorMessage = 'Caméra/micro déjà utilisée';
-      }
-      
-      setError(errorMessage);
+      console.error('❌ ERREUR:', err);
+      setError(err.message || "Impossible de démarrer l'appel");
       clearTimers();
       cleanupCall();
       setCallStatus('idle');
@@ -384,9 +312,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
       <div style={{ 
         background: '#1a1a1a', 
         color: '#0f0', 
-        padding: '0.5rem', 
+        padding: '1rem', 
         marginBottom: '1rem',
-        fontSize: '0.8rem',
+        fontSize: '0.9rem',
         fontFamily: 'monospace',
         borderRadius: '4px',
         whiteSpace: 'pre-wrap'
@@ -403,8 +331,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           color: '#c00', 
           padding: '1rem', 
           marginBottom: '1rem',
-          borderRadius: '4px',
-          border: '1px solid #fcc'
+          borderRadius: '4px'
         }}>
           ❌ {error}
         </div>
@@ -522,9 +449,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
           <div style={{ margin: '2rem auto', maxWidth: '300px' }}>
             {[
-              { label: 'Notification envoyée', done: waitStep >= 0, active: waitStep === 0 },
-              { label: 'Médecin averti', done: waitStep >= 1, active: waitStep === 1 },
-              { label: 'Connexion en cours...', done: waitStep >= 2, active: waitStep === 2 }
+              { label: 'Notification envoyée', done: waitStep >= 0 },
+              { label: 'Médecin averti', done: waitStep >= 1 },
+              { label: 'Connexion en cours...', done: waitStep >= 2 }
             ].map((step, i) => (
               <div key={i} style={{
                 display: 'flex',
@@ -533,10 +460,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
                 padding: '0.5rem',
                 borderRadius: '8px',
                 marginBottom: '0.25rem',
-                background: step.done ? 'rgba(16,185,129,0.2)' : step.active ? 'rgba(59,130,246,0.2)' : 'rgba(255,255,255,0.05)',
-                color: step.done ? '#a7f3d0' : step.active ? '#bfdbfe' : 'rgba(255,255,255,0.35)'
+                background: step.done ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.05)',
+                color: step.done ? '#a7f3d0' : 'rgba(255,255,255,0.5)'
               }}>
-                <span>{step.done ? '✓' : step.active ? '⟳' : '○'}</span>
+                <span>{step.done ? '✓' : '○'}</span>
                 <span>{step.label}</span>
               </div>
             ))}

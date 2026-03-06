@@ -1,11 +1,15 @@
-// useWebRTCCall.js — VERSION CORRIGÉE v4
+// src/useWebRTCCall.js
+// Hook partagé utilisé par DoctorCalling ET PatientCalling
 //
-// ✅ FIX PRINCIPAL (race condition ICE cross-device) :
-//    - addRemoteCandidate() : met les candidats en file d'attente si remoteDescription absente
-//    - flushIceCandidateQueue() : à appeler juste après setRemoteDescription()
-//
-// Ces deux fonctions remplacent les anciens buildIceCandidate() + pendingCandidatesRef
-// dans PatientCalling et DoctorCalling.
+// ✅ CORRECTIONS ICE (v3) :
+//   ✅ TURN Metered.ca (credentials personnels, fiables)
+//   ✅ Sérialisation explicite du candidat ICE avant envoi Socket.io
+//   ✅ socketRef stable ne doit pas être en dépendance useCallback
+//   ✅ Nettoyage complet des handlers pc avant close() pour éviter les memory leaks
+//   ✅ Backoff exponentiel plafonné à 30s
+//   ✅ DataChannel : gestion erreur si dc fermé
+//   ✅ Heartbeat stoppé proprement au cleanup (clearInterval stocké en ref)
+//   ✅ Logs détaillés pour diagnostic ICE (🧊) avec compteurs de candidats
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import io from 'socket.io-client';
@@ -13,55 +17,53 @@ import { SOCKET_URL } from './config';
 
 const ICE_SERVERS = {
   iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
     {
-      urls: 'stun:stun.relay.metered.ca:80',
+      urls: "stun:stun.relay.metered.ca:80",
     },
     {
-      urls: 'turn:global.relay.metered.ca:80',
-      username: '454eadbec03a506f162777a2',
-      credential: 'SRSdDyiHkDdvuDr7',
+      urls: "turn:global.relay.metered.ca:80",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
     },
     {
-      urls: 'turn:global.relay.metered.ca:80?transport=tcp',
-      username: '454eadbec03a506f162777a2',
-      credential: 'SRSdDyiHkDdvuDr7',
+      urls: "turn:global.relay.metered.ca:80?transport=tcp",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
     },
     {
-      urls: 'turn:global.relay.metered.ca:443',
-      username: '454eadbec03a506f162777a2',
-      credential: 'SRSdDyiHkDdvuDr7',
+      urls: "turn:global.relay.metered.ca:443",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
     },
     {
-      urls: 'turns:global.relay.metered.ca:443?transport=tcp',
-      username: '454eadbec03a506f162777a2',
-      credential: 'SRSdDyiHkDdvuDr7',
+      urls: "turns:global.relay.metered.ca:443?transport=tcp",
+      username: "5d56b649bd8dfec222c96c49",
+      credential: "aFAeBn1Jo/nYX+sF",
     },
   ],
   iceCandidatePoolSize: 10,
   iceTransportPolicy: 'all',
 };
 
-const MAX_RECONNECT  = 5;
-const MAX_BACKOFF_MS = 30000;
+const MAX_RECONNECT    = 5;
+const MAX_BACKOFF_MS   = 30000;
 
 const useWebRTCCall = () => {
 
-  // ── États exportés ───────────────────────────────────────────────────────
-  const [callStatus,     setCallStatus]     = useState('idle');
-  const [isVideoEnabled, setIsVideoEnabled] = useState(true);
-  const [isAudioEnabled, setIsAudioEnabled] = useState(true);
-  const [networkQuality, setNetworkQuality] = useState('good');
-  const [error,          setError]          = useState('');
-  const [callDuration,   setCallDuration]   = useState(0);
-  const [iceDebug,       setIceDebug]       = useState([]);
+  // ── États exportés ──────────────────────────────────────────────────────────
+  const [callStatus,      setCallStatus]      = useState('idle');
+  const [isVideoEnabled,  setIsVideoEnabled]  = useState(true);
+  const [isAudioEnabled,  setIsAudioEnabled]  = useState(true);
+  const [networkQuality,  setNetworkQuality]  = useState('good');
+  const [error,           setError]           = useState('');
+  const [callDuration,    setCallDuration]    = useState(0);
+  const [iceDebug,        setIceDebug]        = useState([]);
 
-  // ── Refs vidéo DOM ───────────────────────────────────────────────────────
+  // ── Refs vidéo DOM (à passer aux <video> dans les composants) ───────────────
   const localVideoRef  = useRef(null);
   const remoteVideoRef = useRef(null);
 
-  // ── Refs internes ────────────────────────────────────────────────────────
+  // ── Refs internes ────────────────────────────────────────────────────────────
   const socketRef          = useRef(null);
   const peerConnectionRef  = useRef(null);
   const localStreamRef     = useRef(null);
@@ -74,16 +76,16 @@ const useWebRTCCall = () => {
   const heartbeatRef       = useRef(null);
   const reconnectCountRef  = useRef(0);
   const reconnectTimerRef  = useRef(null);
-  const candidatesCountRef = useRef({ host: 0, srflx: 0, relay: 0 });
-  const onMessageRef       = useRef(null);
 
-  // ✅ FIX — File d'attente ICE + flag remoteDescription settée
-  const iceCandidateQueueRef = useRef([]);
-  const remoteDescSetRef     = useRef(false);
+  // Compteurs pour les candidats ICE
+  const candidatesCountRef = useRef({ host: 0, srflx: 0, relay: 0, total: 0 });
 
-  // ════════════════════════════════════════════════════════════════════════
+  // Callback DataChannel : le composant l'injecte via onMessageRef.current = fn
+  const onMessageRef = useRef(null);
+
+  // ════════════════════════════════════════════════════════════════════════════
   // SOCKET
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
   const initSocket = useCallback(() => {
     if (socketRef.current?.connected) return socketRef.current;
 
@@ -95,14 +97,13 @@ const useWebRTCCall = () => {
     });
 
     socket.on('connect', () => {
-      console.log('🔌 Socket connecté:', socket.id);
+      console.log('🔌 Socket connecté');
       const token = localStorage.getItem('token');
       if (token) socket.emit('authenticate', token);
     });
 
     socket.on('authenticated', (data) => {
-      if (!data.success) setError("Erreur d'authentification socket");
-      else console.log('✅ Socket authentifié');
+      if (!data.success) setError("Erreur d'authentification");
     });
 
     heartbeatRef.current = setInterval(() => {
@@ -126,9 +127,9 @@ const useWebRTCCall = () => {
     return socket;
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
   // CHRONOMÈTRE
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
   const startTimer = useCallback(() => {
     callStartTimeRef.current = Date.now();
     if (timerRef.current) clearInterval(timerRef.current);
@@ -153,16 +154,18 @@ const useWebRTCCall = () => {
     return `${m}:${s}`;
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════
-  // SURVEILLANCE QUALITÉ RÉSEAU
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
+  // SURVEILLANCE QUALITÉ RÉSEAU via getStats()
+  // ════════════════════════════════════════════════════════════════════════════
   const startQualityMonitor = useCallback((pc) => {
     if (qualityIntervalRef.current) clearInterval(qualityIntervalRef.current);
+
     qualityIntervalRef.current = setInterval(async () => {
       if (!pc || pc.connectionState === 'closed') return;
       try {
         const stats = await pc.getStats();
         let lost = 0, received = 0, rtt = 0;
+
         stats.forEach(r => {
           if (r.type === 'inbound-rtp' && r.kind === 'video') {
             lost     += r.packetsLost     || 0;
@@ -172,6 +175,7 @@ const useWebRTCCall = () => {
             rtt = (r.currentRoundTripTime || 0) * 1000;
           }
         });
+
         if (received > 0) {
           const loss = lost / (lost + received);
           if      (loss > 0.10 || rtt > 500) setNetworkQuality('bad');
@@ -187,11 +191,12 @@ const useWebRTCCall = () => {
     qualityIntervalRef.current = null;
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════
-  // DATA CHANNEL
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
+  // DATA CHANNEL — chat P2P chiffré, ne passe jamais par le serveur
+  // ════════════════════════════════════════════════════════════════════════════
   const setupDataChannel = useCallback((dc) => {
     dataChannelRef.current = dc;
+
     dc.onopen    = () => console.log('📡 DataChannel ouvert');
     dc.onclose   = () => console.log('📡 DataChannel fermé');
     dc.onerror   = (e) => console.warn('📡 DataChannel erreur:', e);
@@ -206,90 +211,35 @@ const useWebRTCCall = () => {
   const sendMessage = useCallback((payload) => {
     const dc = dataChannelRef.current;
     if (dc?.readyState === 'open') {
-      try { dc.send(JSON.stringify(payload)); return true; }
-      catch (e) { console.warn('sendMessage erreur:', e); return false; }
+      try {
+        dc.send(JSON.stringify(payload));
+        return true;
+      } catch (e) {
+        console.warn('sendMessage erreur:', e);
+        return false;
+      }
     }
     return false;
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════
-  // ✅ FIX — addRemoteCandidate
-  // Appelé depuis PatientCalling et DoctorCalling à la place de pc.addIceCandidate()
-  // Si remoteDescription n'est pas encore settée → met en file d'attente
-  // ════════════════════════════════════════════════════════════════════════
-  const addRemoteCandidate = useCallback(async (candidateObj) => {
-    if (!candidateObj?.candidate) {
-      console.warn('⚠️ Candidat ICE ignoré : chaîne SDP manquante');
-      return;
-    }
-
-    const iceCandidate = new RTCIceCandidate({
-      candidate:        candidateObj.candidate,
-      sdpMid:           candidateObj.sdpMid,
-      sdpMLineIndex:    candidateObj.sdpMLineIndex,
-      usernameFragment: candidateObj.usernameFragment ?? null,
-    });
-
-    const pc = peerConnectionRef.current;
-
-    // Pas de PC ou remoteDescription pas encore settée → file d'attente
-    if (!pc || !remoteDescSetRef.current || !pc.remoteDescription) {
-      const t = candidateObj.type || '?';
-      console.log(`⏳ ICE ${t} mis en file d'attente (remoteDescription absente)`);
-      iceCandidateQueueRef.current.push(iceCandidate);
-      return;
-    }
-
-    try {
-      await pc.addIceCandidate(iceCandidate);
-      const t     = candidateObj.type || '?';
-      const emoji = t === 'relay' ? '🔄' : t === 'srflx' ? '🌐' : '🏠';
-      console.log(`${emoji} Candidat distant ajouté: ${t}`);
-    } catch (e) {
-      console.warn('❌ addIceCandidate:', e.message);
-    }
-  }, []);
-
-  // ════════════════════════════════════════════════════════════════════════
-  // ✅ FIX — flushIceCandidateQueue
-  // À appeler immédiatement après chaque setRemoteDescription()
-  // ════════════════════════════════════════════════════════════════════════
-  const flushIceCandidateQueue = useCallback(async () => {
-    remoteDescSetRef.current = true;
-    const queue = iceCandidateQueueRef.current.splice(0); // vide le tableau
-
-    if (queue.length > 0) {
-      console.log(`📨 Flush file ICE : ${queue.length} candidat(s) en attente`);
-    }
-
-    const pc = peerConnectionRef.current;
-    if (!pc) return;
-
-    for (const iceCandidate of queue) {
-      try {
-        await pc.addIceCandidate(iceCandidate);
-        console.log('✅ Candidat en attente appliqué');
-      } catch (e) {
-        console.warn('❌ Candidat en attente échoué:', e.message);
-      }
-    }
-  }, []);
-
-  // ════════════════════════════════════════════════════════════════════════
-  // RECONNEXION ICE
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
+  // RECONNEXION avec backoff exponentiel plafonné à 30s
+  // ════════════════════════════════════════════════════════════════════════════
   const attemptReconnect = useCallback((pc, roomId) => {
     if (reconnectCountRef.current >= MAX_RECONNECT) {
       setError('Connexion définitivement perdue. Veuillez relancer la consultation.');
       setCallStatus('ended');
       return;
     }
+
     reconnectCountRef.current += 1;
     const delay = Math.min(
       2000 * Math.pow(1.5, reconnectCountRef.current - 1),
       MAX_BACKOFF_MS
     );
+
     setError(`Reconnexion... tentative ${reconnectCountRef.current}/${MAX_RECONNECT}`);
+
     reconnectTimerRef.current = setTimeout(async () => {
       try {
         if (!pc || pc.signalingState === 'closed') return;
@@ -305,19 +255,16 @@ const useWebRTCCall = () => {
     }, delay);
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
   // PEER CONNECTION
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
   const createPeerConnection = useCallback((roomId, { isInitiator = false } = {}) => {
-    roomIdRef.current          = roomId;
-    reconnectCountRef.current  = 0;
-    candidatesCountRef.current = { host: 0, srflx: 0, relay: 0 };
-    // ✅ Réinitialiser la file ICE à chaque nouvel appel
-    iceCandidateQueueRef.current = [];
-    remoteDescSetRef.current     = false;
+    roomIdRef.current         = roomId;
+    reconnectCountRef.current = 0;
+    candidatesCountRef.current = { host: 0, srflx: 0, relay: 0, total: 0 };
     setIceDebug([]);
 
-    console.log(`🧊 Création PeerConnection — roomId: ${roomId}, initiateur: ${isInitiator}`);
+    console.log('🧊 Création PeerConnection avec ICE servers:', ICE_SERVERS);
     const pc = new RTCPeerConnection(ICE_SERVERS);
     peerConnectionRef.current = pc;
 
@@ -340,52 +287,66 @@ const useWebRTCCall = () => {
 
     pc.onicecandidate = (event) => {
       if (event.candidate) {
-        const t = event.candidate.type || '?';
-        if (t === 'host')       candidatesCountRef.current.host++;
-        else if (t === 'srflx') candidatesCountRef.current.srflx++;
-        else if (t === 'relay') candidatesCountRef.current.relay++;
+        candidatesCountRef.current.total++;
+        if (event.candidate.type === 'host')  candidatesCountRef.current.host++;
+        else if (event.candidate.type === 'srflx') candidatesCountRef.current.srflx++;
+        else if (event.candidate.type === 'relay') candidatesCountRef.current.relay++;
 
-        const emoji = t === 'relay' ? '🔄' : t === 'srflx' ? '🌐' : '🏠';
-        console.log(`${emoji} Candidat local ${t} (${event.candidate.protocol}): ${event.candidate.address || 'N/A'}`);
+        let typeEmoji = '🏠';
+        if (event.candidate.type === 'srflx') typeEmoji = '🌐';
+        if (event.candidate.type === 'relay') typeEmoji = '🔄';
+        console.log(`${typeEmoji} Candidat ${event.candidate.type} (${event.candidate.protocol}): ${event.candidate.address || 'N/A'}`);
 
         setIceDebug(prev => [...prev, {
           time:     new Date().toISOString(),
-          type:     t,
+          type:     event.candidate.type,
           protocol: event.candidate.protocol,
           address:  event.candidate.address,
+          port:     event.candidate.port,
         }]);
 
         if (socketRef.current?.connected) {
+          const candidateData = {
+            candidate:        event.candidate.candidate,
+            sdpMid:           event.candidate.sdpMid,
+            sdpMLineIndex:    event.candidate.sdpMLineIndex,
+            usernameFragment: event.candidate.usernameFragment,
+            type:             event.candidate.type,
+            protocol:         event.candidate.protocol,
+            address:          event.candidate.address,
+            port:             event.candidate.port,
+            priority:         event.candidate.priority,
+            foundation:       event.candidate.foundation,
+            relatedAddress:   event.candidate.relatedAddress,
+            relatedPort:      event.candidate.relatedPort,
+            tcpType:          event.candidate.tcpType,
+          };
+
           socketRef.current.emit('ice-candidate', {
             roomId,
-            candidate: {
-              candidate:        event.candidate.candidate,
-              sdpMid:           event.candidate.sdpMid,
-              sdpMLineIndex:    event.candidate.sdpMLineIndex,
-              usernameFragment: event.candidate.usernameFragment,
-              type:             event.candidate.type,
-              protocol:         event.candidate.protocol,
-              address:          event.candidate.address,
-              port:             event.candidate.port,
-            },
+            candidate: candidateData,
           });
         }
       } else {
-        const c = candidatesCountRef.current;
-        console.log(`📊 ICE gathering terminé — host:${c.host} srflx:${c.srflx} relay:${c.relay}`);
-        if (c.relay === 0) {
-          console.warn('⚠️ AUCUN candidat relay ! Vérifiez vos credentials TURN.');
-        }
+        console.log('🧊 ICE gathering terminé — tous les candidats ont été envoyés');
+        console.log(`📊 Résumé: host=${candidatesCountRef.current.host}, srflx=${candidatesCountRef.current.srflx}, relay=${candidatesCountRef.current.relay}, total=${candidatesCountRef.current.total}`);
       }
     };
 
     pc.oniceconnectionstatechange = () => {
       const state = pc.iceConnectionState;
       console.log('🧊 ICE connection state:', state);
-      if (state === 'connected') setNetworkQuality('good');
+
+      if (state === 'connected') {
+        setNetworkQuality('good');
+        console.log('✅ ICE connecté - communication P2P établie');
+      }
       if (state === 'failed') {
-        console.warn('❌ ICE failed — restart ICE');
+        console.error('❌ ICE failed - tentative de restart');
         pc.restartIce();
+      }
+      if (state === 'disconnected') {
+        console.warn('⚠️ ICE disconnected');
       }
     };
 
@@ -407,32 +368,35 @@ const useWebRTCCall = () => {
         startQualityMonitor(pc);
         console.log('✅ Appel connecté avec succès');
       }
+
       if (state === 'disconnected') {
         setError('Connexion perdue — reconnexion...');
         attemptReconnect(pc, roomId);
       }
+
       if (state === 'failed') {
         setError('Échec de connexion — reconnexion...');
         attemptReconnect(pc, roomId);
       }
+
       if (state === 'closed') {
-        console.log('📡 PeerConnection fermée');
+        console.log('📡 Connection closed');
       }
     };
 
     return pc;
   }, [setupDataChannel, startTimer, startQualityMonitor, attemptReconnect]);
 
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
   // FLUX LOCAL
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
   const getLocalStream = useCallback(async () => {
-    console.log('📹 Demande accès caméra/micro...');
+    console.log('📹 Demande d\'accès caméra/micro');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width:      { ideal: 1280 },
-          height:     { ideal: 720 },
+          width:     { ideal: 1280 },
+          height:    { ideal: 720 },
           facingMode: 'user',
         },
         audio: {
@@ -442,7 +406,12 @@ const useWebRTCCall = () => {
           sampleRate:       48000,
         },
       });
-      console.log('✅ Flux local obtenu');
+
+      console.log('✅ Flux local obtenu:', {
+        videoTracks: stream.getVideoTracks().length,
+        audioTracks: stream.getAudioTracks().length,
+      });
+
       localStreamRef.current = stream;
       if (localVideoRef.current) localVideoRef.current.srcObject = stream;
       return stream;
@@ -452,9 +421,9 @@ const useWebRTCCall = () => {
     }
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
   // CONTRÔLES MÉDIA
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
   const toggleVideo = useCallback(() => {
     const track = localStreamRef.current?.getVideoTracks()[0];
     if (track) {
@@ -473,11 +442,12 @@ const useWebRTCCall = () => {
     }
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════
-  // NETTOYAGE
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
+  // NETTOYAGE COMPLET
+  // ════════════════════════════════════════════════════════════════════════════
   const cleanupCall = useCallback(() => {
-    console.log('🧹 Nettoyage appel...');
+    console.log('🧹 Nettoyage de l\'appel');
+
     stopTimer();
     stopQualityMonitor();
     clearTimeout(reconnectTimerRef.current);
@@ -495,11 +465,14 @@ const useWebRTCCall = () => {
       pc.ondatachannel              = null;
       pc.onicegatheringstatechange  = null;
       pc.close();
-      peerConnectionRef.current = null;
+      peerConnectionRef.current     = null;
     }
 
     if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach(t => t.stop());
+      localStreamRef.current.getTracks().forEach(t => {
+        t.stop();
+        console.log(`🛑 Track arrêtée: ${t.kind}`);
+      });
       localStreamRef.current = null;
     }
 
@@ -514,10 +487,9 @@ const useWebRTCCall = () => {
     callStartTimeRef.current  = null;
     roomIdRef.current         = null;
     reconnectCountRef.current = 0;
-    // ✅ Réinitialiser la file ICE au cleanup
-    iceCandidateQueueRef.current = [];
-    remoteDescSetRef.current     = false;
+    candidatesCountRef.current = { host: 0, srflx: 0, relay: 0, total: 0 };
     setIceDebug([]);
+
     setCallDuration(0);
     setIsVideoEnabled(true);
     setIsAudioEnabled(true);
@@ -526,31 +498,32 @@ const useWebRTCCall = () => {
   const endCallAndNotify = useCallback(({ roomId, appointmentId } = {}) => {
     const duration = getDurationSeconds();
     const room     = roomId || roomIdRef.current;
-    console.log(`📞 Fin d'appel — durée: ${duration}s, room: ${room}`);
+    console.log(`📞 Fin d'appel - Durée: ${duration}s, Room: ${room}`);
+
     if (room && socketRef.current?.connected) {
       socketRef.current.emit('end-call', { roomId: room, duration, appointmentId });
     }
+
     cleanupCall();
     return duration;
   }, [getDurationSeconds, cleanupCall]);
 
-  // ════════════════════════════════════════════════════════════════════════
-  // CYCLE DE VIE
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
+  // CYCLE DE VIE DU HOOK
+  // ════════════════════════════════════════════════════════════════════════════
   useEffect(() => {
     return () => {
-      console.log('🧹 Démontage du hook useWebRTCCall');
+      console.log('🧹 Nettoyage final du hook');
       clearInterval(heartbeatRef.current);
       cleanupCall();
       socketRef.current?.disconnect();
     };
   }, [cleanupCall]);
 
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
   // API PUBLIQUE
-  // ════════════════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════════════════
   return {
-    // États
     callStatus,    setCallStatus,
     isVideoEnabled, isAudioEnabled,
     networkQuality,
@@ -558,23 +531,18 @@ const useWebRTCCall = () => {
     callDuration,
     iceDebug,
 
-    // Refs DOM
     localVideoRef,
     remoteVideoRef,
 
-    // Refs internes (accès direct si nécessaire)
     socketRef,
     peerConnectionRef,
     localStreamRef,
     remoteStreamRef,
     onMessageRef,
 
-    // Fonctions
     initSocket,
     getLocalStream,
     createPeerConnection,
-    addRemoteCandidate,      // ✅ NOUVEAU — remplace buildIceCandidate + addIceCandidate direct
-    flushIceCandidateQueue,  // ✅ NOUVEAU — à appeler après chaque setRemoteDescription
     sendMessage,
     toggleVideo,
     toggleAudio,

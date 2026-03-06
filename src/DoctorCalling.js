@@ -1,14 +1,26 @@
-// DoctorCalling.js — VERSION CORRIGÉE v4
+// DoctorCalling.js
 //
-// ✅ CORRECTIONS PAR RAPPORT À LA VERSION PRÉCÉDENTE :
-//   1. addRemoteCandidate()     importé du hook (remplace buildIceCandidate + gestion manuelle)
-//   2. flushIceCandidateQueue() importé du hook — appelé dans acceptCall après setRemoteDescription
-//   3. Suppression de buildIceCandidate() et pendingCandidatesRef (logique centralisée dans le hook)
+// Changements par rapport à la version précédente :
+//
+//   1. Import de PostCallSummary (remplace le bloc dc-summary inline)
+//   2. callSummary stocke maintenant : reportId, patientId, patientName, duration
+//   3. _finishCall : suppression de l'autosave "notes" legacy (géré par ConsultationPanel)
+//                   le callDuration final est transmis à PostCallSummary qui le passe à /finalize
+//   4. Section "RÉSUMÉ POST-CONSULTATION" → rendu délégué à <PostCallSummary>
+//   5. onNavigate dans PostCallSummary → setActiveTab (navigation entre onglets du dashboard)
+//   6. Nettoyage : suppression des states notes/notesSaved et de saveNotes
+//      → tout est géré par ConsultationPanel / DiagnosticTab
+//   7. Le modal quickModal (ordonnance rapide + notes in-call) est conservé comme avant
+//   8. ✅ AJOUT : useEffect de réassignation des streams vidéo
+//   9. ✅ AJOUT : localStreamRef, remoteStreamRef dans la déstructuration du hook
+//  10. ✅ CORRECTION ICE : reconstruction correcte du RTCIceCandidate depuis la chaîne SDP
+//  11. ✅ CORRECTION ICE : candidats en attente traités immédiatement dans acceptCall
+//  12. ✅ CORRECTION : Déplacement de _finishCall avant son utilisation dans les effets
 //
 // Props :
-//   selectedPatient {object}   — patient sélectionné dans le dashboard
+//   selectedPatient {object}   — patient sélectionné dans le dashboard (peut être null)
 //   setActiveTab    {function} — naviguer vers un autre onglet du dashboard
-//   onIncomingCall  {function} — callback quand un appel entre
+//   onIncomingCall  {function} — callback quand un appel entre (basculer onglet)
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
@@ -43,10 +55,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     localStreamRef, remoteStreamRef,
     onMessageRef,
     initSocket, getLocalStream,
-    createPeerConnection,
-    addRemoteCandidate,      // ✅ NOUVEAU
-    flushIceCandidateQueue,  // ✅ NOUVEAU
-    sendMessage,
+    createPeerConnection, sendMessage,
     toggleVideo, toggleAudio,
     cleanupCall, endCallAndNotify, formatDuration,
     iceDebug,
@@ -58,8 +67,8 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   const [incomingCalls, setIncomingCalls] = useState([]);
   const [activeCall,    setActiveCall]    = useState(null);
   const [callSummary,   setCallSummary]   = useState(null);
-  const [panel,         setPanel]         = useState(null);   // null | 'chat' | 'notes'
-  const [quickModal,    setQuickModal]    = useState(null);
+  const [panel,         setPanel]         = useState(null);  // null | 'chat' | 'notes'
+  const [quickModal,    setQuickModal]    = useState(null);  // conservé pour compatibilité
 
   // Chat
   const [chatMessages, setChatMessages] = useState([]);
@@ -73,8 +82,30 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   // Référence vers les données du formulaire diagnostic (ConsultationPanel)
   const diagnosticFormRef = useRef(null);
 
+  // ✅ Stockage des candidats en attente (arrivés avant l'initialisation de la PC)
+  const pendingCandidatesRef = useRef([]);
+
   // ─────────────────────────────────────────────────────────────────────────
-  // FIN D'APPEL — définie avant son utilisation dans les effets
+  // HELPER : construire un RTCIceCandidate depuis l'objet reçu du serveur
+  // ─────────────────────────────────────────────────────────────────────────
+  // On utilise UNIQUEMENT les 4 champs fondamentaux reconnus par le constructeur.
+  // Les autres champs (type, address, etc.) sont dérivés par le navigateur
+  // à partir de la chaîne SDP — inutile (et parfois problématique) de les passer.
+  const buildIceCandidate = useCallback((candidate) => {
+    if (!candidate?.candidate) {
+      console.warn('⚠️ Candidat sans chaîne SDP — ignoré', candidate);
+      return null;
+    }
+    return new RTCIceCandidate({
+      candidate:        candidate.candidate,
+      sdpMid:           candidate.sdpMid,
+      sdpMLineIndex:    candidate.sdpMLineIndex,
+      usernameFragment: candidate.usernameFragment ?? null,
+    });
+  }, []);
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // FIN D'APPEL - DÉFINIE AVANT SON UTILISATION DANS LES EFFETS
   // ─────────────────────────────────────────────────────────────────────────
   const _finishCall = useCallback(async (initiator = 'doctor') => {
     console.log(`📞 Fin d'appel initiée par: ${initiator}`);
@@ -113,6 +144,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     setPanel(null);
     setQuickModal(null);
     setUnread(0);
+    pendingCandidatesRef.current = [];
 
     console.log(`📞 Appel terminé - Durée: ${duration || callDuration}s`);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -131,16 +163,53 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       });
     };
 
-    // ✅ FIX : addRemoteCandidate() gère automatiquement la file d'attente
-    // si remoteDescription n'est pas encore settée (plus de candidats perdus)
+    // ✅ CORRECTION ICE : Handler reçoit le candidat sérialisé (objet plain)
+    // et reconstruit un vrai RTCIceCandidate à partir de la chaîne SDP.
     const onIceCandidate = async ({ candidate, from }) => {
+      // Log de diagnostic avec les vraies valeurs (maintenant visibles)
       console.log('📨 Candidat reçu:', {
         type:     candidate?.type,
         protocol: candidate?.protocol,
+        address:  candidate?.address,
         hasSDP:   !!candidate?.candidate,
         from:     from || 'patient',
       });
-      await addRemoteCandidate(candidate);
+
+      if (!candidate?.candidate) {
+        // Candidat sans chaîne SDP = inutilisable, on ignore
+        console.warn('⚠️ Candidat ignoré : chaîne SDP manquante');
+        return;
+      }
+
+      const pc = peerConnectionRef.current;
+
+      // ✅ Si pas encore de PeerConnection (race condition), on met en attente
+      if (!pc || pc.signalingState === 'closed') {
+        console.log('⏳ PeerConnection absente — candidat mis en attente');
+        pendingCandidatesRef.current.push(candidate);
+        return;
+      }
+
+      const iceCandidate = buildIceCandidate(candidate);
+      if (!iceCandidate) return;
+
+      let typeEmoji = '🏠';
+      if (candidate.type === 'srflx') typeEmoji = '🌐';
+      if (candidate.type === 'relay') typeEmoji = '🔄';
+      console.log(`${typeEmoji} Candidat ${candidate.type || '?'} reçu du patient`);
+
+      try {
+        await pc.addIceCandidate(iceCandidate);
+        console.log('✅ Candidat ajouté avec succès');
+      } catch (e) {
+        console.warn('❌ Erreur addIceCandidate:', {
+          error:              e.message,
+          signalingState:     pc?.signalingState,
+          iceConnectionState: pc?.iceConnectionState,
+        });
+        // En cas d'erreur de timing, on tente de mettre en attente
+        pendingCandidatesRef.current.push(candidate);
+      }
     };
 
     const onCallEnded = () => _finishCall('patient');
@@ -148,14 +217,14 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
     socket.on('incoming-call', onIncoming);
     socket.on('ice-candidate', onIceCandidate);
-    socket.on('call-ended',    onCallEnded);
-    socket.on('call-error',    onCallError);
+    socket.on('call-ended',   onCallEnded);
+    socket.on('call-error',   onCallError);
 
     return () => {
       socket.off('incoming-call', onIncoming);
       socket.off('ice-candidate', onIceCandidate);
-      socket.off('call-ended',    onCallEnded);
-      socket.off('call-error',    onCallError);
+      socket.off('call-ended',   onCallEnded);
+      socket.off('call-error',   onCallError);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initSocket, _finishCall]);
@@ -175,7 +244,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
 
-  // ── Réassigner les streams quand les éléments vidéo montent ──────────────
+  // ── RÉASSIGNER LES STREAMS QUAND LES ÉLÉMENTS VIDÉO MONTENT ──────────────
   useEffect(() => {
     if (callStatus === 'connected') {
       if (localVideoRef.current && localStreamRef.current && !localVideoRef.current.srcObject) {
@@ -204,8 +273,8 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   }, [callDuration, callStatus, sounds]);
 
   // ── Alertes prochain rendez-vous ──────────────────────────────────────────
-  const [nextAppointments, setNextAppointments] = useState([]);
-  const [nextApptAlert,    setNextApptAlert]    = useState(null);
+  const [nextAppointments,  setNextAppointments]  = useState([]);
+  const [nextApptAlert,     setNextApptAlert]     = useState(null);
   const alertFiredRef = useRef(new Set());
 
   const loadNextAppointments = useCallback(async () => {
@@ -222,9 +291,11 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
   useEffect(() => {
     if (callStatus !== 'connected' || nextAppointments.length === 0) return;
+
     const now  = new Date();
     const next = nextAppointments.find(a => a._id !== activeCall?.appointmentId);
     if (!next) return;
+
     const minutesLeft = Math.floor((new Date(next.date) - now) / 60000);
     const patientName = next.patient
       ? `${next.patient.firstname} ${next.patient.lastname}`
@@ -233,16 +304,28 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     if (minutesLeft <= 25 && minutesLeft > 15 && !alertFiredRef.current.has('25')) {
       alertFiredRef.current.add('25');
       sounds.playWarning?.();
-      setNextApptAlert({ level: 'warning', minutesLeft, label: `Prochain rendez-vous avec ${patientName} dans ${minutesLeft} minutes` });
+      setNextApptAlert({
+        level: 'warning',
+        minutesLeft,
+        label: `Prochain rendez-vous avec ${patientName} dans ${minutesLeft} minutes`,
+      });
       console.log(`⚠️ Alerte: ${minutesLeft} min avant prochain RDV`);
     }
+
     if (minutesLeft <= 15 && minutesLeft > 0 && !alertFiredRef.current.has('15')) {
       alertFiredRef.current.add('15');
       sounds.playWarning?.();
-      setNextApptAlert({ level: 'urgent', minutesLeft, label: `⚠️ Rappel — ${patientName} dans ${minutesLeft} minutes` });
+      setNextApptAlert({
+        level: 'urgent',
+        minutesLeft,
+        label: `⚠️ Rappel — ${patientName} dans ${minutesLeft} minutes`,
+      });
       console.log(`🔴 URGENT: ${minutesLeft} min avant prochain RDV`);
     }
-    if (minutesLeft <= 0) setNextApptAlert(null);
+
+    if (minutesLeft <= 0) {
+      setNextApptAlert(null);
+    }
   }, [callDuration, callStatus, nextAppointments, activeCall?.appointmentId, sounds]);
 
   // ── Alerte réseau dégradé ─────────────────────────────────────────────────
@@ -285,6 +368,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     milestonesFiredRef.current.clear();
     setPanel(null);
     setUnread(0);
+    pendingCandidatesRef.current = []; // Vider les candidats en attente
 
     console.log('📞 Acceptation de l\'appel:', call);
     socketRef.current?.emit('call-seen', { callerId: call.from });
@@ -293,17 +377,27 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       const stream = await getLocalStream();
       const pc     = createPeerConnection(call.roomId, { isInitiator: false });
       stream.getTracks().forEach(track => pc.addTrack(track, stream));
-
       await pc.setRemoteDescription(new RTCSessionDescription(call.offer));
-
-      // ✅ FIX PRINCIPAL (médecin) :
-      // Les candidats ICE du patient arrivent pendant getLocalStream() (1-3 secondes).
-      // À ce moment la PeerConnection n'existe pas encore → addRemoteCandidate() les a
-      // mis en file d'attente. On les applique maintenant, après setRemoteDescription.
-      await flushIceCandidateQueue();
-
       const answer = await pc.createAnswer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
       await pc.setLocalDescription(answer);
+
+      // ✅ CORRECTION ICE : Traiter immédiatement les candidats arrivés
+      // avant que la PeerConnection soit initialisée (race condition fréquente
+      // quand le patient envoie des candidats juste après l'offer)
+      if (pendingCandidatesRef.current.length > 0) {
+        console.log(`📨 Traitement de ${pendingCandidatesRef.current.length} candidat(s) en attente`);
+        for (const c of pendingCandidatesRef.current) {
+          const iceCandidate = buildIceCandidate(c);
+          if (!iceCandidate) continue;
+          try {
+            await pc.addIceCandidate(iceCandidate);
+            console.log('✅ Candidat en attente ajouté');
+          } catch (e) {
+            console.warn('❌ Erreur candidat en attente:', e.message);
+          }
+        }
+        pendingCandidatesRef.current = [];
+      }
 
       socketRef.current.emit('accept-call', {
         roomId:   call.roomId,
@@ -315,7 +409,8 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
         await initReport(call.appointmentId);
       }
       await loadNextAppointments();
-      // setCallStatus('connected') est déclenché par onconnectionstatechange dans le hook
+      // ✅ NE PAS forcer 'connected' ici — c'est onconnectionstatechange dans le hook
+      // qui le fera au bon moment (quand ICE est vraiment établi)
     } catch (err) {
       const msg = err.name === 'NotAllowedError' ? 'Permissions caméra/micro refusées.'
                 : err.name === 'NotFoundError'   ? 'Aucune caméra ou micro détecté.'
@@ -326,7 +421,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       setActiveCall(null);
       console.error('❌ Erreur acceptation appel:', err);
     }
-  }, [sounds, getLocalStream, createPeerConnection, flushIceCandidateQueue, cleanupCall, setError, setCallStatus, socketRef, initReport, loadNextAppointments]);
+  }, [sounds, getLocalStream, createPeerConnection, buildIceCandidate, cleanupCall, setError, setCallStatus, socketRef, initReport, loadNextAppointments]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // REFUSER UN APPEL
@@ -359,8 +454,11 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   // NAVIGATION
   // ─────────────────────────────────────────────────────────────────────────
   const goTo = useCallback((tab) => {
-    if (callStatus === 'connected') setQuickModal(tab);
-    else if (setActiveTab) setActiveTab(tab);
+    if (callStatus === 'connected') {
+      setQuickModal(tab);
+    } else {
+      if (setActiveTab) setActiveTab(tab);
+    }
   }, [callStatus, setActiveTab]);
 
   const handleNavigate = useCallback((path) => {
@@ -382,7 +480,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   const openPanel = useCallback((p) => {
     setPanel(prev => prev === p ? null : p);
     if (p === 'chat') setUnread(0);
-    console.log(`📂 Panneau: ${p}`);
+    console.log(`📂 Panneau ouvert: ${p}`);
   }, []);
 
   const reset = useCallback(() => {
@@ -393,6 +491,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     alertFiredRef.current.clear();
     setNextApptAlert(null);
     setNextAppointments([]);
+    pendingCandidatesRef.current = [];
     console.log('🔄 Réinitialisation du composant');
   }, [setCallStatus]);
 
@@ -445,7 +544,10 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
         .dc-empty { text-align:center; padding:3.5rem 1rem; color:#9CA3AF; }
         .dc-empty-icon { font-size:2.5rem; margin-bottom:.75rem; }
 
-        .dc-postcall-wrapper { height:100%; min-height:500px; }
+        .dc-postcall-wrapper {
+          height: 100%;
+          min-height: 500px;
+        }
 
         .dc-video-wrapper { position:relative; background:#0a0a0f; border-radius:16px;
           overflow:hidden; height:600px; margin-top:1rem; }
@@ -472,7 +574,8 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           z-index:25; padding:.55rem 1.1rem; border-radius:8px; font-size:.78rem;
           font-weight:600; color:white; backdrop-filter:blur(10px);
           display:flex; align-items:center; gap:.5rem;
-          border:1px solid rgba(255,255,255,.2); animation:dcSlide .3s ease; }
+          border:1px solid rgba(255,255,255,.2);
+          animation:dcSlide .3s ease; }
 
         .dc-connecting { position:absolute; inset:0; display:flex; flex-direction:column;
           align-items:center; justify-content:center; background:rgba(10,10,15,.85);
@@ -481,11 +584,13 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           border-top-color:#3B82F6; border-radius:50%; animation:dcSpin 1s linear infinite; }
         @keyframes dcSpin { to{transform:rotate(360deg)} }
 
-        .dc-quick { position:absolute; top:16px; right:16px; z-index:20; display:flex; gap:.5rem; }
+        .dc-quick { position:absolute; top:16px; right:16px; z-index:20;
+          display:flex; gap:.5rem; }
         .dc-quick-btn { background:rgba(0,0,0,.75); color:white;
           border:1px solid rgba(255,255,255,.2); border-radius:8px;
           padding:.45rem .75rem; cursor:pointer; font-size:.75rem; font-weight:600;
-          backdrop-filter:blur(10px); transition:all .2s; display:flex; align-items:center; gap:.35rem; }
+          backdrop-filter:blur(10px); transition:all .2s;
+          display:flex; align-items:center; gap:.35rem; }
         .dc-quick-btn:hover { background:rgba(59,130,246,.8); border-color:#3B82F6; }
 
         .dc-controls { position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
@@ -506,7 +611,8 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
         .dc-panel { position:absolute; right:0; top:0; bottom:0; width:290px;
           background:rgba(12,12,22,.96); backdrop-filter:blur(16px);
-          border-left:1px solid rgba(255,255,255,.1); z-index:15; display:flex; flex-direction:column; }
+          border-left:1px solid rgba(255,255,255,.1); z-index:15;
+          display:flex; flex-direction:column; }
         .dc-panel-tabs { display:flex; border-bottom:1px solid rgba(255,255,255,.1); flex-shrink:0; }
         .dc-panel-tab { flex:1; padding:.7rem .5rem; background:none; border:none;
           color:rgba(255,255,255,.45); cursor:pointer; font-size:.78rem; font-weight:600;
@@ -515,7 +621,8 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
         .dc-panel-close { background:none; border:none; color:rgba(255,255,255,.4);
           cursor:pointer; padding:.7rem .75rem; font-size:1rem; }
 
-        .dc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem; display:flex; flex-direction:column; gap:.5rem; }
+        .dc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem;
+          display:flex; flex-direction:column; gap:.5rem; }
         .dc-msg { max-width:85%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem; }
         .dc-msg.mine   { align-self:flex-end; background:#3B82F6; color:white; border-bottom-right-radius:3px; }
         .dc-msg.theirs { align-self:flex-start; background:rgba(255,255,255,.1); color:white; border-bottom-left-radius:3px; }
@@ -536,9 +643,11 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
         .dc-quick-modal-title { color:white; font-weight:700; font-size:.95rem;
           display:flex; align-items:center; gap:.5rem; }
         .dc-quick-modal-close { background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.2);
-          color:white; border-radius:8px; padding:.4rem .8rem; cursor:pointer; font-size:.8rem; transition:all .2s; }
+          color:white; border-radius:8px; padding:.4rem .8rem; cursor:pointer; font-size:.8rem;
+          transition:all .2s; }
         .dc-quick-modal-close:hover { background:rgba(239,68,68,.4); }
-        .dc-quick-modal-body { flex:1; overflow-y:auto; padding:1.5rem; background:rgba(17,24,39,.92); }
+        .dc-quick-modal-body { flex:1; overflow-y:auto; padding:1.5rem;
+          background:rgba(17,24,39,.92); }
         .dc-quick-modal-info { background:rgba(59,130,246,.15); border:1px solid rgba(59,130,246,.3);
           border-radius:10px; padding:.875rem 1rem; color:#BFDBFE; font-size:.82rem;
           margin-bottom:1.25rem; display:flex; align-items:center; gap:.5rem; }
@@ -554,7 +663,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           border-top:1px solid rgba(255,255,255,.1); display:flex; gap:.75rem; justify-content:flex-end; }
         .dc-qm-btn { padding:.55rem 1.1rem; border-radius:8px; border:none; cursor:pointer;
           font-weight:600; font-size:.82rem; transition:all .2s; }
-        .dc-qm-btn.primary   { background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white; }
+        .dc-qm-btn.primary { background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white; }
         .dc-qm-btn.secondary { background:rgba(255,255,255,.1); color:rgba(255,255,255,.7); }
         .dc-qm-btn:hover { opacity:.88; }
       `}</style>
@@ -657,7 +766,9 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
                     {formatDuration(callDuration)}
                   </span>
                 </div>
-                <div className="dc-pill" style={{ fontSize:'.72rem' }}>{qLabel}</div>
+                <div className="dc-pill" style={{ fontSize:'.72rem' }}>
+                  {qLabel}
+                </div>
               </div>
             )}
 
@@ -675,7 +786,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
               </div>
             )}
 
-            {/* Panel latéral : chat + diagnostic */}
+            {/* Panel latéral : chat + diagnostic (ConsultationPanel) */}
             {callStatus === 'connected' && panel !== null && (
               <div className="dc-panel">
                 <div className="dc-panel-tabs">
@@ -745,62 +856,97 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
               </div>
             )}
 
-            {/* Alerte prochain rendez-vous */}
+            {/* ── Alerte prochain rendez-vous ── */}
             {callStatus === 'connected' && nextApptAlert && (
               <div style={{
-                position:'absolute', bottom:90, left:'50%',
-                transform:'translateX(-50%)', zIndex:30,
-                display:'flex', alignItems:'center', gap:'.75rem',
-                padding:'.75rem 1.25rem',
-                background: nextApptAlert.level === 'urgent' ? 'rgba(239,68,68,.95)' : 'rgba(245,158,11,.95)',
-                borderRadius:'12px', backdropFilter:'blur(12px)',
-                border:`1px solid ${nextApptAlert.level === 'urgent' ? 'rgba(254,202,202,.5)' : 'rgba(253,230,138,.5)'}`,
-                boxShadow:'0 4px 20px rgba(0,0,0,.3)',
-                color:'white', fontSize:'.85rem', fontWeight:'600',
-                maxWidth:'480px', animation:'dcSlide .3s ease',
+                position: 'absolute', bottom: 90, left: '50%',
+                transform: 'translateX(-50%)', zIndex: 30,
+                display: 'flex', alignItems: 'center', gap: '0.75rem',
+                padding: '0.75rem 1.25rem',
+                background: nextApptAlert.level === 'urgent'
+                  ? 'rgba(239,68,68,0.95)'
+                  : 'rgba(245,158,11,0.95)',
+                borderRadius: '12px',
+                backdropFilter: 'blur(12px)',
+                border: `1px solid ${nextApptAlert.level === 'urgent' ? 'rgba(254,202,202,0.5)' : 'rgba(253,230,138,0.5)'}`,
+                boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
+                color: 'white',
+                fontSize: '0.85rem',
+                fontWeight: '600',
+                maxWidth: '480px',
+                animation: 'dcSlide .3s ease',
               }}>
-                <span style={{ fontSize:'1.1rem' }}>
+                <span style={{ fontSize: '1.1rem' }}>
                   {nextApptAlert.level === 'urgent' ? '🔴' : '🟡'}
                 </span>
-                <span style={{ flex:1 }}>{nextApptAlert.label}</span>
+                <span style={{ flex: 1 }}>{nextApptAlert.label}</span>
                 <button
                   onClick={() => setNextApptAlert(null)}
                   style={{
-                    background:'rgba(255,255,255,.2)', border:'1px solid rgba(255,255,255,.3)',
-                    color:'white', borderRadius:'6px', padding:'.2rem .6rem',
-                    cursor:'pointer', fontSize:'.75rem', fontWeight:'600', flexShrink:0,
+                    background: 'rgba(255,255,255,0.2)',
+                    border: '1px solid rgba(255,255,255,0.3)',
+                    color: 'white', borderRadius: '6px',
+                    padding: '0.2rem 0.6rem',
+                    cursor: 'pointer', fontSize: '0.75rem',
+                    fontWeight: '600', flexShrink: 0,
                   }}
-                >Ignorer</button>
+                >
+                  Ignorer
+                </button>
               </div>
             )}
 
             {/* Barre de contrôles */}
             <div className="dc-controls">
-              <button className={`dc-ctrl ${isVideoEnabled ? 'on' : 'off'}`} onClick={toggleVideo} title={isVideoEnabled ? 'Couper caméra' : 'Activer caméra'}>
+              <button
+                className={`dc-ctrl ${isVideoEnabled ? 'on' : 'off'}`}
+                onClick={toggleVideo}
+                title={isVideoEnabled ? 'Couper caméra' : 'Activer caméra'}
+              >
                 <i className={`fas fa-video${!isVideoEnabled ? '-slash' : ''}`}></i>
               </button>
-              <button className={`dc-ctrl ${isAudioEnabled ? 'on' : 'off'}`} onClick={toggleAudio} title={isAudioEnabled ? 'Couper micro' : 'Activer micro'}>
+
+              <button
+                className={`dc-ctrl ${isAudioEnabled ? 'on' : 'off'}`}
+                onClick={toggleAudio}
+                title={isAudioEnabled ? 'Couper micro' : 'Activer micro'}
+              >
                 <i className={`fas fa-microphone${!isAudioEnabled ? '-slash' : ''}`}></i>
               </button>
+
               {callStatus === 'connected' && (
                 <>
                   <div className="dc-ctrl-wrap">
-                    <button className={`dc-ctrl ${panel === 'chat' ? 'panel-active' : 'on'}`} onClick={() => openPanel('chat')} title="Chat">
+                    <button
+                      className={`dc-ctrl ${panel === 'chat' ? 'panel-active' : 'on'}`}
+                      onClick={() => openPanel('chat')}
+                      title="Chat"
+                    >
                       <i className="fas fa-comments"></i>
                     </button>
                     {unread > 0 && <span className="dc-unread">{unread}</span>}
                   </div>
-                  <button className={`dc-ctrl ${panel === 'notes' ? 'panel-active' : 'on'}`} onClick={() => openPanel('notes')} title="Diagnostic">
+
+                  <button
+                    className={`dc-ctrl ${panel === 'notes' ? 'panel-active' : 'on'}`}
+                    onClick={() => openPanel('notes')}
+                    title="Diagnostic"
+                  >
                     <i className="fas fa-notes-medical"></i>
                   </button>
                 </>
               )}
-              <button className="dc-ctrl end" onClick={() => _finishCall('doctor')} title="Terminer la consultation">
+
+              <button
+                className="dc-ctrl end"
+                onClick={() => _finishCall('doctor')}
+                title="Terminer la consultation"
+              >
                 <i className="fas fa-phone-slash"></i>
               </button>
             </div>
 
-            {/* Modal in-call */}
+            {/* Modal in-call (notes rapides pendant l'appel) */}
             {quickModal && (
               <div className="dc-quick-modal-backdrop">
                 <div className="dc-quick-modal-header">

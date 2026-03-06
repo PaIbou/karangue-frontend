@@ -1,4 +1,4 @@
-// PatientCalling.js - VERSION FINALE AVEC CORRECTION PATIENT
+// PatientCalling.js - VERSION FINALE ULTIME
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -55,7 +55,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
       try {
         const pc = peerConnectionRef.current;
-        if (!pc) return;
+        if (!pc) {
+          console.error('❌ PC null quand appel accepté');
+          return;
+        }
         await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
         console.log('✅ Remote description set');
       } catch (err) {
@@ -87,8 +90,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
         address: candidate?.address,
         hasCandidate: !!candidate?.candidate,
         sdpMid: candidate?.sdpMid,
-        sdpMLineIndex: candidate?.sdpMLineIndex,
-        candidateStart: candidate?.candidate?.substring(0, 50)
+        sdpMLineIndex: candidate?.sdpMLineIndex
       });
 
       if (!candidate?.candidate) {
@@ -149,8 +151,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
         const aptDate = new Date(apt.date);
         return aptDate > new Date(now.getTime() - 30 * 60 * 1000);
       });
+      console.log(`📅 ${upcoming.length} rendez-vous trouvés`);
       setAppointments(upcoming);
     } catch (err) {
+      console.error('❌ Erreur chargement RDV:', err);
       setError('Impossible de charger les rendez-vous');
     } finally {
       setIsLoading(false);
@@ -164,6 +168,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const clearTimers = useCallback(() => {
     clearTimeout(timeoutRef.current);
     clearInterval(progressRef.current);
+    timeoutRef.current = null;
+    progressRef.current = null;
     setTimeoutPct(100);
   }, []);
 
@@ -186,7 +192,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
   }, [clearTimers, cleanupCall]);
 
   const startCall = useCallback(async (doctor, appointment) => {
-    console.log('📞 Démarrage appel vers Dr.', doctor.firstname);
+    console.log('📞 DÉMARRAGE APPEL - Étape 1: Vérification permissions');
     
     setError('');
     setCallStatus('calling');
@@ -194,77 +200,139 @@ const PatientCalling = ({ setActiveTab = null }) => {
     setCurrentCall({ doctor, appointment, roomId: `room_${appointment._id}` });
 
     try {
-      console.log('🔧 Création PeerConnection avec STUN');
+      // ÉTAPE 1: Obtenir le flux local
+      console.log('📹 Étape 1: Obtention flux local');
       const stream = await getLocalStream();
-      
-      // Créer la PeerConnection
+      console.log('✅ Flux local obtenu:', {
+        video: stream.getVideoTracks().length,
+        audio: stream.getAudioTracks().length
+      });
+
+      // ÉTAPE 2: Créer la PeerConnection
+      console.log('🔧 Étape 2: Création PeerConnection');
+      console.log('   - STUN: stun.l.google.com:19302');
       const pc = createPeerConnection(`room_${appointment._id}`, { isInitiator: true });
       
-      // Ajouter les tracks
+      if (!pc) {
+        throw new Error('Échec création PeerConnection');
+      }
+      console.log('✅ PeerConnection créée');
+
+      // ÉTAPE 3: Ajouter les tracks
+      console.log('📹 Étape 3: Ajout des tracks');
       stream.getTracks().forEach(track => {
-        console.log(`📹 Track ${track.kind} ajoutée`);
+        console.log(`   - Track ${track.kind} ajoutée (enabled: ${track.enabled})`);
         pc.addTrack(track, stream);
       });
 
-      // SURVEILLER LA GÉNÉRATION DES CANDIDATS
+      // ÉTAPE 4: Surveiller la génération des candidats
+      console.log('🔍 Étape 4: Installation des handlers ICE');
+      
+      // Compter les candidats générés
+      let candidateCount = 0;
+      
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          console.log('📤 PATIENT GÉNÈRE CANDIDAT:', {
+          candidateCount++;
+          console.log(`📤 CANDIDAT #${candidateCount} GÉNÉRÉ:`, {
             type: event.candidate.type,
             address: event.candidate.address,
-            protocol: event.candidate.protocol
+            protocol: event.candidate.protocol,
+            port: event.candidate.port
           });
+
+          // Vérifier si c'est un candidat host (réseau local)
+          if (event.candidate.type === 'host') {
+            console.log(`🏠 CANDIDAT LOCAL TROUVÉ: ${event.candidate.address}`);
+          }
         }
       };
 
-      // Créer l'offer
-      console.log('📋 Création offer...');
+      pc.onicegatheringstatechange = () => {
+        console.log('🧊 ICE gathering state:', pc.iceGatheringState);
+        if (pc.iceGatheringState === 'complete') {
+          console.log(`📊 TOTAL CANDIDATS GÉNÉRÉS: ${candidateCount}`);
+          if (candidateCount === 0) {
+            console.error('❌ AUCUN CANDIDAT GÉNÉRÉ - Vérifiez la connectivité STUN');
+          }
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        console.log('🧊 ICE connection state:', pc.iceConnectionState);
+      };
+
+      // ÉTAPE 5: Créer l'offer
+      console.log('📋 Étape 5: Création offer');
       const offer = await pc.createOffer({
         offerToReceiveAudio: true,
         offerToReceiveVideo: true
       });
       
+      console.log('📋 Offer créée:', {
+        type: offer.type,
+        sdp: offer.sdp.substring(0, 100) + '...'
+      });
+
+      // ÉTAPE 6: Set local description
+      console.log('📋 Étape 6: SetLocalDescription');
       await pc.setLocalDescription(offer);
-      console.log('📋 Offer créée et set');
+      console.log('✅ Local description set');
 
-      // VÉRIFIER LES CANDIDATS APRÈS 3 SECONDES
+      // ÉTAPE 7: Vérification après 2 secondes
       setTimeout(() => {
-        console.log('📊 PATIENT - Candidats générés:', iceDebug.length);
-        if (iceDebug.length === 0) {
-          console.error('❌ AUCUN CANDIDAT GÉNÉRÉ PAR LE PATIENT !');
-          console.log('État PC:', {
-            iceGatheringState: pc.iceGatheringState,
-            iceConnectionState: pc.iceConnectionState,
-            signalingState: pc.signalingState
-          });
-        } else {
-          console.log('✅ Patient a généré des candidats:', iceDebug);
-        }
-      }, 3000);
+        console.log('⏱️ ÉTAT APRÈS 2 SECONDES:', {
+          iceGatheringState: pc.iceGatheringState,
+          iceConnectionState: pc.iceConnectionState,
+          signalingState: pc.signalingState,
+          candidatesGénérés: candidateCount
+        });
 
-      // Envoyer l'offer au médecin
-      console.log('📤 Envoi de l\'offer au médecin');
+        if (candidateCount === 0) {
+          console.error('❌ TOUJOURS AUCUN CANDIDAT - Problème STUN ou réseau');
+          
+          // Tentative de restart ICE
+          console.log('🔄 Tentative de restart ICE...');
+          pc.restartIce();
+        }
+      }, 2000);
+
+      // ÉTAPE 8: Envoyer l'offer
+      console.log('📤 Étape 8: Envoi offer au médecin');
       socketRef.current.emit('call-user', {
         doctorId: doctor._id,
         appointmentId: appointment._id,
         offer: pc.localDescription
       });
+      console.log('✅ Offer envoyée');
 
+      // ÉTAPE 9: Démarrer les timers
+      console.log('⏱️ Étape 9: Démarrage timers');
       startTimers();
 
     } catch (err) {
-      console.error('❌ Erreur détaillée:', {
+      console.error('❌ ERREUR DÉTAILLÉE:', {
         name: err.name,
         message: err.message,
         stack: err.stack
       });
+      
+      let errorMessage = "Impossible de démarrer l'appel";
+      if (err.name === 'NotAllowedError') {
+        errorMessage = 'Permission caméra/micro refusée';
+      } else if (err.name === 'NotFoundError') {
+        errorMessage = 'Aucune caméra/micro trouvée';
+      } else if (err.name === 'NotReadableError') {
+        errorMessage = 'Caméra/micro déjà utilisée';
+      }
+      
+      setError(errorMessage);
       clearTimers();
-      setError(err.message || "Impossible de démarrer l'appel");
       cleanupCall();
       setCallStatus('idle');
       setCurrentCall(null);
     }
-  }, [getLocalStream, createPeerConnection, socketRef, startTimers, clearTimers, cleanupCall, iceDebug.length]);
+  }, [getLocalStream, createPeerConnection, socketRef, startTimers, clearTimers, cleanupCall]);
 
   const _finishCall = useCallback((initiator = 'patient') => {
     clearTimers();
@@ -320,10 +388,12 @@ const PatientCalling = ({ setActiveTab = null }) => {
         marginBottom: '1rem',
         fontSize: '0.8rem',
         fontFamily: 'monospace',
-        borderRadius: '4px'
+        borderRadius: '4px',
+        whiteSpace: 'pre-wrap'
       }}>
-        <strong>🔍 DEBUG:</strong> Status: {callStatus} | 
-        ICE: {iceDebug.length} candidats |
+        <strong>🔍 DEBUG PATIENT:</strong><br/>
+        Status: {callStatus}<br/>
+        ICE: {iceDebug.length} candidats<br/>
         Derniers: {iceDebug.slice(-3).map(c => `${c.type} (${c.address})`).join(', ')}
       </div>
 
@@ -333,7 +403,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
           color: '#c00', 
           padding: '1rem', 
           marginBottom: '1rem',
-          borderRadius: '4px'
+          borderRadius: '4px',
+          border: '1px solid #fcc'
         }}>
           ❌ {error}
         </div>

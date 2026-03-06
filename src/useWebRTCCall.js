@@ -1,5 +1,5 @@
 // src/useWebRTCCall.js
-// VERSION FINALE AVEC CORRECTIONS
+// VERSION FINALE AVEC RÉENVOI DES CANDIDATS HOST
 import { useState, useEffect, useRef, useCallback } from 'react';
 import io from 'socket.io-client';
 import { SOCKET_URL } from './config';
@@ -142,7 +142,7 @@ const useWebRTCCall = () => {
       }
     };
 
-    // ENVOI SIMPLIFIÉ DES CANDIDATS
+    // ENVOI DES CANDIDATS AVEC RÉENVOI POUR LES HOSTS
     pc.onicecandidate = (event) => {
       if (event.candidate) {
         candidatesCountRef.current.total++;
@@ -159,7 +159,7 @@ const useWebRTCCall = () => {
         }]);
 
         if (socketRef.current?.connected) {
-          // ENVOI ULTRA SIMPLE - juste les 3 champs obligatoires
+          // Envoi normal
           socketRef.current.emit('ice-candidate', {
             roomId,
             candidate: {
@@ -168,6 +168,23 @@ const useWebRTCCall = () => {
               sdpMLineIndex: event.candidate.sdpMLineIndex
             }
           });
+          
+          // RÉENVOI DES CANDIDATS HOST APRÈS 100ms (pour être sûr)
+          if (event.candidate.type === 'host') {
+            setTimeout(() => {
+              if (socketRef.current?.connected) {
+                console.log(`🔄 RÉENVOI candidat host ${event.candidate.address}`);
+                socketRef.current.emit('ice-candidate', {
+                  roomId,
+                  candidate: {
+                    candidate: event.candidate.candidate,
+                    sdpMid: event.candidate.sdpMid,
+                    sdpMLineIndex: event.candidate.sdpMLineIndex
+                  }
+                });
+              }
+            }, 100);
+          }
         }
       } else {
         console.log('🏁 ICE gathering terminé - Résumé:', candidatesCountRef.current);

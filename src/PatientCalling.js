@@ -1,4 +1,4 @@
-// PatientCalling.js - VERSION FINALE
+// PatientCalling.js - VERSION FINALE AVEC LOGS DÉTAILLÉS
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -45,19 +45,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const timeoutRef = useRef(null);
   const progressRef = useRef(null);
 
-  const buildIceCandidate = useCallback((candidate) => {
-    if (!candidate?.candidate) return null;
-    try {
-      return new RTCIceCandidate({
-        candidate: candidate.candidate,
-        sdpMid: candidate.sdpMid,
-        sdpMLineIndex: candidate.sdpMLineIndex
-      });
-    } catch (e) {
-      return null;
-    }
-  }, []);
-
   useEffect(() => {
     const socket = initSocket();
 
@@ -72,6 +59,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
         await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
         console.log('✅ Remote description set');
       } catch (err) {
+        console.error('❌ Erreur setRemoteDescription:', err);
         setError('Erreur de connexion');
         cleanupCall();
         setCallStatus('idle');
@@ -93,23 +81,36 @@ const PatientCalling = ({ setActiveTab = null }) => {
       setWaitStep(1);
     });
 
-    // RÉCEPTION DES CANDIDATS
     socket.on('ice-candidate', async ({ candidate }) => {
-      console.log('📥 CANDIDAT REÇU - Type:', candidate?.type, 'Addr:', candidate?.address);
+      console.log('📥 CANDIDAT REÇU DÉTAILLÉ:', {
+        type: candidate?.type,
+        address: candidate?.address,
+        hasCandidate: !!candidate?.candidate,
+        sdpMid: candidate?.sdpMid,
+        sdpMLineIndex: candidate?.sdpMLineIndex,
+        candidateStart: candidate?.candidate?.substring(0, 50)
+      });
 
-      if (!candidate?.candidate) return;
+      if (!candidate?.candidate) {
+        console.warn('⚠️ Candidat sans SDP');
+        return;
+      }
 
       const pc = peerConnectionRef.current;
-      if (!pc) return;
-
-      const iceCandidate = buildIceCandidate(candidate);
-      if (!iceCandidate) return;
+      if (!pc) {
+        console.log('⏳ PC pas encore prête');
+        return;
+      }
 
       try {
-        await pc.addIceCandidate(iceCandidate);
-        console.log('✅ Candidat ajouté');
+        await pc.addIceCandidate({
+          candidate: candidate.candidate,
+          sdpMid: candidate.sdpMid,
+          sdpMLineIndex: candidate.sdpMLineIndex
+        });
+        console.log('✅ Candidat ajouté avec succès');
       } catch (e) {
-        console.warn('⚠️ Erreur ajout:', e.message);
+        console.error('❌ Erreur ajout candidat:', e.message);
       }
     });
 
@@ -124,7 +125,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
       socket.off('call-ended');
       socket.off('call-error');
     };
-  }, [initSocket, buildIceCandidate]);
+  }, [initSocket]);
 
   useEffect(() => {
     onMessageRef.current = (msg) => {
@@ -202,6 +203,15 @@ const PatientCalling = ({ setActiveTab = null }) => {
       await pc.setLocalDescription(offer);
       console.log('📋 Offer créée');
 
+      // Vérification après 2 secondes
+      setTimeout(() => {
+        console.log('📊 Statistiques ICE après 2s:', {
+          gatheringState: pc.iceGatheringState,
+          connectionState: pc.iceConnectionState,
+          candidatesGénérés: iceDebug.length
+        });
+      }, 2000);
+
       socketRef.current.emit('call-user', {
         doctorId: doctor._id,
         appointmentId: appointment._id,
@@ -218,7 +228,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
       setCallStatus('idle');
       setCurrentCall(null);
     }
-  }, [getLocalStream, createPeerConnection, socketRef, startTimers, clearTimers, cleanupCall]);
+  }, [getLocalStream, createPeerConnection, socketRef, startTimers, clearTimers, cleanupCall, iceDebug.length]);
 
   const _finishCall = useCallback((initiator = 'patient') => {
     clearTimers();
@@ -266,14 +276,15 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
   return (
     <div style={{ padding: '1rem', fontFamily: 'sans-serif' }}>
-      {/* DEBUG BAR */}
+      {/* BARRE DE DEBUG */}
       <div style={{ 
         background: '#1a1a1a', 
         color: '#0f0', 
         padding: '0.5rem', 
         marginBottom: '1rem',
         fontSize: '0.8rem',
-        fontFamily: 'monospace'
+        fontFamily: 'monospace',
+        borderRadius: '4px'
       }}>
         <strong>🔍 DEBUG:</strong> Status: {callStatus} | 
         ICE: {iceDebug.length} candidats |
@@ -281,7 +292,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
       </div>
 
       {error && (
-        <div style={{ background: '#fee', color: '#c00', padding: '1rem', marginBottom: '1rem' }}>
+        <div style={{ 
+          background: '#fee', 
+          color: '#c00', 
+          padding: '1rem', 
+          marginBottom: '1rem',
+          borderRadius: '4px'
+        }}>
           ❌ {error}
         </div>
       )}
@@ -306,23 +323,61 @@ const PatientCalling = ({ setActiveTab = null }) => {
               return (
                 <div key={apt._id} style={{
                   border: `2px solid ${isSoon ? '#10b981' : '#e5e7eb'}`,
-                  borderRadius: '8px', padding: '1rem', marginBottom: '1rem'
+                  borderRadius: '8px',
+                  padding: '1rem',
+                  marginBottom: '1rem',
+                  background: isSoon ? '#f0fdf4' : 'white'
                 }}>
-                  <p><strong>Dr. {apt.doctor.firstname} {apt.doctor.lastname}</strong></p>
-                  <p>{apt.doctor.speciality}</p>
-                  <p>{new Date(apt.date).toLocaleString('fr-FR')}</p>
-                  {isSoon && <p style={{ color: '#10b981' }}>✓ Disponible maintenant</p>}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.5rem' }}>
+                    <div style={{
+                      width: '48px',
+                      height: '48px',
+                      borderRadius: '50%',
+                      background: '#3b82f6',
+                      color: 'white',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '1.2rem',
+                      fontWeight: 'bold'
+                    }}>
+                      {apt.doctor.firstname?.[0]}{apt.doctor.lastname?.[0]}
+                    </div>
+                    <div>
+                      <p style={{ margin: 0, fontWeight: 'bold' }}>
+                        Dr. {apt.doctor.firstname} {apt.doctor.lastname}
+                      </p>
+                      <p style={{ margin: 0, fontSize: '0.9rem', color: '#666' }}>
+                        {apt.doctor.speciality}
+                      </p>
+                    </div>
+                  </div>
+
+                  <p style={{ fontSize: '0.9rem', color: '#666' }}>
+                    {new Date(apt.date).toLocaleString('fr-FR')}
+                  </p>
+
+                  {isSoon && (
+                    <p style={{ color: '#10b981', fontSize: '0.9rem', marginBottom: '0.5rem' }}>
+                      ✓ Consultation disponible maintenant
+                    </p>
+                  )}
+
                   <button
                     onClick={() => startCall(apt.doctor, apt)}
                     disabled={!isSoon}
                     style={{
-                      width: '100%', padding: '0.5rem',
+                      width: '100%',
+                      padding: '0.75rem',
                       background: isSoon ? '#10b981' : '#e5e7eb',
                       color: isSoon ? 'white' : '#9ca3af',
-                      border: 'none', cursor: isSoon ? 'pointer' : 'not-allowed'
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: isSoon ? 'pointer' : 'not-allowed',
+                      fontWeight: 'bold'
                     }}
                   >
-                    {isSoon ? '📞 Démarrer' : '⏳ Pas encore disponible'}
+                    {isSoon ? '📞 Démarrer la consultation' : '⏳ Pas encore disponible'}
                   </button>
                 </div>
               );
@@ -335,131 +390,338 @@ const PatientCalling = ({ setActiveTab = null }) => {
       {callStatus === 'calling' && currentCall && (
         <div style={{
           background: 'linear-gradient(135deg, #0f172a, #1e3a5f)',
-          borderRadius: '16px', padding: '2rem', textAlign: 'center', color: 'white'
+          borderRadius: '16px',
+          padding: '2rem',
+          textAlign: 'center',
+          color: 'white'
         }}>
           <div style={{
-            width: '96px', height: '96px', borderRadius: '50%',
-            background: '#3b82f6', display: 'flex', alignItems: 'center',
-            justifyContent: 'center', fontSize: '2.2rem', margin: '0 auto 1rem'
+            width: '96px',
+            height: '96px',
+            borderRadius: '50%',
+            background: '#3b82f6',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '2.2rem',
+            fontWeight: 'bold',
+            margin: '0 auto 1rem'
           }}>
             {currentCall.doctor.firstname?.[0]}{currentCall.doctor.lastname?.[0]}
           </div>
           
           <h3>Dr. {currentCall.doctor.firstname} {currentCall.doctor.lastname}</h3>
-          <p>{currentCall.doctor.speciality}</p>
+          <p style={{ color: 'rgba(255,255,255,0.7)' }}>{currentCall.doctor.speciality}</p>
 
           <div style={{ margin: '2rem auto', maxWidth: '300px' }}>
             {[
-              { label: 'Notification envoyée', done: waitStep >= 0 },
-              { label: 'Médecin averti', done: waitStep >= 1 },
-              { label: 'Connexion en cours...', done: waitStep >= 2 }
+              { label: 'Notification envoyée', done: waitStep >= 0, active: waitStep === 0 },
+              { label: 'Médecin averti', done: waitStep >= 1, active: waitStep === 1 },
+              { label: 'Connexion en cours...', done: waitStep >= 2, active: waitStep === 2 }
             ].map((step, i) => (
               <div key={i} style={{
-                display: 'flex', alignItems: 'center', gap: '0.5rem',
-                padding: '0.5rem', background: step.done ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.05)',
-                color: step.done ? '#a7f3d0' : 'rgba(255,255,255,0.5)'
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                padding: '0.5rem',
+                borderRadius: '8px',
+                marginBottom: '0.25rem',
+                background: step.done ? 'rgba(16,185,129,0.2)' : step.active ? 'rgba(59,130,246,0.2)' : 'rgba(255,255,255,0.05)',
+                color: step.done ? '#a7f3d0' : step.active ? '#bfdbfe' : 'rgba(255,255,255,0.35)'
               }}>
-                <span>{step.done ? '✓' : '○'}</span>
+                <span>{step.done ? '✓' : step.active ? '⟳' : '○'}</span>
                 <span>{step.label}</span>
               </div>
             ))}
           </div>
 
           <div style={{ maxWidth: '300px', margin: '1rem auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'rgba(255,255,255,0.5)' }}>
               <span>Expiration</span>
               <span>{Math.round(timeoutPct * CALL_TIMEOUT_SEC / 100)}s</span>
             </div>
-            <div style={{ height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px' }}>
-              <div style={{ height: '100%', width: `${timeoutPct}%`, background: 'linear-gradient(90deg, #10b981, #3b82f6)' }} />
+            <div style={{
+              height: '4px',
+              background: 'rgba(255,255,255,0.1)',
+              borderRadius: '2px',
+              overflow: 'hidden'
+            }}>
+              <div style={{
+                height: '100%',
+                width: `${timeoutPct}%`,
+                background: 'linear-gradient(90deg, #10b981, #3b82f6)',
+                transition: 'width 0.5s linear'
+              }} />
             </div>
           </div>
 
-          <button onClick={cancelCall} style={{
-            padding: '0.5rem 1rem', background: 'rgba(239,68,68,0.2)',
-            color: '#fca5a5', border: 'none', borderRadius: '4px'
-          }}>
-            ❌ Annuler
+          <button
+            onClick={cancelCall}
+            style={{
+              padding: '0.75rem 1.5rem',
+              background: 'rgba(239,68,68,0.2)',
+              color: '#fca5a5',
+              border: 'none',
+              borderRadius: '50px',
+              cursor: 'pointer',
+              fontSize: '0.9rem'
+            }}
+          >
+            ❌ Annuler l'appel
           </button>
         </div>
       )}
 
-      {/* VIDÉO (similaire à DoctorCalling) */}
+      {/* ÉCRAN VIDÉO */}
       {callStatus === 'connected' && (
-        <div style={{ position: 'relative', background: '#000', minHeight: '500px', borderRadius: '8px' }}>
-          <video ref={remoteVideoRef} autoPlay playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          <video ref={localVideoRef} autoPlay playsInline muted style={{
-            position: 'absolute', bottom: '20px', right: '20px',
-            width: '200px', height: '150px', borderRadius: '8px',
-            objectFit: 'cover', border: '2px solid white', transform: 'scaleX(-1)'
-          }} />
+        <div style={{ 
+          position: 'relative', 
+          background: '#000', 
+          minHeight: '500px', 
+          borderRadius: '8px',
+          overflow: 'hidden'
+        }}>
+          <video 
+            ref={remoteVideoRef} 
+            autoPlay 
+            playsInline 
+            style={{ 
+              width: '100%', 
+              height: '100%', 
+              objectFit: 'cover' 
+            }} 
+          />
+          
+          <video 
+            ref={localVideoRef} 
+            autoPlay 
+            playsInline 
+            muted
+            style={{
+              position: 'absolute',
+              bottom: '20px',
+              right: '20px',
+              width: '200px',
+              height: '150px',
+              borderRadius: '8px',
+              objectFit: 'cover',
+              border: '2px solid white',
+              transform: 'scaleX(-1)',
+              background: '#222'
+            }}
+          />
 
-          <div style={{ position: 'absolute', top: '20px', left: '20px', background: 'rgba(0,0,0,0.7)', color: 'white', padding: '0.5rem 1rem', borderRadius: '20px' }}>
+          <div style={{ 
+            position: 'absolute', 
+            top: '20px', 
+            left: '20px', 
+            background: 'rgba(0,0,0,0.7)', 
+            color: 'white', 
+            padding: '0.5rem 1rem', 
+            borderRadius: '20px'
+          }}>
             ⏱️ {formatDuration(callDuration)}
           </div>
 
+          {/* CONTRÔLES */}
           <div style={{
-            position: 'absolute', bottom: '20px', left: '50%', transform: 'translateX(-50%)',
-            display: 'flex', gap: '0.5rem', background: 'rgba(0,0,0,0.7)', padding: '0.75rem', borderRadius: '50px'
+            position: 'absolute',
+            bottom: '20px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            display: 'flex',
+            gap: '0.5rem',
+            background: 'rgba(0,0,0,0.7)',
+            padding: '0.75rem',
+            borderRadius: '50px'
           }}>
-            <button onClick={toggleVideo} style={{
-              width: '48px', height: '48px', borderRadius: '50%',
-              background: isVideoEnabled ? '#374151' : '#6b7280', color: 'white'
-            }}>📹</button>
-            <button onClick={toggleAudio} style={{
-              width: '48px', height: '48px', borderRadius: '50%',
-              background: isAudioEnabled ? '#374151' : '#6b7280', color: 'white'
-            }}>🎤</button>
-            <button onClick={() => setChatOpen(!chatOpen)} style={{
-              width: '48px', height: '48px', borderRadius: '50%',
-              background: chatOpen ? '#3b82f6' : '#374151', color: 'white',
-              position: 'relative'
-            }}>
+            <button 
+              onClick={toggleVideo}
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '50%',
+                border: 'none',
+                background: isVideoEnabled ? '#374151' : '#6b7280',
+                color: 'white',
+                cursor: 'pointer',
+                fontSize: '1.2rem'
+              }}
+            >
+              📹
+            </button>
+            
+            <button 
+              onClick={toggleAudio}
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '50%',
+                border: 'none',
+                background: isAudioEnabled ? '#374151' : '#6b7280',
+                color: 'white',
+                cursor: 'pointer',
+                fontSize: '1.2rem'
+              }}
+            >
+              🎤
+            </button>
+            
+            <button 
+              onClick={() => setChatOpen(!chatOpen)}
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '50%',
+                border: 'none',
+                background: chatOpen ? '#3b82f6' : '#374151',
+                color: 'white',
+                cursor: 'pointer',
+                fontSize: '1.2rem',
+                position: 'relative'
+              }}
+            >
               💬
               {unread > 0 && (
                 <span style={{
-                  position: 'absolute', top: '-5px', right: '-5px',
-                  background: '#ef4444', borderRadius: '50%', width: '20px', height: '20px',
-                  fontSize: '0.7rem', display: 'flex', alignItems: 'center', justifyContent: 'center'
-                }}>{unread}</span>
+                  position: 'absolute',
+                  top: '-5px',
+                  right: '-5px',
+                  background: '#ef4444',
+                  color: 'white',
+                  borderRadius: '50%',
+                  width: '20px',
+                  height: '20px',
+                  fontSize: '0.7rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  {unread}
+                </span>
               )}
             </button>
-            <button onClick={() => _finishCall('patient')} style={{
-              width: '56px', height: '56px', borderRadius: '50%',
-              background: '#ef4444', color: 'white'
-            }}>📞</button>
+            
+            <button 
+              onClick={() => _finishCall('patient')}
+              style={{
+                width: '56px',
+                height: '56px',
+                borderRadius: '50%',
+                border: 'none',
+                background: '#ef4444',
+                color: 'white',
+                cursor: 'pointer',
+                fontSize: '1.2rem'
+              }}
+            >
+              📞
+            </button>
           </div>
 
+          {/* PANEL CHAT */}
           {chatOpen && (
             <div style={{
-              position: 'absolute', right: '20px', top: '20px', bottom: '100px',
-              width: '300px', background: 'rgba(20,20,30,0.95)', borderRadius: '8px',
-              display: 'flex', flexDirection: 'column'
+              position: 'absolute',
+              right: '20px',
+              top: '20px',
+              bottom: '100px',
+              width: '300px',
+              background: 'rgba(20,20,30,0.95)',
+              borderRadius: '8px',
+              display: 'flex',
+              flexDirection: 'column',
+              border: '1px solid rgba(255,255,255,0.1)'
             }}>
-              <div style={{ padding: '1rem', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-                <span style={{ color: 'white' }}>Chat</span>
-                <button onClick={() => setChatOpen(false)} style={{ float: 'right', background: 'none', border: 'none', color: 'white' }}>✕</button>
+              <div style={{
+                padding: '1rem',
+                borderBottom: '1px solid rgba(255,255,255,0.1)',
+                display: 'flex',
+                justifyContent: 'space-between'
+              }}>
+                <span style={{ color: 'white', fontWeight: 'bold' }}>Chat</span>
+                <button 
+                  onClick={() => setChatOpen(false)}
+                  style={{ 
+                    background: 'none', 
+                    border: 'none', 
+                    color: 'white', 
+                    cursor: 'pointer' 
+                  }}
+                >
+                  ✕
+                </button>
               </div>
-              <div style={{ flex: 1, overflowY: 'auto', padding: '1rem' }}>
-                {chatMessages.map((msg, i) => (
-                  <div key={i} style={{
-                    alignSelf: msg.sender === 'patient' ? 'flex-end' : 'flex-start',
-                    background: msg.sender === 'patient' ? '#3b82f6' : 'rgba(255,255,255,0.1)',
-                    color: 'white', padding: '0.5rem', borderRadius: '8px', marginBottom: '0.5rem'
-                  }}>
-                    {msg.text}
-                  </div>
-                ))}
+              
+              <div style={{
+                flex: 1,
+                overflowY: 'auto',
+                padding: '1rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.5rem'
+              }}>
+                {chatMessages.length === 0 ? (
+                  <p style={{ color: 'rgba(255,255,255,0.5)', textAlign: 'center' }}>
+                    Aucun message
+                  </p>
+                ) : (
+                  chatMessages.map((msg, i) => (
+                    <div
+                      key={i}
+                      style={{
+                        alignSelf: msg.sender === 'patient' ? 'flex-end' : 'flex-start',
+                        maxWidth: '80%',
+                        padding: '0.5rem 0.75rem',
+                        borderRadius: '8px',
+                        background: msg.sender === 'patient' ? '#3b82f6' : 'rgba(255,255,255,0.1)',
+                        color: 'white',
+                        fontSize: '0.9rem'
+                      }}
+                    >
+                      {msg.sender !== 'patient' && (
+                        <div style={{ fontSize: '0.7rem', opacity: 0.7, marginBottom: '0.2rem' }}>
+                          {msg.senderLabel}
+                        </div>
+                      )}
+                      {msg.text}
+                    </div>
+                  ))
+                )}
                 <div ref={chatEndRef} />
               </div>
-              <div style={{ padding: '1rem', display: 'flex', gap: '0.5rem' }}>
+              
+              <div style={{
+                padding: '1rem',
+                borderTop: '1px solid rgba(255,255,255,0.1)',
+                display: 'flex',
+                gap: '0.5rem'
+              }}>
                 <input
                   value={chatInput}
-                  onChange={e => setChatInput(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && sendChat()}
-                  style={{ flex: 1, padding: '0.5rem' }}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && sendChat()}
+                  placeholder="Écrire un message..."
+                  style={{
+                    flex: 1,
+                    padding: '0.5rem',
+                    borderRadius: '4px',
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    background: 'rgba(255,255,255,0.1)',
+                    color: 'white'
+                  }}
                 />
-                <button onClick={sendChat} style={{ background: '#3b82f6', color: 'white', padding: '0.5rem 1rem' }}>
+                <button
+                  onClick={sendChat}
+                  style={{
+                    padding: '0.5rem 1rem',
+                    background: '#3b82f6',
+                    border: 'none',
+                    borderRadius: '4px',
+                    color: 'white',
+                    cursor: 'pointer'
+                  }}
+                >
                   Envoyer
                 </button>
               </div>
@@ -468,15 +730,34 @@ const PatientCalling = ({ setActiveTab = null }) => {
         </div>
       )}
 
-      {/* RÉSUMÉ */}
+      {/* RÉSUMÉ POST-CONSULTATION */}
       {callStatus === 'ended' && callSummary && (
-        <div style={{ background: 'white', padding: '2rem', textAlign: 'center' }}>
+        <div style={{
+          background: 'white',
+          borderRadius: '8px',
+          padding: '2rem',
+          textAlign: 'center'
+        }}>
+          <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>✅</div>
           <h3>Consultation terminée</h3>
           {callSummary.doctor && (
             <p>Avec Dr. {callSummary.doctor.firstname} {callSummary.doctor.lastname}</p>
           )}
           <p>Durée: {formatDuration(callSummary.duration)}</p>
-          <button onClick={reset}>Fermer</button>
+          <button
+            onClick={reset}
+            style={{
+              background: '#3b82f6',
+              color: 'white',
+              border: 'none',
+              padding: '0.5rem 1rem',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              marginTop: '1rem'
+            }}
+          >
+            Fermer
+          </button>
         </div>
       )}
     </div>

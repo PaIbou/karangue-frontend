@@ -1,4 +1,4 @@
-// PatientCalling.js - VERSION FINALE AVEC LOGS DÉTAILLÉS
+// PatientCalling.js - VERSION FINALE AVEC CORRECTION PATIENT
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -194,24 +194,56 @@ const PatientCalling = ({ setActiveTab = null }) => {
     setCurrentCall({ doctor, appointment, roomId: `room_${appointment._id}` });
 
     try {
+      console.log('🔧 Création PeerConnection avec STUN');
       const stream = await getLocalStream();
+      
+      // Créer la PeerConnection
       const pc = createPeerConnection(`room_${appointment._id}`, { isInitiator: true });
+      
+      // Ajouter les tracks
+      stream.getTracks().forEach(track => {
+        console.log(`📹 Track ${track.kind} ajoutée`);
+        pc.addTrack(track, stream);
+      });
 
-      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+      // SURVEILLER LA GÉNÉRATION DES CANDIDATS
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          console.log('📤 PATIENT GÉNÈRE CANDIDAT:', {
+            type: event.candidate.type,
+            address: event.candidate.address,
+            protocol: event.candidate.protocol
+          });
+        }
+      };
 
-      const offer = await pc.createOffer();
+      // Créer l'offer
+      console.log('📋 Création offer...');
+      const offer = await pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true
+      });
+      
       await pc.setLocalDescription(offer);
-      console.log('📋 Offer créée');
+      console.log('📋 Offer créée et set');
 
-      // Vérification après 2 secondes
+      // VÉRIFIER LES CANDIDATS APRÈS 3 SECONDES
       setTimeout(() => {
-        console.log('📊 Statistiques ICE après 2s:', {
-          gatheringState: pc.iceGatheringState,
-          connectionState: pc.iceConnectionState,
-          candidatesGénérés: iceDebug.length
-        });
-      }, 2000);
+        console.log('📊 PATIENT - Candidats générés:', iceDebug.length);
+        if (iceDebug.length === 0) {
+          console.error('❌ AUCUN CANDIDAT GÉNÉRÉ PAR LE PATIENT !');
+          console.log('État PC:', {
+            iceGatheringState: pc.iceGatheringState,
+            iceConnectionState: pc.iceConnectionState,
+            signalingState: pc.signalingState
+          });
+        } else {
+          console.log('✅ Patient a généré des candidats:', iceDebug);
+        }
+      }, 3000);
 
+      // Envoyer l'offer au médecin
+      console.log('📤 Envoi de l\'offer au médecin');
       socketRef.current.emit('call-user', {
         doctorId: doctor._id,
         appointmentId: appointment._id,
@@ -221,9 +253,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
       startTimers();
 
     } catch (err) {
-      console.error('❌ Erreur:', err);
+      console.error('❌ Erreur détaillée:', {
+        name: err.name,
+        message: err.message,
+        stack: err.stack
+      });
       clearTimers();
-      setError(err.message);
+      setError(err.message || "Impossible de démarrer l'appel");
       cleanupCall();
       setCallStatus('idle');
       setCurrentCall(null);

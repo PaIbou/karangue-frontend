@@ -1,151 +1,92 @@
 // src/useWebRTCCall.js
-// Hook partagé utilisé par DoctorCalling ET PatientCalling
-//
-// ✅ CORRECTIONS ICE (v3) :
-//   ✅ TURN Metered.ca (credentials personnels, fiables)
-//   ✅ Sérialisation explicite du candidat ICE avant envoi Socket.io
-//   ✅ socketRef stable ne doit pas être en dépendance useCallback
-//   ✅ Nettoyage complet des handlers pc avant close() pour éviter les memory leaks
-//   ✅ Backoff exponentiel plafonné à 30s
-//   ✅ DataChannel : gestion erreur si dc fermé
-//   ✅ Heartbeat stoppé proprement au cleanup (clearInterval stocké en ref)
-//   ✅ Logs détaillés pour diagnostic ICE (🧊) avec compteurs de candidats
-
+// VERSION DEBUG ULTRA-DÉTAILLÉE
 import { useState, useEffect, useRef, useCallback } from 'react';
 import io from 'socket.io-client';
 import { SOCKET_URL } from './config';
 
+// Configuration ICE simplifiée (on vire tout ce qui est superflu)
 const ICE_SERVERS = {
   iceServers: [
-      {
-        urls: "stun:stun.relay.metered.ca:80",
-      },
-      {
-        urls: "turn:global.relay.metered.ca:80",
-        username: "178139e8c2f9ea6cda50c69d",
-        credential: "oyVe4m5tV0CLKEy1",
-      },
-      {
-        urls: "turn:global.relay.metered.ca:80?transport=tcp",
-        username: "178139e8c2f9ea6cda50c69d",
-        credential: "oyVe4m5tV0CLKEy1",
-      },
-      {
-        urls: "turn:global.relay.metered.ca:443",
-        username: "178139e8c2f9ea6cda50c69d",
-        credential: "oyVe4m5tV0CLKEy1",
-      },
-      {
-        urls: "turns:global.relay.metered.ca:443?transport=tcp",
-        username: "178139e8c2f9ea6cda50c69d",
-        credential: "oyVe4m5tV0CLKEy1",
-      },
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" }
   ],
-  iceCandidatePoolSize: 10,
-  iceTransportPolicy: 'all',
+  iceCandidatePoolSize: 5
 };
 
-const MAX_RECONNECT    = 5;
-const MAX_BACKOFF_MS   = 30000;
-
 const useWebRTCCall = () => {
+  // États
+  const [callStatus, setCallStatus] = useState('idle');
+  const [isVideoEnabled, setIsVideoEnabled] = useState(true);
+  const [isAudioEnabled, setIsAudioEnabled] = useState(true);
+  const [networkQuality, setNetworkQuality] = useState('good');
+  const [error, setError] = useState('');
+  const [callDuration, setCallDuration] = useState(0);
+  const [iceDebug, setIceDebug] = useState([]);
 
-  // ── États exportés ──────────────────────────────────────────────────────────
-  const [callStatus,      setCallStatus]      = useState('idle');
-  const [isVideoEnabled,  setIsVideoEnabled]  = useState(true);
-  const [isAudioEnabled,  setIsAudioEnabled]  = useState(true);
-  const [networkQuality,  setNetworkQuality]  = useState('good');
-  const [error,           setError]           = useState('');
-  const [callDuration,    setCallDuration]    = useState(0);
-  const [iceDebug,        setIceDebug]        = useState([]);
-
-  // ── Refs vidéo DOM (à passer aux <video> dans les composants) ───────────────
-  const localVideoRef  = useRef(null);
+  // Refs
+  const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
-
-  // ── Refs internes ────────────────────────────────────────────────────────────
-  const socketRef          = useRef(null);
-  const peerConnectionRef  = useRef(null);
-  const localStreamRef     = useRef(null);
-  const remoteStreamRef    = useRef(null);
-  const dataChannelRef     = useRef(null);
-  const roomIdRef          = useRef(null);
-  const callStartTimeRef   = useRef(null);
-  const timerRef           = useRef(null);
-  const qualityIntervalRef = useRef(null);
-  const heartbeatRef       = useRef(null);
-  const reconnectCountRef  = useRef(0);
-  const reconnectTimerRef  = useRef(null);
-
-  // Compteurs pour les candidats ICE
+  const socketRef = useRef(null);
+  const peerConnectionRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const remoteStreamRef = useRef(null);
+  const dataChannelRef = useRef(null);
+  const roomIdRef = useRef(null);
+  const callStartTimeRef = useRef(null);
+  const timerRef = useRef(null);
+  const onMessageRef = useRef(null);
+  
+  // Compteurs
   const candidatesCountRef = useRef({ host: 0, srflx: 0, relay: 0, total: 0 });
 
-  // Callback DataChannel : le composant l'injecte via onMessageRef.current = fn
-  const onMessageRef = useRef(null);
-
-  // ════════════════════════════════════════════════════════════════════════════
-  // SOCKET
-  // ════════════════════════════════════════════════════════════════════════════
+  // =====================================================
+  // SOCKET.IO
+  // =====================================================
   const initSocket = useCallback(() => {
-    if (socketRef.current?.connected) return socketRef.current;
+    if (socketRef.current?.connected) {
+      console.log('🔌 Socket déjà connecté');
+      return socketRef.current;
+    }
 
+    console.log('🔌 Initialisation socket...');
     const socket = io(SOCKET_URL, {
       transports: ['websocket'],
-      reconnection: true,
-      reconnectionAttempts: MAX_RECONNECT,
-      reconnectionDelay: 1000,
+      reconnection: true
     });
 
     socket.on('connect', () => {
-      console.log('🔌 Socket connecté');
+      console.log('✅ Socket connecté - ID:', socket.id);
       const token = localStorage.getItem('token');
       if (token) socket.emit('authenticate', token);
     });
 
+    socket.on('connect_error', (err) => {
+      console.error('❌ Socket connection error:', err);
+    });
+
     socket.on('authenticated', (data) => {
-      if (!data.success) setError("Erreur d'authentification");
-    });
-
-    heartbeatRef.current = setInterval(() => {
-      if (socket.connected) socket.emit('heartbeat');
-    }, 10000);
-
-    socket.on('heartbeat-response', ({ timestamp }) => {
-      const latency = Date.now() - timestamp;
-      if      (latency > 500) setNetworkQuality('bad');
-      else if (latency > 200) setNetworkQuality('poor');
-      else                    setNetworkQuality('good');
-    });
-
-    socket.on('disconnect', () => {
-      console.log('🔌 Socket déconnecté');
-      clearInterval(heartbeatRef.current);
-      heartbeatRef.current = null;
+      console.log('🔐 Socket authentifié:', data);
     });
 
     socketRef.current = socket;
     return socket;
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════════
+  // =====================================================
   // CHRONOMÈTRE
-  // ════════════════════════════════════════════════════════════════════════════
+  // =====================================================
   const startTimer = useCallback(() => {
+    console.log('⏱️ Démarrage chronomètre');
     callStartTimeRef.current = Date.now();
-    if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = setInterval(() => {
       setCallDuration(Math.floor((Date.now() - callStartTimeRef.current) / 1000));
     }, 1000);
   }, []);
 
   const stopTimer = useCallback(() => {
+    console.log('⏱️ Arrêt chronomètre');
     clearInterval(timerRef.current);
     timerRef.current = null;
-  }, []);
-
-  const getDurationSeconds = useCallback(() => {
-    if (!callStartTimeRef.current) return 0;
-    return Math.floor((Date.now() - callStartTimeRef.current) / 1000);
   }, []);
 
   const formatDuration = useCallback((sec) => {
@@ -154,57 +95,79 @@ const useWebRTCCall = () => {
     return `${m}:${s}`;
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════════
-  // SURVEILLANCE QUALITÉ RÉSEAU via getStats()
-  // ════════════════════════════════════════════════════════════════════════════
-  const startQualityMonitor = useCallback((pc) => {
-    if (qualityIntervalRef.current) clearInterval(qualityIntervalRef.current);
-
-    qualityIntervalRef.current = setInterval(async () => {
-      if (!pc || pc.connectionState === 'closed') return;
-      try {
-        const stats = await pc.getStats();
-        let lost = 0, received = 0, rtt = 0;
-
-        stats.forEach(r => {
-          if (r.type === 'inbound-rtp' && r.kind === 'video') {
-            lost     += r.packetsLost     || 0;
-            received += r.packetsReceived || 0;
-          }
-          if (r.type === 'candidate-pair' && r.state === 'succeeded') {
-            rtt = (r.currentRoundTripTime || 0) * 1000;
-          }
-        });
-
-        if (received > 0) {
-          const loss = lost / (lost + received);
-          if      (loss > 0.10 || rtt > 500) setNetworkQuality('bad');
-          else if (loss > 0.05 || rtt > 200) setNetworkQuality('poor');
-          else                                setNetworkQuality('good');
-        }
-      } catch (_) {}
-    }, 5000);
+  const getDurationSeconds = useCallback(() => {
+    if (!callStartTimeRef.current) return 0;
+    return Math.floor((Date.now() - callStartTimeRef.current) / 1000);
   }, []);
 
-  const stopQualityMonitor = useCallback(() => {
-    clearInterval(qualityIntervalRef.current);
-    qualityIntervalRef.current = null;
+  // =====================================================
+  // FLUX LOCAL
+  // =====================================================
+  const getLocalStream = useCallback(async () => {
+    console.log('📹 Demande accès caméra/micro...');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: true
+      });
+
+      console.log('✅ Flux local obtenu:', {
+        videoTracks: stream.getVideoTracks().length,
+        audioTracks: stream.getAudioTracks().length,
+        videoEnabled: stream.getVideoTracks()[0]?.enabled,
+        audioEnabled: stream.getAudioTracks()[0]?.enabled
+      });
+
+      localStreamRef.current = stream;
+      
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = stream;
+        console.log('📹 Flux local attaché à la vidéo');
+      }
+
+      return stream;
+    } catch (err) {
+      console.error('❌ Erreur getUserMedia:', {
+        name: err.name,
+        message: err.message,
+        constraint: err.constraint
+      });
+      throw err;
+    }
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════════
-  // DATA CHANNEL — chat P2P chiffré, ne passe jamais par le serveur
-  // ════════════════════════════════════════════════════════════════════════════
+  // =====================================================
+  // DATA CHANNEL
+  // =====================================================
   const setupDataChannel = useCallback((dc) => {
+    console.log('📡 Configuration DataChannel:', {
+      label: dc.label,
+      id: dc.id,
+      readyState: dc.readyState
+    });
+
     dataChannelRef.current = dc;
 
-    dc.onopen    = () => console.log('📡 DataChannel ouvert');
-    dc.onclose   = () => console.log('📡 DataChannel fermé');
-    dc.onerror   = (e) => console.warn('📡 DataChannel erreur:', e);
+    dc.onopen = () => {
+      console.log('✅ DataChannel ouvert');
+    };
+
+    dc.onclose = () => {
+      console.log('📡 DataChannel fermé');
+    };
+
+    dc.onerror = (e) => {
+      console.error('❌ DataChannel erreur:', e);
+    };
+
     dc.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
+        console.log('📨 Message reçu via DataChannel:', msg);
         if (onMessageRef.current) onMessageRef.current(msg);
-      } catch (_) {}
+      } catch (e) {
+        console.error('❌ Erreur parsing message:', e);
+      }
     };
   }, []);
 
@@ -213,139 +176,120 @@ const useWebRTCCall = () => {
     if (dc?.readyState === 'open') {
       try {
         dc.send(JSON.stringify(payload));
+        console.log('📤 Message envoyé via DataChannel:', payload);
         return true;
       } catch (e) {
-        console.warn('sendMessage erreur:', e);
+        console.error('❌ Erreur envoi message:', e);
         return false;
       }
     }
+    console.warn('⚠️ DataChannel non disponible');
     return false;
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════════
-  // RECONNEXION avec backoff exponentiel plafonné à 30s
-  // ════════════════════════════════════════════════════════════════════════════
-  const attemptReconnect = useCallback((pc, roomId) => {
-    if (reconnectCountRef.current >= MAX_RECONNECT) {
-      setError('Connexion définitivement perdue. Veuillez relancer la consultation.');
-      setCallStatus('ended');
-      return;
-    }
-
-    reconnectCountRef.current += 1;
-    const delay = Math.min(
-      2000 * Math.pow(1.5, reconnectCountRef.current - 1),
-      MAX_BACKOFF_MS
-    );
-
-    setError(`Reconnexion... tentative ${reconnectCountRef.current}/${MAX_RECONNECT}`);
-
-    reconnectTimerRef.current = setTimeout(async () => {
-      try {
-        if (!pc || pc.signalingState === 'closed') return;
-        pc.restartIce();
-        if (pc.signalingState === 'stable') {
-          const offer = await pc.createOffer({ iceRestart: true });
-          await pc.setLocalDescription(offer);
-        }
-        setError('');
-      } catch (e) {
-        console.warn('Erreur restart ICE:', e);
-      }
-    }, delay);
-  }, []);
-
-  // ════════════════════════════════════════════════════════════════════════════
+  // =====================================================
   // PEER CONNECTION
-  // ════════════════════════════════════════════════════════════════════════════
+  // =====================================================
   const createPeerConnection = useCallback((roomId, { isInitiator = false } = {}) => {
-    roomIdRef.current         = roomId;
-    reconnectCountRef.current = 0;
+    console.log('🔧 Création PeerConnection:', {
+      roomId,
+      isInitiator,
+      iceServers: ICE_SERVERS
+    });
+
+    roomIdRef.current = roomId;
     candidatesCountRef.current = { host: 0, srflx: 0, relay: 0, total: 0 };
     setIceDebug([]);
 
-    console.log('🧊 Création PeerConnection avec ICE servers:', ICE_SERVERS);
     const pc = new RTCPeerConnection(ICE_SERVERS);
     peerConnectionRef.current = pc;
 
+    // Configuration DataChannel
     if (isInitiator) {
-      setupDataChannel(pc.createDataChannel('chat', { ordered: true }));
+      console.log('📡 Création DataChannel (initiateur)');
+      const dc = pc.createDataChannel('chat', { ordered: true });
+      setupDataChannel(dc);
     } else {
-      pc.ondatachannel = (e) => setupDataChannel(e.channel);
+      pc.ondatachannel = (event) => {
+        console.log('📡 DataChannel reçu (non-initiateur)');
+        setupDataChannel(event.channel);
+      };
     }
 
+    // Gestion des tracks
     pc.ontrack = (event) => {
-      console.log('📹 Track reçu:', event.track.kind);
-      if (event.streams?.[0]) {
+      console.log('📹 Track reçu:', {
+        kind: event.track.kind,
+        id: event.track.id,
+        enabled: event.track.enabled,
+        muted: event.track.muted,
+        readyState: event.track.readyState
+      });
+
+      if (event.streams && event.streams[0]) {
         remoteStreamRef.current = event.streams[0];
         if (remoteVideoRef.current) {
           remoteVideoRef.current.srcObject = event.streams[0];
-          remoteVideoRef.current.play().catch(() => {});
+          console.log('📹 Flux distant attaché à la vidéo');
         }
       }
     };
 
+    // Gestion des candidats ICE
     pc.onicecandidate = (event) => {
       if (event.candidate) {
         candidatesCountRef.current.total++;
-        if (event.candidate.type === 'host')  candidatesCountRef.current.host++;
-        else if (event.candidate.type === 'srflx') candidatesCountRef.current.srflx++;
-        else if (event.candidate.type === 'relay') candidatesCountRef.current.relay++;
+        
+        const type = event.candidate.type;
+        if (type === 'host') candidatesCountRef.current.host++;
+        else if (type === 'srflx') candidatesCountRef.current.srflx++;
+        else if (type === 'relay') candidatesCountRef.current.relay++;
 
-        let typeEmoji = '🏠';
-        if (event.candidate.type === 'srflx') typeEmoji = '🌐';
-        if (event.candidate.type === 'relay') typeEmoji = '🔄';
-        console.log(`${typeEmoji} Candidat ${event.candidate.type} (${event.candidate.protocol}): ${event.candidate.address || 'N/A'}`);
+        const emoji = type === 'host' ? '🏠' : type === 'srflx' ? '🌐' : '🔄';
+        
+        console.log(`${emoji} Candidat ICE généré:`, {
+          type: event.candidate.type,
+          protocol: event.candidate.protocol,
+          address: event.candidate.address || 'N/A',
+          port: event.candidate.port,
+          candidate: event.candidate.candidate.substring(0, 100) + '...'
+        });
 
         setIceDebug(prev => [...prev, {
-          time:     new Date().toISOString(),
-          type:     event.candidate.type,
+          time: Date.now(),
+          type: event.candidate.type,
           protocol: event.candidate.protocol,
-          address:  event.candidate.address,
-          port:     event.candidate.port,
+          address: event.candidate.address,
+          port: event.candidate.port,
+          candidate: event.candidate.candidate
         }]);
 
+        // Envoi au pair via socket
         if (socketRef.current?.connected) {
           const candidateData = {
-            candidate:        event.candidate.candidate,
-            sdpMid:           event.candidate.sdpMid,
-            sdpMLineIndex:    event.candidate.sdpMLineIndex,
-            usernameFragment: event.candidate.usernameFragment,
-            type:             event.candidate.type,
-            protocol:         event.candidate.protocol,
-            address:          event.candidate.address,
-            port:             event.candidate.port,
-            priority:         event.candidate.priority,
-            foundation:       event.candidate.foundation,
-            relatedAddress:   event.candidate.relatedAddress,
-            relatedPort:      event.candidate.relatedPort,
-            tcpType:          event.candidate.tcpType,
+            candidate: event.candidate.candidate,
+            sdpMid: event.candidate.sdpMid,
+            sdpMLineIndex: event.candidate.sdpMLineIndex
           };
-
-          socketRef.current.emit('ice-candidate', {
-            roomId,
-            candidate: candidateData,
-          });
+          
+          socketRef.current.emit('ice-candidate', { roomId, candidate: candidateData });
+          console.log('📤 Candidat envoyé au pair');
         }
       } else {
-        console.log('🧊 ICE gathering terminé — tous les candidats ont été envoyés');
-        console.log(`📊 Résumé: host=${candidatesCountRef.current.host}, srflx=${candidatesCountRef.current.srflx}, relay=${candidatesCountRef.current.relay}, total=${candidatesCountRef.current.total}`);
+        console.log('🏁 ICE gathering terminé - Résumé:', candidatesCountRef.current);
       }
     };
 
+    // État de la connexion ICE
     pc.oniceconnectionstatechange = () => {
       const state = pc.iceConnectionState;
       console.log('🧊 ICE connection state:', state);
-
+      
       if (state === 'connected') {
-        setNetworkQuality('good');
         console.log('✅ ICE connecté - communication P2P établie');
-      }
-      if (state === 'failed') {
-        console.error('❌ ICE failed - tentative de restart');
-        pc.restartIce();
-      }
-      if (state === 'disconnected') {
+      } else if (state === 'failed') {
+        console.error('❌ ICE failed');
+      } else if (state === 'disconnected') {
         console.warn('⚠️ ICE disconnected');
       }
     };
@@ -354,76 +298,32 @@ const useWebRTCCall = () => {
       console.log('🧊 ICE gathering state:', pc.iceGatheringState);
     };
 
+    pc.onsignalingstatechange = () => {
+      console.log('📡 Signaling state:', pc.signalingState);
+    };
+
     pc.onconnectionstatechange = () => {
       const state = pc.connectionState;
-      console.log('📡 Connection state:', state);
+      console.log('🔌 Connection state:', state);
 
       if (state === 'connected') {
         setCallStatus('connected');
-        setNetworkQuality('good');
         setError('');
-        reconnectCountRef.current = 0;
-        clearTimeout(reconnectTimerRef.current);
         startTimer();
-        startQualityMonitor(pc);
-        console.log('✅ Appel connecté avec succès');
-      }
-
-      if (state === 'disconnected') {
-        setError('Connexion perdue — reconnexion...');
-        attemptReconnect(pc, roomId);
-      }
-
-      if (state === 'failed') {
-        setError('Échec de connexion — reconnexion...');
-        attemptReconnect(pc, roomId);
-      }
-
-      if (state === 'closed') {
-        console.log('📡 Connection closed');
+        console.log('✅ Appel connecté avec succès!');
+      } else if (state === 'failed') {
+        setError('Échec de connexion');
+      } else if (state === 'closed') {
+        console.log('🔌 Connection fermée');
       }
     };
 
     return pc;
-  }, [setupDataChannel, startTimer, startQualityMonitor, attemptReconnect]);
+  }, [setupDataChannel, startTimer]);
 
-  // ════════════════════════════════════════════════════════════════════════════
-  // FLUX LOCAL
-  // ════════════════════════════════════════════════════════════════════════════
-  const getLocalStream = useCallback(async () => {
-    console.log('📹 Demande d\'accès caméra/micro');
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width:     { ideal: 1280 },
-          height:    { ideal: 720 },
-          facingMode: 'user',
-        },
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl:  true,
-          sampleRate:       48000,
-        },
-      });
-
-      console.log('✅ Flux local obtenu:', {
-        videoTracks: stream.getVideoTracks().length,
-        audioTracks: stream.getAudioTracks().length,
-      });
-
-      localStreamRef.current = stream;
-      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-      return stream;
-    } catch (err) {
-      console.error('❌ Erreur accès médias:', err);
-      throw err;
-    }
-  }, []);
-
-  // ════════════════════════════════════════════════════════════════════════════
+  // =====================================================
   // CONTRÔLES MÉDIA
-  // ════════════════════════════════════════════════════════════════════════════
+  // =====================================================
   const toggleVideo = useCallback(() => {
     const track = localStreamRef.current?.getVideoTracks()[0];
     if (track) {
@@ -442,92 +342,73 @@ const useWebRTCCall = () => {
     }
   }, []);
 
-  // ════════════════════════════════════════════════════════════════════════════
-  // NETTOYAGE COMPLET
-  // ════════════════════════════════════════════════════════════════════════════
+  // =====================================================
+  // NETTOYAGE
+  // =====================================================
   const cleanupCall = useCallback(() => {
-    console.log('🧹 Nettoyage de l\'appel');
-
+    console.log('🧹 Nettoyage complet de l\'appel');
+    
     stopTimer();
-    stopQualityMonitor();
-    clearTimeout(reconnectTimerRef.current);
-    reconnectTimerRef.current = null;
 
-    dataChannelRef.current?.close();
-    dataChannelRef.current = null;
+    if (dataChannelRef.current) {
+      dataChannelRef.current.close();
+      dataChannelRef.current = null;
+    }
 
     if (peerConnectionRef.current) {
-      const pc = peerConnectionRef.current;
-      pc.onconnectionstatechange    = null;
-      pc.oniceconnectionstatechange = null;
-      pc.onicecandidate             = null;
-      pc.ontrack                    = null;
-      pc.ondatachannel              = null;
-      pc.onicegatheringstatechange  = null;
-      pc.close();
-      peerConnectionRef.current     = null;
+      peerConnectionRef.current.close();
+      peerConnectionRef.current = null;
     }
 
     if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach(t => {
-        t.stop();
-        console.log(`🛑 Track arrêtée: ${t.kind}`);
+      localStreamRef.current.getTracks().forEach(track => {
+        track.stop();
+        console.log(`🛑 Track arrêtée: ${track.kind}`);
       });
       localStreamRef.current = null;
     }
 
     if (remoteStreamRef.current) {
-      remoteStreamRef.current.getTracks().forEach(t => t.stop());
       remoteStreamRef.current = null;
     }
 
-    if (localVideoRef.current)  localVideoRef.current.srcObject  = null;
+    if (localVideoRef.current) localVideoRef.current.srcObject = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
 
-    callStartTimeRef.current  = null;
-    roomIdRef.current         = null;
-    reconnectCountRef.current = 0;
-    candidatesCountRef.current = { host: 0, srflx: 0, relay: 0, total: 0 };
-    setIceDebug([]);
-
+    callStartTimeRef.current = null;
     setCallDuration(0);
-    setIsVideoEnabled(true);
-    setIsAudioEnabled(true);
-  }, [stopTimer, stopQualityMonitor]);
+    setIceDebug([]);
+  }, [stopTimer]);
 
   const endCallAndNotify = useCallback(({ roomId, appointmentId } = {}) => {
     const duration = getDurationSeconds();
-    const room     = roomId || roomIdRef.current;
-    console.log(`📞 Fin d'appel - Durée: ${duration}s, Room: ${room}`);
-
-    if (room && socketRef.current?.connected) {
-      socketRef.current.emit('end-call', { roomId: room, duration, appointmentId });
+    console.log(`📞 Fin d'appel - Durée: ${duration}s`);
+    
+    if (roomId && socketRef.current?.connected) {
+      socketRef.current.emit('end-call', { roomId, duration, appointmentId });
     }
-
+    
     cleanupCall();
     return duration;
   }, [getDurationSeconds, cleanupCall]);
 
-  // ════════════════════════════════════════════════════════════════════════════
-  // CYCLE DE VIE DU HOOK
-  // ════════════════════════════════════════════════════════════════════════════
+  // Cleanup final
   useEffect(() => {
     return () => {
       console.log('🧹 Nettoyage final du hook');
-      clearInterval(heartbeatRef.current);
       cleanupCall();
       socketRef.current?.disconnect();
     };
   }, [cleanupCall]);
 
-  // ════════════════════════════════════════════════════════════════════════════
+  // =====================================================
   // API PUBLIQUE
-  // ════════════════════════════════════════════════════════════════════════════
+  // =====================================================
   return {
-    callStatus,    setCallStatus,
+    callStatus, setCallStatus,
     isVideoEnabled, isAudioEnabled,
     networkQuality,
-    error,         setError,
+    error, setError,
     callDuration,
     iceDebug,
 
@@ -549,7 +430,7 @@ const useWebRTCCall = () => {
     cleanupCall,
     endCallAndNotify,
     formatDuration,
-    getDurationSeconds,
+    getDurationSeconds
   };
 };
 

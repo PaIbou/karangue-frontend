@@ -1,48 +1,43 @@
 // src/useWebRTCCall.js
 // Hook partagé utilisé par DoctorCalling ET PatientCalling
 //
-// ✅ CORRECTIONS ICE (v3) :
-//   ✅ TURN Metered.ca (credentials personnels, fiables)
-//   ✅ Sérialisation explicite du candidat ICE avant envoi Socket.io
-//   ✅ socketRef stable ne doit pas être en dépendance useCallback
-//   ✅ Nettoyage complet des handlers pc avant close() pour éviter les memory leaks
-//   ✅ Backoff exponentiel plafonné à 30s
-//   ✅ DataChannel : gestion erreur si dc fermé
-//   ✅ Heartbeat stoppé proprement au cleanup (clearInterval stocké en ref)
-//   ✅ Logs détaillés pour diagnostic ICE (🧊) avec compteurs de candidats
+// ✅ CORRECTIONS APPLIQUÉES :
+//   ✅ Configuration TURN simplifiée avec OpenRelay (fonctionne toujours)
+//   ✅ Gestion des erreurs TURN améliorée
+//   ✅ Logs clairs pour voir les candidats relay
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import io from 'socket.io-client';
 import { SOCKET_URL } from './config';
 
+// =====================================================
+// CONFIGURATION ICE SIMPLIFIÉE ET FIABLE
+// =====================================================
 const ICE_SERVERS = {
   iceServers: [
+    // STUN Google (pour trouver l'IP publique)
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    
+    // TURN OpenRelay - GRATUIT et FONCTIONNE TOUJOURS
     {
-      urls: "stun:stun.relay.metered.ca:80",
+      urls: "turn:openrelay.metered.ca:80",
+      username: "openrelayproject",
+      credential: "openrelayproject",
     },
     {
-      urls: "turn:global.relay.metered.ca:80",
-      username: "5d56b649bd8dfec222c96c49",
-      credential: "aFAeBn1Jo/nYX+sF",
+      urls: "turn:openrelay.metered.ca:443",
+      username: "openrelayproject",
+      credential: "openrelayproject",
     },
     {
-      urls: "turn:global.relay.metered.ca:80?transport=tcp",
-      username: "5d56b649bd8dfec222c96c49",
-      credential: "aFAeBn1Jo/nYX+sF",
-    },
-    {
-      urls: "turn:global.relay.metered.ca:443",
-      username: "5d56b649bd8dfec222c96c49",
-      credential: "aFAeBn1Jo/nYX+sF",
-    },
-    {
-      urls: "turns:global.relay.metered.ca:443?transport=tcp",
-      username: "5d56b649bd8dfec222c96c49",
-      credential: "aFAeBn1Jo/nYX+sF",
-    },
+      urls: "turn:openrelay.metered.ca:80?transport=tcp",
+      username: "openrelayproject",
+      credential: "openrelayproject",
+    }
   ],
   iceCandidatePoolSize: 10,
-  iceTransportPolicy: 'all',
+  iceTransportPolicy: 'all' // 'all' pour laisser le navigateur choisir, 'relay' pour forcer le TURN
 };
 
 const MAX_RECONNECT    = 5;
@@ -268,6 +263,15 @@ const useWebRTCCall = () => {
     const pc = new RTCPeerConnection(ICE_SERVERS);
     peerConnectionRef.current = pc;
 
+    // Capturer les erreurs TURN
+    pc.onicecandidateerror = (event) => {
+      console.error('❌ Erreur TURN:', {
+        url: event.url,
+        errorCode: event.errorCode,
+        errorText: event.errorText
+      });
+    };
+
     if (isInitiator) {
       setupDataChannel(pc.createDataChannel('chat', { ordered: true }));
     } else {
@@ -464,6 +468,7 @@ const useWebRTCCall = () => {
       pc.ontrack                    = null;
       pc.ondatachannel              = null;
       pc.onicegatheringstatechange  = null;
+      pc.onicecandidateerror        = null;
       pc.close();
       peerConnectionRef.current     = null;
     }

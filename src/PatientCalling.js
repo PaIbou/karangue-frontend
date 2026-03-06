@@ -1,4 +1,4 @@
-// PatientCalling.js - VERSION FINALE ULTIME
+// PatientCalling.js - VERSION FINALE AVEC CORRECTION VIDÉO
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -46,6 +46,45 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const progressRef = useRef(null);
   const candidateCountRef = useRef(0);
 
+  // =====================================================
+  // CORRECTION : FORCER L'AFFICHAGE DES VIDÉOS
+  // =====================================================
+  useEffect(() => {
+    if (callStatus === 'connected') {
+      console.log('📹 Vérification des flux vidéo...');
+      
+      // Afficher le flux local
+      if (localStreamRef.current && localVideoRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+        localVideoRef.current.play().catch(e => 
+          console.warn('⚠️ Erreur play local:', e)
+        );
+        console.log('✅ Flux local attaché');
+      }
+
+      // Afficher le flux distant
+      if (remoteStreamRef.current && remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+        remoteVideoRef.current.play().catch(e => 
+          console.warn('⚠️ Erreur play distant:', e)
+        );
+        console.log('✅ Flux distant attaché');
+      }
+
+      // Réessayer après 1 seconde au cas où
+      setTimeout(() => {
+        if (localStreamRef.current && localVideoRef.current && !localVideoRef.current.srcObject) {
+          localVideoRef.current.srcObject = localStreamRef.current;
+          localVideoRef.current.play().catch(() => {});
+        }
+        if (remoteStreamRef.current && remoteVideoRef.current && !remoteVideoRef.current.srcObject) {
+          remoteVideoRef.current.srcObject = remoteStreamRef.current;
+          remoteVideoRef.current.play().catch(() => {});
+        }
+      }, 1000);
+    }
+  }, [callStatus, localStreamRef.current, remoteStreamRef.current]);
+
   useEffect(() => {
     const socket = initSocket();
 
@@ -86,8 +125,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
     });
 
     socket.on('ice-candidate', async ({ candidate }) => {
-      console.log('📥 Candidat reçu:', candidate?.type, candidate?.address);
-
       if (!candidate?.candidate) return;
 
       const pc = peerConnectionRef.current;
@@ -99,7 +136,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
           sdpMid: candidate.sdpMid,
           sdpMLineIndex: candidate.sdpMLineIndex
         });
-        console.log('✅ Candidat ajouté');
       } catch (e) {
         console.warn('⚠️ Erreur ajout:', e.message);
       }
@@ -188,68 +224,41 @@ const PatientCalling = ({ setActiveTab = null }) => {
     candidateCountRef.current = 0;
 
     try {
-      // ÉTAPE 1: Obtenir le flux local
-      console.log('📹 Obtention flux local...');
       const stream = await getLocalStream();
       console.log('✅ Flux local obtenu');
 
-      // ÉTAPE 2: Créer la PeerConnection
-      console.log('🔧 Création PeerConnection...');
       const pc = createPeerConnection(`room_${appointment._id}`, { isInitiator: true });
       
       if (!pc) {
         throw new Error('Échec création PeerConnection');
       }
 
-      // ÉTAPE 3: Ajouter les tracks
       stream.getTracks().forEach(track => {
-        console.log(`   - Track ${track.kind} ajoutée`);
         pc.addTrack(track, stream);
       });
 
-      // ÉTAPE 4: Compter les candidats
       pc.onicecandidate = (event) => {
         if (event.candidate) {
           candidateCountRef.current++;
-          console.log(`📤 CANDIDAT #${candidateCountRef.current}:`, {
-            type: event.candidate.type,
-            address: event.candidate.address
-          });
         }
       };
 
-      pc.onicegatheringstatechange = () => {
-        console.log('🧊 ICE gathering state:', pc.iceGatheringState);
-        if (pc.iceGatheringState === 'complete') {
-          console.log(`📊 TOTAL CANDIDATS: ${candidateCountRef.current}`);
-        }
-      };
-
-      // ÉTAPE 5: Créer l'offer
-      console.log('📋 Création offer...');
       const offer = await pc.createOffer({
         offerToReceiveAudio: true,
         offerToReceiveVideo: true
       });
 
-      // ÉTAPE 6: Set local description
-      console.log('📋 SetLocalDescription...');
       await pc.setLocalDescription(offer);
       console.log('✅ Local description set');
 
-      // ÉTAPE 7: Attendre 2 secondes pour les candidats
-      console.log('⏳ Attente génération candidats...');
       await new Promise(resolve => setTimeout(resolve, 2000));
 
-      // ÉTAPE 8: Envoyer l'offer
-      console.log(`📤 Envoi offer (${candidateCountRef.current} candidats générés)`);
       socketRef.current.emit('call-user', {
         doctorId: doctor._id,
         appointmentId: appointment._id,
         offer: pc.localDescription
       });
 
-      // ÉTAPE 9: Démarrer les timers
       startTimers();
 
     } catch (err) {
@@ -506,15 +515,16 @@ const PatientCalling = ({ setActiveTab = null }) => {
         </div>
       )}
 
-      {/* ÉCRAN VIDÉO */}
+      {/* ÉCRAN VIDÉO - CORRIGÉ */}
       {callStatus === 'connected' && (
         <div style={{ 
           position: 'relative', 
           background: '#000', 
-          minHeight: '500px', 
+          minHeight: '600px', 
           borderRadius: '8px',
           overflow: 'hidden'
         }}>
+          {/* VIDÉO DISTANTE (le médecin) */}
           <video 
             ref={remoteVideoRef} 
             autoPlay 
@@ -522,10 +532,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
             style={{ 
               width: '100%', 
               height: '100%', 
-              objectFit: 'cover' 
+              minHeight: '600px',
+              objectFit: 'cover',
+              background: '#1a1a1a'
             }} 
           />
           
+          {/* VIDÉO LOCALE (le patient) en incrustation */}
           <video 
             ref={localVideoRef} 
             autoPlay 
@@ -535,16 +548,18 @@ const PatientCalling = ({ setActiveTab = null }) => {
               position: 'absolute',
               bottom: '20px',
               right: '20px',
-              width: '200px',
-              height: '150px',
+              width: '160px',
+              height: '120px',
               borderRadius: '8px',
               objectFit: 'cover',
               border: '2px solid white',
               transform: 'scaleX(-1)',
-              background: '#222'
+              background: '#222',
+              zIndex: 10
             }}
           />
 
+          {/* TIMER */}
           <div style={{ 
             position: 'absolute', 
             top: '20px', 
@@ -552,7 +567,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
             background: 'rgba(0,0,0,0.7)', 
             color: 'white', 
             padding: '0.5rem 1rem', 
-            borderRadius: '20px'
+            borderRadius: '20px',
+            zIndex: 20
           }}>
             ⏱️ {formatDuration(callDuration)}
           </div>
@@ -564,10 +580,11 @@ const PatientCalling = ({ setActiveTab = null }) => {
             left: '50%',
             transform: 'translateX(-50%)',
             display: 'flex',
-            gap: '0.5rem',
-            background: 'rgba(0,0,0,0.7)',
-            padding: '0.75rem',
-            borderRadius: '50px'
+            gap: '0.75rem',
+            background: 'rgba(0,0,0,0.8)',
+            padding: '0.75rem 1.5rem',
+            borderRadius: '50px',
+            zIndex: 20
           }}>
             <button 
               onClick={toggleVideo}
@@ -665,13 +682,15 @@ const PatientCalling = ({ setActiveTab = null }) => {
               borderRadius: '8px',
               display: 'flex',
               flexDirection: 'column',
-              border: '1px solid rgba(255,255,255,0.1)'
+              border: '1px solid rgba(255,255,255,0.1)',
+              zIndex: 30
             }}>
               <div style={{
                 padding: '1rem',
                 borderBottom: '1px solid rgba(255,255,255,0.1)',
                 display: 'flex',
-                justifyContent: 'space-between'
+                justifyContent: 'space-between',
+                alignItems: 'center'
               }}>
                 <span style={{ color: 'white', fontWeight: 'bold' }}>Chat</span>
                 <button 
@@ -680,7 +699,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
                     background: 'none', 
                     border: 'none', 
                     color: 'white', 
-                    cursor: 'pointer' 
+                    cursor: 'pointer',
+                    fontSize: '1.2rem'
                   }}
                 >
                   ✕
@@ -742,7 +762,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
                     borderRadius: '4px',
                     border: '1px solid rgba(255,255,255,0.2)',
                     background: 'rgba(255,255,255,0.1)',
-                    color: 'white'
+                    color: 'white',
+                    outline: 'none'
                   }}
                 />
                 <button
@@ -770,7 +791,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
           background: 'white',
           borderRadius: '8px',
           padding: '2rem',
-          textAlign: 'center'
+          textAlign: 'center',
+          maxWidth: '400px',
+          margin: '2rem auto'
         }}>
           <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>✅</div>
           <h3>Consultation terminée</h3>

@@ -1,19 +1,12 @@
-// PatientCalling.js — VERSION DÉFINITIVE
-// Props reçus depuis PatientDashboard :
-//   setActiveTab : fonction pour naviguer vers un autre onglet
+// PatientCalling.js — VERSION CORRIGÉE v4
 //
-// Fonctionnalités :
-//   ✅ Hook partagé useWebRTCCall (zéro duplication)
-//   ✅ Sons dédiés via useNotificationSoundTeleconsultation
-//   ✅ Chronomètre MM:SS pendant la consultation
-//   ✅ Salle d'attente visuelle animée avec 3 étapes de progression
-//   ✅ Barre de progression du timeout 60s
-//   ✅ call-seen : affiche "Médecin averti" quand le médecin accepte réellement
-//   ✅ Chat P2P via RTCDataChannel
-//   ✅ Indicateur statut médecin (en ligne / en consultation / hors ligne)
-//   ✅ Résumé post-consultation avec durée
-//   ✅ Fenêtre d'accès élargie : -30 min / +10 min (au lieu de ±10 min serveur)
-//   ✅ CORRECTION ICE : reconstruction correcte du RTCIceCandidate depuis la chaîne SDP
+// ✅ CORRECTIONS PAR RAPPORT À LA VERSION PRÉCÉDENTE :
+//   1. addRemoteCandidate()     importé du hook (remplace buildIceCandidate + addIceCandidate direct)
+//   2. flushIceCandidateQueue() importé du hook — appelé dans onCallAccepted après setRemoteDescription
+//   3. Suppression de buildIceCandidate() (logique déplacée dans le hook)
+//
+// Props :
+//   setActiveTab : fonction pour naviguer vers un autre onglet
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
@@ -30,7 +23,6 @@ api.interceptors.request.use(cfg => {
 
 const CALL_TIMEOUT_SEC = 60;
 
-// Fenêtre client élargie : -10 min avant / +10 min après l'heure du RDV
 const isAppointmentSoon = (date) => {
   const diff = (new Date(date) - new Date()) / 60000;
   return diff >= -10 && diff <= 10;
@@ -38,9 +30,9 @@ const isAppointmentSoon = (date) => {
 
 const getDoctorStatusCfg = (status) => {
   const cfg = {
-    online:   { color: '#10B981', label: 'En ligne',        dot: '●' },
-    'in-call':{ color: '#F59E0B', label: 'En consultation', dot: '●' },
-    offline:  { color: '#9CA3AF', label: 'Hors ligne',      dot: '●' },
+    online:    { color: '#10B981', label: 'En ligne',        dot: '●' },
+    'in-call': { color: '#F59E0B', label: 'En consultation', dot: '●' },
+    offline:   { color: '#9CA3AF', label: 'Hors ligne',      dot: '●' },
   };
   return cfg[status] || { color: '#D1D5DB', label: '', dot: '' };
 };
@@ -59,7 +51,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
     localStreamRef, remoteStreamRef,
     onMessageRef,
     initSocket, getLocalStream,
-    createPeerConnection, sendMessage,
+    createPeerConnection,
+    addRemoteCandidate,      // ✅ NOUVEAU
+    flushIceCandidateQueue,  // ✅ NOUVEAU
+    sendMessage,
     toggleVideo, toggleAudio,
     cleanupCall, endCallAndNotify, formatDuration,
     getDurationSeconds,
@@ -68,21 +63,21 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const sounds = useNotificationSoundTeleconsultation({ volume: 0.6 });
 
   // ── États locaux ──────────────────────────────────────────────────────────
-  const [appointments,    setAppointments]   = useState([]);
-  const [isLoading,       setIsLoading]      = useState(true);
-  const [currentCall,     setCurrentCall]    = useState(null);
-  const [callSummary,     setCallSummary]    = useState(null);
-  const [doctorStatus,    setDoctorStatus]   = useState({});
+  const [appointments,  setAppointments]  = useState([]);
+  const [isLoading,     setIsLoading]     = useState(true);
+  const [currentCall,   setCurrentCall]   = useState(null);
+  const [callSummary,   setCallSummary]   = useState(null);
+  const [doctorStatus,  setDoctorStatus]  = useState({});
 
   // Salle d'attente
-  const [waitStep,        setWaitStep]       = useState(0);
-  const [timeoutPct,      setTimeoutPct]     = useState(100);
+  const [waitStep,    setWaitStep]    = useState(0);
+  const [timeoutPct,  setTimeoutPct]  = useState(100);
 
   // Chat
-  const [chatOpen,        setChatOpen]       = useState(false);
-  const [chatMessages,    setChatMessages]   = useState([]);
-  const [chatInput,       setChatInput]      = useState('');
-  const [unread,          setUnread]         = useState(0);
+  const [chatOpen,     setChatOpen]     = useState(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatInput,    setChatInput]    = useState('');
+  const [unread,       setUnread]       = useState(0);
   const chatEndRef = useRef(null);
 
   // Timers
@@ -90,27 +85,15 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const progressRef = useRef(null);
 
   // ─────────────────────────────────────────────────────────────────────────
-  // HELPER : construire un RTCIceCandidate depuis l'objet reçu du serveur
-  // ─────────────────────────────────────────────────────────────────────────
-  const buildIceCandidate = useCallback((candidate) => {
-    if (!candidate?.candidate) {
-      console.warn('⚠️ Candidat sans chaîne SDP — ignoré', candidate);
-      return null;
-    }
-    return new RTCIceCandidate({
-      candidate:        candidate.candidate,
-      sdpMid:           candidate.sdpMid,
-      sdpMLineIndex:    candidate.sdpMLineIndex,
-      usernameFragment: candidate.usernameFragment ?? null,
-    });
-  }, []);
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // INIT SOCKET + LISTENERS PATIENT
+  // INIT SOCKET + LISTENERS
   // ─────────────────────────────────────────────────────────────────────────
   useEffect(() => {
     const socket = initSocket();
 
+    // ✅ FIX PRINCIPAL (patient) :
+    // Après setRemoteDescription(answer), on vide immédiatement la file ICE.
+    // Les candidats du médecin arrivés pendant getLocalStream() du médecin
+    // (et donc avant que le patient ait reçu l'answer) sont ainsi appliqués.
     const onCallAccepted = async (data) => {
       clearTimers();
       setWaitStep(2);
@@ -119,8 +102,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
         await peerConnectionRef.current.setRemoteDescription(
           new RTCSessionDescription(data.answer)
         );
+        await flushIceCandidateQueue(); // ✅ vide les candidats ICE en attente
         sounds.playAccepted();
-        // setCallStatus('connected') déclenché par onconnectionstatechange dans le hook
+        // setCallStatus('connected') est déclenché par onconnectionstatechange dans le hook
       } catch (_) {
         setError('Erreur lors de la connexion avec le médecin.');
         cleanupCall();
@@ -140,25 +124,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
     const onCallSeen = () => setWaitStep(1);
 
-    // ✅ CORRECTION ICE : reconstruction correcte depuis la chaîne SDP
-    // Le médecin envoie maintenant un objet plain avec la chaîne SDP explicite
+    // ✅ FIX : addRemoteCandidate() gère automatiquement la file d'attente
+    // si remoteDescription n'est pas encore settée (plus de perte de candidats)
     const onIceCandidate = async ({ candidate }) => {
-      if (!candidate?.candidate) {
-        console.warn('⚠️ Candidat ICE ignoré : chaîne SDP manquante');
-        return;
-      }
-
-      const pc = peerConnectionRef.current;
-      if (!pc || pc.signalingState === 'closed') return;
-
-      const iceCandidate = buildIceCandidate(candidate);
-      if (!iceCandidate) return;
-
-      try {
-        await pc.addIceCandidate(iceCandidate);
-      } catch (e) {
-        console.warn('❌ addIceCandidate (patient):', e.message);
-      }
+      await addRemoteCandidate(candidate);
     };
 
     const onCallEnded = () => _finishCall('doctor');
@@ -176,13 +145,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
       setDoctorStatus(prev => ({ ...prev, [doctorId]: status }));
     };
 
-    socket.on('call-accepted',   onCallAccepted);
-    socket.on('call-rejected',   onCallRejected);
-    socket.on('call-seen',       onCallSeen);
-    socket.on('ice-candidate',   onIceCandidate);
-    socket.on('call-ended',      onCallEnded);
-    socket.on('call-error',      onCallError);
-    socket.on('doctor-status',   onDoctorStatus);
+    socket.on('call-accepted',  onCallAccepted);
+    socket.on('call-rejected',  onCallRejected);
+    socket.on('call-seen',      onCallSeen);
+    socket.on('ice-candidate',  onIceCandidate);
+    socket.on('call-ended',     onCallEnded);
+    socket.on('call-error',     onCallError);
+    socket.on('doctor-status',  onDoctorStatus);
 
     return () => {
       socket.off('call-accepted',  onCallAccepted);
@@ -241,15 +210,14 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const fetchAppointments = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res   = await api.get('/appointments/patient-appointments');
-      const now   = new Date();
-      const h24   = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+      const res  = await api.get('/appointments/patient-appointments');
+      const now  = new Date();
+      const h24  = new Date(now.getTime() + 24 * 60 * 60 * 1000);
       const upcoming = res.data.filter(apt => {
         const d = new Date(apt.date);
         return d > new Date(now.getTime() - 30 * 60 * 1000) && d < h24;
       });
       setAppointments(upcoming);
-
       upcoming.forEach(apt => {
         socketRef.current?.emit('subscribe-doctor-status', { doctorId: apt.doctor._id });
       });
@@ -258,7 +226,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
     } finally {
       setIsLoading(false);
     }
-  // socketRef exclue intentionnellement (ref stable)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setError]);
 
@@ -278,12 +245,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const startTimers = useCallback(() => {
     let elapsed = 0;
     setTimeoutPct(100);
-
     progressRef.current = setInterval(() => {
       elapsed += 0.5;
       setTimeoutPct(Math.max(0, 100 - (elapsed / CALL_TIMEOUT_SEC) * 100));
     }, 500);
-
     timeoutRef.current = setTimeout(() => {
       clearTimers();
       setError("Le médecin n'a pas répondu. Veuillez réessayer.");
@@ -321,8 +286,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
       startTimers();
     } catch (err) {
       clearTimers();
-      const msg = err.name === 'NotAllowedError'  ? 'Permissions caméra/micro refusées.'
-                : err.name === 'NotFoundError'    ? 'Aucune caméra ou micro détecté.'
+      const msg = err.name === 'NotAllowedError' ? 'Permissions caméra/micro refusées.'
+                : err.name === 'NotFoundError'   ? 'Aucune caméra ou micro détecté.'
                 : "Impossible d'accéder à la caméra/micro.";
       setError(msg);
       cleanupCall();
@@ -337,11 +302,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const _finishCall = useCallback((initiator = 'patient') => {
     clearTimers();
     sounds.playEnded();
-
     const duration = initiator === 'patient'
       ? endCallAndNotify({ roomId: currentCall?.roomId, appointmentId: currentCall?.appointment?._id })
       : (() => { const d = getDurationSeconds(); cleanupCall(); return d; })();
-
     setCallSummary({
       duration,
       doctor:      currentCall?.doctor,
@@ -402,8 +365,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
         .pc-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; }
         .pc-header h4 { margin:0; font-size:1.05rem; font-weight:700; color:#111827; }
         .pc-refresh { background:none; border:1px solid #E5E7EB; border-radius:8px;
-          padding:.35rem .7rem; cursor:pointer; font-size:.78rem; color:#6B7280;
-          transition:all .2s; }
+          padding:.35rem .7rem; cursor:pointer; font-size:.78rem; color:#6B7280; transition:all .2s; }
         .pc-refresh:hover { background:#F9FAFB; }
 
         /* Grille RDV */
@@ -418,11 +380,11 @@ const PatientCalling = ({ setActiveTab = null }) => {
           background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white;
           display:flex; align-items:center; justify-content:center;
           font-weight:700; font-size:1.4rem; flex-shrink:0; }
-        .pc-doc-name   { margin:0; font-weight:700; font-size:.95rem; color:#111827; }
-        .pc-doc-spec   { margin:.15rem 0 0; font-size:.78rem; color:#6B7280; }
+        .pc-doc-name { margin:0; font-weight:700; font-size:.95rem; color:#111827; }
+        .pc-doc-spec { margin:.15rem 0 0; font-size:.78rem; color:#6B7280; }
         .pc-status-pill { display:inline-flex; align-items:center; gap:.3rem;
           font-size:.68rem; font-weight:700; margin-top:.3rem; }
-        .pc-apt-time   { display:flex; align-items:center; gap:.5rem;
+        .pc-apt-time { display:flex; align-items:center; gap:.5rem;
           font-size:.8rem; color:#6B7280; margin-bottom:.75rem; }
         .pc-soon-badge { background:#ECFDF5; color:#065F46; border-radius:8px;
           padding:.4rem .7rem; font-size:.78rem; font-weight:600; margin-bottom:.75rem; }
@@ -452,8 +414,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
         .pc-waiting-avatar { width:96px; height:96px; border-radius:50%;
           background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white;
           display:flex; align-items:center; justify-content:center;
-          font-weight:700; font-size:2.2rem;
-          animation:pcPulse 2s infinite; }
+          font-weight:700; font-size:2.2rem; animation:pcPulse 2s infinite; }
         @keyframes pcPulse {
           0%   { box-shadow:0 0 0 0 rgba(59,130,246,.6); }
           70%  { box-shadow:0 0 0 20px rgba(59,130,246,0); }
@@ -489,7 +450,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           background:rgba(0,0,0,.75); color:white; padding:.55rem 1rem;
           border-radius:50px; font-weight:600; font-size:.82rem;
           backdrop-filter:blur(10px); display:flex; align-items:center; gap:.5rem; }
-        .pc-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+        .pc-dot   { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
         .pc-timer { background:rgba(255,255,255,.15); padding:.15rem .5rem;
           border-radius:20px; font-variant-numeric:tabular-nums; }
 
@@ -520,14 +481,12 @@ const PatientCalling = ({ setActiveTab = null }) => {
         /* Panel chat */
         .pc-chat-panel { position:absolute; right:0; top:0; bottom:0; width:270px;
           background:rgba(12,12,22,.96); backdrop-filter:blur(16px);
-          border-left:1px solid rgba(255,255,255,.1); z-index:15;
-          display:flex; flex-direction:column; }
+          border-left:1px solid rgba(255,255,255,.1); z-index:15; display:flex; flex-direction:column; }
         .pc-chat-hdr { padding:.85rem 1rem; border-bottom:1px solid rgba(255,255,255,.1);
           display:flex; justify-content:space-between; align-items:center; flex-shrink:0; }
         .pc-chat-title { color:white; font-weight:600; font-size:.82rem; }
         .pc-chat-close { background:none; border:none; color:rgba(255,255,255,.45); cursor:pointer; font-size:1rem; }
-        .pc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem;
-          display:flex; flex-direction:column; gap:.5rem; }
+        .pc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem; display:flex; flex-direction:column; gap:.5rem; }
         .pc-msg { max-width:85%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem; }
         .pc-msg.mine   { align-self:flex-end; background:#3B82F6; color:white; border-bottom-right-radius:3px; }
         .pc-msg.theirs { align-self:flex-start; background:rgba(255,255,255,.1); color:white; border-bottom-left-radius:3px; }
@@ -597,11 +556,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
             ) : (
               <div className="pc-grid">
                 {appointments.map(apt => {
-                  const soon    = isAppointmentSoon(apt.date);
-                  const cfg     = getDoctorStatusCfg(doctorStatus[apt.doctor._id]);
-                  const inCall  = doctorStatus[apt.doctor._id] === 'in-call';
+                  const soon   = isAppointmentSoon(apt.date);
+                  const cfg    = getDoctorStatusCfg(doctorStatus[apt.doctor._id]);
+                  const inCall = doctorStatus[apt.doctor._id] === 'in-call';
                   const canCall = soon && !inCall;
-
                   return (
                     <div key={apt._id} className={`pc-card ${soon ? 'soon' : ''}`}>
                       <div className="pc-doc-row">
@@ -609,9 +567,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
                           {apt.doctor.firstname?.[0]}{apt.doctor.lastname?.[0]}
                         </div>
                         <div>
-                          <p className="pc-doc-name">
-                            Dr. {apt.doctor.firstname} {apt.doctor.lastname}
-                          </p>
+                          <p className="pc-doc-name">Dr. {apt.doctor.firstname} {apt.doctor.lastname}</p>
                           <p className="pc-doc-spec">{apt.doctor.speciality}</p>
                           {cfg.label && (
                             <div className="pc-status-pill" style={{ color: cfg.color }}>
@@ -620,7 +576,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
                           )}
                         </div>
                       </div>
-
                       <div className="pc-apt-time">
                         <i className="fas fa-clock"></i>
                         {new Date(apt.date).toLocaleString('fr-FR', {
@@ -628,7 +583,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
                           hour:'2-digit', minute:'2-digit',
                         })}
                       </div>
-
                       {soon && !inCall && (
                         <div className="pc-soon-badge">
                           <i className="fas fa-check-circle"></i> Consultation disponible maintenant
@@ -639,16 +593,15 @@ const PatientCalling = ({ setActiveTab = null }) => {
                           <i className="fas fa-phone"></i> Médecin en consultation — patientez
                         </div>
                       )}
-
                       <button
                         className={`pc-btn-call ${canCall ? 'available' : ''}`}
                         onClick={() => startCall(apt.doctor, apt)}
                         disabled={!canCall}
                       >
                         <i className="fas fa-video"></i>
-                        {!soon   ? 'Pas encore disponible'    :
-                         inCall  ? 'Médecin en consultation'  :
-                                   'Démarrer la consultation'}
+                        {!soon  ? 'Pas encore disponible'   :
+                         inCall ? 'Médecin en consultation' :
+                                  'Démarrer la consultation'}
                       </button>
                     </div>
                   );
@@ -740,13 +693,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
               </div>
             )}
 
-            {/* Panel chat */}
             {chatOpen && (
               <div className="pc-chat-panel">
                 <div className="pc-chat-hdr">
-                  <span className="pc-chat-title">
-                    <i className="fas fa-comments"></i> Chat
-                  </span>
+                  <span className="pc-chat-title"><i className="fas fa-comments"></i> Chat</span>
                   <button className="pc-chat-close" onClick={() => setChatOpen(false)}>✕</button>
                 </div>
                 <div className="pc-chat-msgs">
@@ -757,9 +707,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
                   )}
                   {chatMessages.map((msg, i) => (
                     <div key={i} className={`pc-msg ${msg.sender === 'patient' ? 'mine' : 'theirs'}`}>
-                      {msg.sender !== 'patient' && (
-                        <div className="pc-msg-sender">{msg.senderLabel}</div>
-                      )}
+                      {msg.sender !== 'patient' && <div className="pc-msg-sender">{msg.senderLabel}</div>}
                       {msg.text}
                     </div>
                   ))}
@@ -780,7 +728,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
               </div>
             )}
 
-            {/* Contrôles */}
             <div className="pc-controls">
               <button className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`} onClick={toggleVideo}>
                 <i className={`fas fa-video${!isVideoEnabled ? '-slash' : ''}`}></i>
@@ -809,16 +756,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
           <div className="pc-summary">
             <div className="pc-sum-head">
               <div className="pc-sum-icon">✅</div>
-              <h3 style={{ margin:0, fontSize:'1.25rem', color:'#111827' }}>
-                Consultation terminée
-              </h3>
+              <h3 style={{ margin:0, fontSize:'1.25rem', color:'#111827' }}>Consultation terminée</h3>
               {callSummary.doctor && (
                 <p style={{ color:'#6B7280', margin:'.25rem 0 0', fontSize:'.88rem' }}>
                   avec Dr. {callSummary.doctor.firstname} {callSummary.doctor.lastname}
                 </p>
               )}
             </div>
-
             <div className="pc-sum-grid">
               <div className="pc-sum-card">
                 <div className="lbl">Durée</div>
@@ -826,17 +770,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
               </div>
               <div className="pc-sum-card">
                 <div className="lbl">Spécialité</div>
-                <div className="val" style={{ fontSize:'.88rem' }}>
-                  {callSummary.doctor?.speciality || '—'}
-                </div>
+                <div className="val" style={{ fontSize:'.88rem' }}>{callSummary.doctor?.speciality || '—'}</div>
               </div>
             </div>
-
             <div className="pc-info-box">
               <i className="fas fa-info-circle" style={{ marginRight:'.5rem' }}></i>
               Votre médecin peut vous envoyer une ordonnance dans votre espace documents.
             </div>
-
             <div className="pc-sum-actions">
               {setActiveTab && (
                 <button className="pc-sum-btn primary" onClick={() => { reset(); setActiveTab('dashboard'); }}>

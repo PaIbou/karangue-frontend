@@ -1,4 +1,4 @@
-// PatientCalling.js - VERSION NETTOYÉE (juste la politesse)
+// PatientCalling.js - VERSION FINALE AVEC CORRECTION VIDÉO
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -12,12 +12,6 @@ api.interceptors.request.use(cfg => {
 });
 
 const CALL_TIMEOUT_SEC = 60;
-
-// ⏰ Fenêtre de consultation : 30 min avant / 10 min après
-const isAppointmentSoon = (date) => {
-  const diff = (new Date(date) - new Date()) / 60000;
-  return diff >= -30 && diff <= 10;
-};
 
 const PatientCalling = ({ setActiveTab = null }) => {
   const hook = useWebRTCCall();
@@ -52,33 +46,63 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const progressRef = useRef(null);
   const candidateCountRef = useRef(0);
 
-  // 📹 Forcer l'affichage des vidéos
+  // =====================================================
+  // CORRECTION : FORCER L'AFFICHAGE DES VIDÉOS
+  // =====================================================
   useEffect(() => {
     if (callStatus === 'connected') {
-      if (localStreamRef.current && localVideoRef.current && !localVideoRef.current.srcObject) {
+      console.log('📹 Vérification des flux vidéo...');
+      
+      // Afficher le flux local
+      if (localStreamRef.current && localVideoRef.current) {
         localVideoRef.current.srcObject = localStreamRef.current;
-        localVideoRef.current.play().catch(() => {});
+        localVideoRef.current.play().catch(e => 
+          console.warn('⚠️ Erreur play local:', e)
+        );
+        console.log('✅ Flux local attaché');
       }
-      if (remoteStreamRef.current && remoteVideoRef.current && !remoteVideoRef.current.srcObject) {
+
+      // Afficher le flux distant
+      if (remoteStreamRef.current && remoteVideoRef.current) {
         remoteVideoRef.current.srcObject = remoteStreamRef.current;
-        remoteVideoRef.current.play().catch(() => {});
+        remoteVideoRef.current.play().catch(e => 
+          console.warn('⚠️ Erreur play distant:', e)
+        );
+        console.log('✅ Flux distant attaché');
       }
+
+      // Réessayer après 1 seconde au cas où
+      setTimeout(() => {
+        if (localStreamRef.current && localVideoRef.current && !localVideoRef.current.srcObject) {
+          localVideoRef.current.srcObject = localStreamRef.current;
+          localVideoRef.current.play().catch(() => {});
+        }
+        if (remoteStreamRef.current && remoteVideoRef.current && !remoteVideoRef.current.srcObject) {
+          remoteVideoRef.current.srcObject = remoteStreamRef.current;
+          remoteVideoRef.current.play().catch(() => {});
+        }
+      }, 1000);
     }
   }, [callStatus, localStreamRef.current, remoteStreamRef.current]);
 
-  // 🔌 Socket listeners
   useEffect(() => {
     const socket = initSocket();
 
     socket.on('call-accepted', async (data) => {
+      console.log('✅ Appel accepté par le médecin');
       clearTimers();
       setWaitStep(2);
 
       try {
         const pc = peerConnectionRef.current;
-        if (!pc) return;
+        if (!pc) {
+          console.error('❌ PC null');
+          return;
+        }
         await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+        console.log('✅ Remote description set');
       } catch (err) {
+        console.error('❌ Erreur:', err);
         setError('Erreur de connexion');
         cleanupCall();
         setCallStatus('idle');
@@ -87,6 +111,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
     });
 
     socket.on('call-rejected', (data) => {
+      console.log('❌ Appel rejeté');
       clearTimers();
       setError(data.message || 'Appel refusé');
       cleanupCall();
@@ -94,7 +119,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
       setCurrentCall(null);
     });
 
-    socket.on('call-seen', () => setWaitStep(1));
+    socket.on('call-seen', () => {
+      console.log('👀 Médecin a vu l\'appel');
+      setWaitStep(1);
+    });
 
     socket.on('ice-candidate', async ({ candidate }) => {
       if (!candidate?.candidate) return;
@@ -108,7 +136,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
           sdpMid: candidate.sdpMid,
           sdpMLineIndex: candidate.sdpMLineIndex
         });
-      } catch (e) {}
+      } catch (e) {
+        console.warn('⚠️ Erreur ajout:', e.message);
+      }
     });
 
     socket.on('call-ended', () => _finishCall('doctor'));
@@ -124,7 +154,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
     };
   }, [initSocket]);
 
-  // 💬 Chat
   useEffect(() => {
     onMessageRef.current = (msg) => {
       if (msg.type === 'chat') {
@@ -138,7 +167,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
 
-  // 📅 Charger les rendez-vous
   const fetchAppointments = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -160,7 +188,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
     fetchAppointments();
   }, [fetchAppointments]);
 
-  // ⏱️ Gestion des timers
   const clearTimers = useCallback(() => {
     clearTimeout(timeoutRef.current);
     clearInterval(progressRef.current);
@@ -187,8 +214,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
     }, CALL_TIMEOUT_SEC * 1000);
   }, [clearTimers, cleanupCall]);
 
-  // 📞 Démarrer un appel
   const startCall = useCallback(async (doctor, appointment) => {
+    console.log('📞 DÉMARRAGE APPEL');
+    
     setError('');
     setCallStatus('calling');
     setWaitStep(0);
@@ -197,9 +225,23 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
     try {
       const stream = await getLocalStream();
+      console.log('✅ Flux local obtenu');
+
       const pc = createPeerConnection(`room_${appointment._id}`, { isInitiator: true });
       
-      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+      if (!pc) {
+        throw new Error('Échec création PeerConnection');
+      }
+
+      stream.getTracks().forEach(track => {
+        pc.addTrack(track, stream);
+      });
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          candidateCountRef.current++;
+        }
+      };
 
       const offer = await pc.createOffer({
         offerToReceiveAudio: true,
@@ -207,6 +249,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
       });
 
       await pc.setLocalDescription(offer);
+      console.log('✅ Local description set');
+
+      await new Promise(resolve => setTimeout(resolve, 2000));
 
       socketRef.current.emit('call-user', {
         doctorId: doctor._id,
@@ -217,10 +262,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
       startTimers();
 
     } catch (err) {
-      const msg = err.name === 'NotAllowedError' ? 'Permissions caméra/micro refusées.'
-                : err.name === 'NotFoundError'   ? 'Aucune caméra ou micro détecté.'
-                : "Impossible de démarrer l'appel";
-      setError(msg);
+      console.error('❌ ERREUR:', err);
+      setError(err.message || "Impossible de démarrer l'appel");
       clearTimers();
       cleanupCall();
       setCallStatus('idle');
@@ -228,7 +271,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
     }
   }, [getLocalStream, createPeerConnection, socketRef, startTimers, clearTimers, cleanupCall]);
 
-  // 📴 Fin d'appel
   const _finishCall = useCallback((initiator = 'patient') => {
     clearTimers();
     const duration = endCallAndNotify({
@@ -242,7 +284,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
     setUnread(0);
   }, [currentCall, clearTimers, endCallAndNotify]);
 
-  // ❌ Annuler l'appel
   const cancelCall = useCallback(() => {
     clearTimers();
     if (currentCall?.roomId) {
@@ -253,7 +294,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
     setCurrentCall(null);
   }, [currentCall, clearTimers, cleanupCall, socketRef]);
 
-  // 💬 Envoyer un message
   const sendChat = useCallback(() => {
     if (!chatInput.trim()) return;
     const msg = {
@@ -275,11 +315,25 @@ const PatientCalling = ({ setActiveTab = null }) => {
     setChatMessages([]);
   }, []);
 
-  // 🎨 Rendu
   return (
     <div style={{ padding: '1rem', fontFamily: 'sans-serif' }}>
-      
-      {/* Messages d'erreur */}
+      {/* BARRE DE DEBUG */}
+      <div style={{ 
+        background: '#1a1a1a', 
+        color: '#0f0', 
+        padding: '1rem', 
+        marginBottom: '1rem',
+        fontSize: '0.9rem',
+        fontFamily: 'monospace',
+        borderRadius: '4px',
+        whiteSpace: 'pre-wrap'
+      }}>
+        <strong>🔍 DEBUG PATIENT:</strong><br/>
+        Status: {callStatus}<br/>
+        ICE: {iceDebug.length} candidats<br/>
+        Derniers: {iceDebug.slice(-3).map(c => `${c.type} (${c.address})`).join(', ')}
+      </div>
+
       {error && (
         <div style={{ 
           background: '#fee', 
@@ -292,11 +346,11 @@ const PatientCalling = ({ setActiveTab = null }) => {
         </div>
       )}
 
-      {/* 📋 Liste des rendez-vous */}
+      {/* LISTE DES RENDEZ-VOUS */}
       {callStatus === 'idle' && !callSummary && (
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
-            <h3>📋 Mes consultations à venir (24h)</h3>
+            <h3>📅 Mes rendez-vous</h3>
             <button onClick={fetchAppointments}>Actualiser</button>
           </div>
 
@@ -307,7 +361,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           ) : (
             appointments.map(apt => {
               const diff = (new Date(apt.date) - new Date()) / 60000;
-              const isSoon = diff >= -30 && diff <= 10;
+              const isSoon = diff >= -10 && diff <= 10;
 
               return (
                 <div key={apt._id} style={{
@@ -343,10 +397,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
                   </div>
 
                   <p style={{ fontSize: '0.9rem', color: '#666' }}>
-                    {new Date(apt.date).toLocaleString('fr-FR', {
-                      weekday: 'long', day: 'numeric', month: 'long',
-                      hour: '2-digit', minute: '2-digit'
-                    })}
+                    {new Date(apt.date).toLocaleString('fr-FR')}
                   </p>
 
                   {isSoon && (
@@ -378,7 +429,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
         </div>
       )}
 
-      {/* ⏳ Salle d'attente */}
+      {/* SALLE D'ATTENTE */}
       {callStatus === 'calling' && currentCall && (
         <div style={{
           background: 'linear-gradient(135deg, #0f172a, #1e3a5f)',
@@ -464,7 +515,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
         </div>
       )}
 
-      {/* 📹 Écran vidéo */}
+      {/* ÉCRAN VIDÉO - CORRIGÉ */}
       {callStatus === 'connected' && (
         <div style={{ 
           position: 'relative', 
@@ -473,6 +524,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           borderRadius: '8px',
           overflow: 'hidden'
         }}>
+          {/* VIDÉO DISTANTE (le médecin) */}
           <video 
             ref={remoteVideoRef} 
             autoPlay 
@@ -486,6 +538,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
             }} 
           />
           
+          {/* VIDÉO LOCALE (le patient) en incrustation */}
           <video 
             ref={localVideoRef} 
             autoPlay 
@@ -506,6 +559,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
             }}
           />
 
+          {/* TIMER */}
           <div style={{ 
             position: 'absolute', 
             top: '20px', 
@@ -519,6 +573,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
             ⏱️ {formatDuration(callDuration)}
           </div>
 
+          {/* CONTRÔLES */}
           <div style={{
             position: 'absolute',
             bottom: '20px',
@@ -615,6 +670,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
             </button>
           </div>
 
+          {/* PANEL CHAT */}
           {chatOpen && (
             <div style={{
               position: 'absolute',
@@ -729,7 +785,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
         </div>
       )}
 
-      {/* ✅ Résumé post-consultation */}
+      {/* RÉSUMÉ POST-CONSULTATION */}
       {callStatus === 'ended' && callSummary && (
         <div style={{
           background: 'white',

@@ -363,6 +363,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
         /* Vidéo */
         .pc-video-wrap { position:relative; background:#0a0a0f; border-radius:16px;
           overflow:hidden; height:600px; margin-top:1rem; }
+        @media (max-width: 500px) {
+          .pc-video-wrap { height:80vh; border-radius:12px; margin-top:.5rem; }
+        }
         .pc-video-remote { width:100%; height:100%; object-fit:cover; background:#111827; display:block; }
         .pc-video-local  { position:absolute; bottom:100px; right:20px; z-index:10;
           width:190px; height:140px; border-radius:10px; object-fit:cover;
@@ -395,14 +398,54 @@ const PatientCalling = ({ setActiveTab = null }) => {
           color:white; border-radius:50%; width:17px; height:17px; font-size:.62rem;
           display:flex; align-items:center; justify-content:center; font-weight:700; }
 
-        /* Panel chat */
+        /* ── Panel chat — desktop : panneau latéral droit ── */
         .pc-chat-panel { position:absolute; right:0; top:0; bottom:0; width:270px; z-index:15;
           background:rgba(10,10,20,.96); backdrop-filter:blur(16px);
           border-left:1px solid rgba(255,255,255,.1);
           display:flex; flex-direction:column; }
+
+        /* ── Panel chat — mobile : bottom sheet (monte depuis le bas) ── */
+        @media (max-width: 500px) {
+          .pc-chat-panel {
+            position:absolute;
+            left:0; right:0; bottom:0; top:auto;
+            width:100%;
+            height:55%;
+            border-left:none;
+            border-top:1px solid rgba(255,255,255,.15);
+            border-radius:16px 16px 0 0;
+          }
+          /* Sur mobile la vidéo locale remonte au-dessus du sheet */
+          .pc-video-local {
+            bottom:auto;
+            top:16px;
+            right:12px;
+            width:100px;
+            height:75px;
+          }
+          /* Les contrôles restent au-dessus du sheet */
+          .pc-controls {
+            bottom:calc(55% + 12px);
+            z-index:30;
+          }
+        }
+
         .pc-chat-hdr { padding:.85rem 1rem; flex-shrink:0;
           border-bottom:1px solid rgba(255,255,255,.1);
           display:flex; justify-content:space-between; align-items:center; }
+        /* Poignée visuelle sur mobile */
+        @media (max-width: 500px) {
+          .pc-chat-hdr::before {
+            content:'';
+            display:block;
+            position:absolute;
+            top:8px; left:50%; transform:translateX(-50%);
+            width:36px; height:4px;
+            background:rgba(255,255,255,.25);
+            border-radius:2px;
+          }
+          .pc-chat-hdr { position:relative; }
+        }
         .pc-chat-hdr-title { color:white; font-weight:600; font-size:.82rem; }
         .pc-chat-close { background:none; border:none; color:rgba(255,255,255,.4); cursor:pointer; font-size:1rem; }
         .pc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem;

@@ -1,5 +1,5 @@
-// DoctorCalling.js - VERSION FUSIONNÉE
-// Garde : design ancien (notes, animations, UX) + logique réseau nouvelle (STUN Google, réenvoi host)
+// DoctorCalling.js - VERSION FUSIONNÉE PROFESSIONNELLE
+// Sans debug, avec fiche patient restaurée
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -35,12 +35,11 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     createPeerConnection, sendMessage,
     toggleVideo, toggleAudio,
     cleanupCall, endCallAndNotify, formatDuration,
-    iceDebug,
   } = hook;
 
   const sounds = useNotificationSoundTeleconsultation({ volume: 0.65 });
 
-  // États (design ancien)
+  // États
   const [incomingCalls, setIncomingCalls] = useState([]);
   const [activeCall,    setActiveCall]    = useState(null);
   const [callSummary,   setCallSummary]   = useState(null);
@@ -59,7 +58,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   // Référence vers les données du formulaire diagnostic
   const diagnosticFormRef = useRef(null);
 
-  // Candidats en attente (logique nouvelle mais adaptée)
+  // Candidats en attente
   const pendingCandidatesRef = useRef([]);
 
   // Alertes prochain rendez-vous
@@ -68,10 +67,9 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   const alertFiredRef = useRef(new Set());
 
   // ─────────────────────────────────────────────────────────────────────────
-  // FIN D'APPEL (design ancien)
+  // FIN D'APPEL
   // ─────────────────────────────────────────────────────────────────────────
   const _finishCall = useCallback(async (initiator = 'doctor') => {
-    console.log(`📞 Fin d'appel initiée par: ${initiator}`);
     sounds.playEnded();
 
     const duration = initiator === 'doctor'
@@ -89,10 +87,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           ...formData,
           callDuration: duration || callDuration,
         });
-        console.log('✅ Rapport sauvegardé');
-      } catch (_) {
-        console.warn('⚠️ Échec sauvegarde');
-      }
+      } catch (_) {}
     }
 
     setCallSummary({
@@ -112,7 +107,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   }, [activeCall, callDuration, sounds, endCallAndNotify, cleanupCall, setCallStatus]);
 
   // ─────────────────────────────────────────────────────────────────────────
-  // SOCKET + LISTENERS (logique nouvelle mais avec handlers anciens)
+  // SOCKET + LISTENERS
   // ─────────────────────────────────────────────────────────────────────────
   useEffect(() => {
     const socket = initSocket();
@@ -127,12 +122,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     };
 
     const onIceCandidate = async ({ candidate, from }) => {
-      console.log('📥 Candidat reçu:', {
-        type: candidate?.type,
-        address: candidate?.address,
-        hasSDP: !!candidate?.candidate
-      });
-
       if (!candidate?.candidate) return;
 
       const pc = peerConnectionRef.current;
@@ -147,9 +136,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           sdpMid: candidate.sdpMid,
           sdpMLineIndex: candidate.sdpMLineIndex
         });
-        console.log('✅ Candidat ajouté');
       } catch (e) {
-        console.warn('⚠️ Erreur ajout:', e.message);
         pendingCandidatesRef.current.push(candidate);
       }
     };
@@ -271,7 +258,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   }, [networkQuality, callStatus, sounds]);
 
   // ─────────────────────────────────────────────────────────────────────────
-  // INITIALISER LE RAPPORT (design ancien)
+  // INITIALISER LE RAPPORT
   // ─────────────────────────────────────────────────────────────────────────
   const initReport = useCallback(async (appointmentId) => {
     try {
@@ -285,7 +272,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   }, []);
 
   // ─────────────────────────────────────────────────────────────────────────
-  // ACCEPTER UN APPEL (logique nouvelle + gestion candidats en attente)
+  // ACCEPTER UN APPEL
   // ─────────────────────────────────────────────────────────────────────────
   const acceptCall = useCallback(async (call) => {
     sounds.stopIncoming();
@@ -299,7 +286,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
     setUnread(0);
     pendingCandidatesRef.current = [];
 
-    console.log('📞 Acceptation appel - Patient:', call.fromUser?.firstname);
     socketRef.current?.emit('call-seen', { callerId: call.from });
 
     try {
@@ -314,7 +300,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
       // Traiter les candidats en attente
       if (pendingCandidatesRef.current.length > 0) {
-        console.log(`📨 Traitement de ${pendingCandidatesRef.current.length} candidats en attente`);
         for (const c of pendingCandidatesRef.current) {
           try {
             await pc.addIceCandidate({
@@ -417,7 +402,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   }, [setCallStatus]);
 
   // ─────────────────────────────────────────────────────────────────────────
-  // RENDER (design ancien COMPLET)
+  // RENDER
   // ─────────────────────────────────────────────────────────────────────────
   const qColor = QUALITY_COLOR[networkQuality] || '#10B981';
   const qLabel = QUALITY_LABEL[networkQuality] || '';
@@ -590,21 +575,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
       `}</style>
 
       <div className="dc-root">
-
-        {/* BARRE DEBUG (optionnelle - à retirer en prod) */}
-        <div style={{ 
-          background: '#1a1a1a', 
-          color: '#0f0', 
-          padding: '0.5rem', 
-          marginBottom: '1rem',
-          fontSize: '0.8rem',
-          fontFamily: 'monospace',
-          borderRadius: '4px'
-        }}>
-          <strong>🔍 DEBUG:</strong> Status: {callStatus} | 
-          ICE: {iceDebug.length} candidats |
-          Derniers: {iceDebug.slice(-3).map(c => `${c.type} (${c.address})`).join(', ')}
-        </div>
 
         {error && (
           <div className="dc-error">

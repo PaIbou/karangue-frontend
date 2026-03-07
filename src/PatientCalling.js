@@ -374,16 +374,29 @@ const PatientCalling = ({ setActiveTab = null }) => {
            VIDÉO — Layout type Zoom/DoctorCalling
            ══════════════════════════════════════════════════ */
 
-        /* Conteneur principal : ratio 16/9, max 100% largeur */
+        /* Conteneur principal : ratio 16/9 sur desktop, plein écran sur mobile */
         .pc-video-wrap {
-          position: relative;
+          position: fixed;
+          top: 0; left: 0; right: 0; bottom: 0;
+          z-index: 1000;
           background: #0a0a0f;
-          border-radius: 16px;
           overflow: hidden;
-          width: 100%;
-          aspect-ratio: 16 / 9;
-          max-height: 70vh;
-          margin-top: 1rem;
+          margin: 0;
+          border-radius: 0;
+        }
+
+        /* Sur desktop : redevient un bloc dans le flux */
+        @media (min-width: 768px) {
+          .pc-video-wrap {
+            position: relative;
+            top: auto; left: auto; right: auto; bottom: auto;
+            z-index: auto;
+            border-radius: 16px;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            max-height: 70vh;
+            margin-top: 1rem;
+          }
         }
 
         /* Vidéo distante : remplit tout le conteneur */

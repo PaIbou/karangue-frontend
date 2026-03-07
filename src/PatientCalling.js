@@ -424,12 +424,12 @@ const PatientCalling = ({ setActiveTab = null }) => {
           transform: scaleX(-1);
           display: block;
         }
-        @media (max-width: 640px) {
+        @media (max-width: 767px) {
           .pc-video-local {
-            width: 100px;
-            height: 56px;     /* 16:9 */
-            bottom: 84px;
-            right: 10px;
+            width: 90px;
+            height: 50px;     /* 16:9 */
+            bottom: 100px;
+            right: 12px;
           }
         }
 
@@ -487,13 +487,14 @@ const PatientCalling = ({ setActiveTab = null }) => {
           from { transform: translateX(100%); opacity: 0; }
           to   { transform: translateX(0);    opacity: 1; }
         }
-        @media (max-width: 640px) {
+        @media (max-width: 767px) {
           .pc-panel {
-            top: auto; left: 0; right: 0; bottom: 0;
-            width: 100%; height: 45%;
+            top: auto; left: 0; right: 0;
+            bottom: 88px;   /* au-dessus de la barre de contrôles */
+            width: 100%; height: 52%;
             border-left: none;
             border-top: 1px solid rgba(255,255,255,.2);
-            border-radius: 14px 14px 0 0;
+            border-radius: 16px 16px 0 0;
             animation: pcSlideUp .25s ease;
           }
           @keyframes pcSlideUp {

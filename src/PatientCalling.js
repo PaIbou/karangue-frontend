@@ -426,6 +426,56 @@ const PatientCalling = ({ setActiveTab = null }) => {
           to   { transform:translateX(0);    opacity:1; }
         }
 
+        /* ── Responsive mobile ─────────────────────────────────────────────── */
+        @media (max-width: 600px) {
+          /* Vidéo occupe tout l'écran en hauteur */
+          .pc-video-wrapper { height:100svh; border-radius:0; margin-top:0; }
+
+          /* Chat : slide-up depuis le bas — occupe 52% de l'écran */
+          /* La vidéo reste visible en haut                          */
+          .pc-panel {
+            right:0; left:0; bottom:0; top:auto;
+            width:100%; height:52%;
+            border-left:none;
+            border-top:1px solid rgba(255,255,255,.18);
+            border-radius:16px 16px 0 0;
+            animation:pcSlideUp .25s ease;
+          }
+          @keyframes pcSlideUp {
+            from { transform:translateY(100%); opacity:0; }
+            to   { transform:translateY(0);    opacity:1; }
+          }
+
+          .pc-chat-msgs  { padding:.5rem .75rem; }
+          .pc-chat-footer {
+            padding:.6rem .75rem;
+            /* respecte la safe-area iPhone (encoche bas) */
+            padding-bottom:env(safe-area-inset-bottom, .6rem);
+          }
+          /* Évite le zoom auto iOS lors du focus sur l'input */
+          .pc-chat-input { font-size:16px; }
+
+          /* Vidéo locale remonte au-dessus du panel chat */
+          .pc-local-video {
+            bottom:calc(52% + 74px);
+            right:10px;
+            width:100px; height:75px;
+          }
+
+          /* Contrôles remontent au-dessus du panel chat */
+          .pc-controls {
+            bottom:calc(52% + 8px);
+            padding:.6rem .9rem;
+            gap:.5rem;
+          }
+          .pc-ctrl      { width:42px; height:42px; font-size:.95rem; }
+          .pc-ctrl.end  { width:50px; height:50px; font-size:1.05rem; }
+
+          /* Badge statut */
+          .pc-status-badge { font-size:.72rem; padding:.4rem .75rem; }
+          .pc-net-banner   { font-size:.70rem; padding:.4rem .85rem; top:56px !important; }
+        }
+
         /* En-tête panel — onglet unique Chat */
         .pc-panel-hdr { display:flex; justify-content:space-between; align-items:center;
           padding:.7rem .75rem; border-bottom:1px solid rgba(255,255,255,.1); flex-shrink:0; }

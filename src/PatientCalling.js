@@ -360,54 +360,154 @@ const PatientCalling = ({ setActiveTab = null }) => {
           font-size:.82rem; font-weight:600; transition:all .2s; }
         .pc-btn-cancel:hover { background:rgba(239,68,68,.35); }
 
-        /* ── Wrapper principal appel (vidéo + panel côte à côte) ── */
-        .pc-call-outer { display:flex; gap:0; border-radius:16px; overflow:hidden;
-          height:600px; margin-top:1rem; background:#0a0a0f; }
+        /* ══════════════════════════════════════════════════
+           ÉCRAN D'APPEL — Architecture Zoom
+           - .pc-call-wrap : conteneur unique, prend tout l'espace
+           - tout est position:absolute par-dessus la vidéo
+           - responsive natif : même structure mobile et desktop
+        ══════════════════════════════════════════════════ */
 
-        /* Vidéo — prend tout l'espace restant */
-        .pc-video-wrap { position:relative; flex:1; min-width:0; background:#0a0a0f; }
-        .pc-video-remote { width:100%; height:100%; object-fit:cover; background:#111827; display:block; }
-        .pc-video-local  { position:absolute; bottom:100px; right:20px; z-index:10;
-          width:160px; height:120px; border-radius:10px; object-fit:cover;
-          border:3px solid rgba(255,255,255,.8); box-shadow:0 4px 16px rgba(0,0,0,.4);
-          background:#1F2937; transform:scaleX(-1); display:block; }
+        /* Conteneur principal : s'adapte à son parent */
+        .pc-call-wrap {
+          position:relative;
+          width:100%;
+          height:600px;
+          background:#0a0a0f;
+          border-radius:16px;
+          overflow:hidden;
+          margin-top:1rem;
+        }
+        @media (max-width:640px) {
+          .pc-call-wrap {
+            height:calc(100vh - 150px);
+            min-height:480px;
+            border-radius:10px;
+          }
+        }
 
-        /* Badge statut */
-        .pc-status-bar { position:absolute; top:16px; left:16px; z-index:20;
+        /* Vidéo distante : remplit tout le conteneur */
+        .pc-video-remote {
+          position:absolute;
+          inset:0;
+          width:100%; height:100%;
+          object-fit:cover;
+          background:#111827;
+          display:block;
+        }
+
+        /* Vidéo locale (PiP) : coin bas-droite */
+        .pc-video-local {
+          position:absolute;
+          bottom:90px; right:16px;
+          width:160px; height:120px;
+          border-radius:10px;
+          object-fit:cover;
+          border:2px solid rgba(255,255,255,.8);
+          box-shadow:0 4px 16px rgba(0,0,0,.5);
+          background:#1F2937;
+          transform:scaleX(-1);
+          z-index:10;
+        }
+        @media (max-width:640px) {
+          .pc-video-local {
+            width:90px; height:68px;
+            bottom:82px; right:10px;
+            border-radius:8px;
+          }
+        }
+
+        /* Barre statut haut-gauche */
+        .pc-status-bar {
+          position:absolute;
+          top:16px; left:16px;
+          z-index:20;
           display:flex; align-items:center; gap:.45rem;
-          background:rgba(0,0,0,.75); color:white; padding:.5rem .9rem;
-          border-radius:50px; font-size:.8rem; font-weight:600; backdrop-filter:blur(10px); }
+          background:rgba(0,0,0,.72);
+          color:white;
+          padding:.5rem .9rem;
+          border-radius:50px;
+          font-size:.8rem; font-weight:600;
+          backdrop-filter:blur(10px);
+        }
         .pc-status-dot { width:8px; height:8px; border-radius:50%; background:#10B981; flex-shrink:0; }
-        .pc-timer-val { background:rgba(255,255,255,.15); padding:.1rem .5rem;
+        .pc-timer-val  { background:rgba(255,255,255,.15); padding:.1rem .5rem;
           border-radius:20px; font-variant-numeric:tabular-nums; }
 
-        /* Contrôles */
-        .pc-controls { position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
-          z-index:20; display:flex; gap:.75rem; background:rgba(0,0,0,.8);
-          padding:.85rem 1.5rem; border-radius:50px; backdrop-filter:blur(12px); align-items:center; }
-        .pc-ctrl { width:48px; height:48px; border-radius:50%; border:none; cursor:pointer;
+        /* Contrôles centrés en bas */
+        .pc-controls {
+          position:absolute;
+          bottom:18px; left:50%; transform:translateX(-50%);
+          z-index:20;
+          display:flex; gap:.75rem; align-items:center;
+          background:rgba(0,0,0,.8);
+          padding:.85rem 1.5rem;
+          border-radius:50px;
+          backdrop-filter:blur(12px);
+          white-space:nowrap;
+        }
+        @media (max-width:640px) {
+          .pc-controls { gap:.55rem; padding:.75rem 1.2rem; bottom:14px; }
+        }
+        .pc-ctrl {
+          width:48px; height:48px; border-radius:50%; border:none; cursor:pointer;
           display:flex; align-items:center; justify-content:center;
-          font-size:1.1rem; transition:all .2s; }
-        .pc-ctrl:hover { transform:scale(1.1); }
-        .pc-ctrl.on      { background:#374151; color:white; }
-        .pc-ctrl.off     { background:#6B7280; color:white; }
-        .pc-ctrl.chat-on { background:#3B82F6; color:white; }
-        .pc-ctrl.end     { background:#EF4444; color:white; width:56px; height:56px; font-size:1.2rem; }
-        .pc-ctrl-wrap    { position:relative; }
-        .pc-unread       { position:absolute; top:-4px; right:-4px; background:#EF4444;
+          font-size:1.1rem; transition:all .2s; flex-shrink:0;
+        }
+        @media (max-width:640px) { .pc-ctrl { width:44px; height:44px; font-size:1rem; } }
+        .pc-ctrl:hover  { transform:scale(1.08); }
+        .pc-ctrl.on     { background:#374151; color:white; }
+        .pc-ctrl.off    { background:#6B7280; color:white; }
+        .pc-ctrl.chat-on{ background:#3B82F6; color:white; }
+        .pc-ctrl.end    { background:#EF4444; color:white; width:54px; height:54px; font-size:1.15rem; }
+        @media (max-width:640px) { .pc-ctrl.end { width:48px; height:48px; } }
+        .pc-ctrl-wrap   { position:relative; flex-shrink:0; }
+        .pc-unread      { position:absolute; top:-4px; right:-4px; background:#EF4444;
           color:white; border-radius:50%; width:17px; height:17px; font-size:.62rem;
           display:flex; align-items:center; justify-content:center; font-weight:700; }
 
-        /* Panel chat — colonne droite fixe */
-        .pc-chat-panel { width:290px; flex-shrink:0; background:rgba(12,12,22,.98);
-          border-left:1px solid rgba(255,255,255,.1);
-          display:flex; flex-direction:column; }
-        .pc-chat-hdr { padding:.85rem 1rem; flex-shrink:0;
+        /* Panel chat — overlay droit sur desktop, overlay bas sur mobile */
+        .pc-chat-panel {
+          position:absolute;
+          top:0; right:0; bottom:0;
+          width:280px;
+          z-index:15;
+          background:rgba(10,10,20,.96);
+          backdrop-filter:blur(16px);
+          border-left:1px solid rgba(255,255,255,.12);
+          display:flex; flex-direction:column;
+        }
+        @media (max-width:640px) {
+          .pc-chat-panel {
+            top:auto; left:0; right:0; bottom:0;
+            width:100%; height:52%;
+            border-left:none;
+            border-top:1px solid rgba(255,255,255,.18);
+            border-radius:14px 14px 0 0;
+          }
+          /* Quand le chat est ouvert, remonter les contrôles */
+          .pc-call-wrap .pc-controls { bottom:calc(52% + 10px); }
+          /* Et la PiP */
+          .pc-call-wrap .pc-video-local { bottom:calc(52% + 10px); }
+        }
+
+        .pc-chat-hdr {
+          padding:.85rem 1rem; flex-shrink:0;
           border-bottom:1px solid rgba(255,255,255,.1);
-          display:flex; justify-content:space-between; align-items:center; }
+          display:flex; justify-content:space-between; align-items:center;
+        }
+        /* Poignée sur mobile */
+        @media (max-width:640px) {
+          .pc-chat-hdr { padding-top:1.1rem; }
+          .pc-chat-hdr::before {
+            content:''; position:absolute;
+            top:7px; left:50%; transform:translateX(-50%);
+            width:32px; height:4px;
+            background:rgba(255,255,255,.22); border-radius:2px;
+          }
+        }
         .pc-chat-hdr-title { color:white; font-weight:600; font-size:.85rem; }
         .pc-chat-close { background:none; border:none; color:rgba(255,255,255,.4); cursor:pointer; font-size:1rem; }
-        .pc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem;
+        .pc-chat-msgs  { flex:1; overflow-y:auto; padding:.75rem;
           display:flex; flex-direction:column; gap:.5rem; }
         .pc-msg { max-width:86%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem; }
         .pc-msg.mine   { align-self:flex-end; background:#3B82F6; color:white; border-bottom-right-radius:3px; }
@@ -419,25 +519,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
           border:1px solid rgba(255,255,255,.2); border-radius:8px;
           padding:.45rem .7rem; color:white; font-size:.78rem; outline:none; }
         .pc-chat-input::placeholder { color:rgba(255,255,255,.3); }
-        .pc-chat-send { background:#3B82F6; border:none; border-radius:8px;
+        .pc-chat-send  { background:#3B82F6; border:none; border-radius:8px;
           padding:.45rem .75rem; color:white; cursor:pointer; font-size:.82rem; }
 
-        /* ── Responsive mobile ── */
-        @media (max-width: 600px) {
-          /* Sur mobile : layout en colonne, vidéo en haut, chat en bas */
-          .pc-call-outer { flex-direction:column; height:auto; border-radius:12px; }
-          .pc-video-wrap { height:55vw; min-height:260px; }
-          .pc-video-local { width:90px; height:68px; bottom:80px; right:10px; }
-          /* Chat : hauteur fixe sous la vidéo */
-          .pc-chat-panel { width:100%; height:260px; border-left:none;
-            border-top:1px solid rgba(255,255,255,.15); }
-          /* Contrôles : centrés dans la zone vidéo */
-          .pc-controls { bottom:12px; padding:.65rem 1.1rem; gap:.55rem; }
-          .pc-ctrl { width:42px; height:42px; font-size:1rem; }
-          .pc-ctrl.end { width:48px; height:48px; }
-        }
-
-        /* Résumé */
+                /* Résumé */
         .pc-summary { background:white; border-radius:16px; padding:2rem;
           max-width:520px; margin:2rem auto; box-shadow:0 8px 32px rgba(0,0,0,.1); }
         .pc-sum-head { text-align:center; margin-bottom:1.5rem; }
@@ -578,44 +663,46 @@ const PatientCalling = ({ setActiveTab = null }) => {
           </div>
         )}
 
-        {/* ══ CONNECTED — écran vidéo ══ */}
+        {/* ══ CONNECTED — écran vidéo (architecture Zoom) ══ */}
         {callStatus === 'connected' && (
-          <div className="pc-call-outer">
+          <div className="pc-call-wrap">
 
-            {/* ── Vidéo ── */}
-            <div className="pc-video-wrap">
-              <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
-              <video ref={localVideoRef}  autoPlay playsInline muted className="pc-video-local" />
+            {/* Vidéo distante — remplit tout */}
+            <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
 
-              <div className="pc-status-bar">
-                <div className="pc-status-dot"></div>
-                <span>En consultation</span>
-                <span className="pc-timer-val">{formatDuration(callDuration)}</span>
-              </div>
+            {/* Vidéo locale — PiP coin bas-droite */}
+            <video ref={localVideoRef} autoPlay playsInline muted className="pc-video-local" />
 
-              <div className="pc-controls">
-                <button className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`} onClick={toggleVideo}>
-                  <i className={`fas fa-video${!isVideoEnabled ? '-slash' : ''}`}></i>
-                </button>
-                <button className={`pc-ctrl ${isAudioEnabled ? 'on' : 'off'}`} onClick={toggleAudio}>
-                  <i className={`fas fa-microphone${!isAudioEnabled ? '-slash' : ''}`}></i>
-                </button>
-                <div className="pc-ctrl-wrap">
-                  <button
-                    className={`pc-ctrl ${chatOpen ? 'chat-on' : 'on'}`}
-                    onClick={() => { setChatOpen(o => !o); setUnread(0); }}
-                  >
-                    <i className="fas fa-comments"></i>
-                  </button>
-                  {unread > 0 && <span className="pc-unread">{unread}</span>}
-                </div>
-                <button className="pc-ctrl end" onClick={() => _finishCall('patient')}>
-                  <i className="fas fa-phone-slash"></i>
-                </button>
-              </div>
+            {/* Badge statut haut-gauche */}
+            <div className="pc-status-bar">
+              <div className="pc-status-dot"></div>
+              <span>En consultation</span>
+              <span className="pc-timer-val">{formatDuration(callDuration)}</span>
             </div>
 
-            {/* ── Panel chat (visible si ouvert) ── */}
+            {/* Contrôles centrés en bas */}
+            <div className="pc-controls">
+              <button className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`} onClick={toggleVideo}>
+                <i className={`fas fa-video${!isVideoEnabled ? '-slash' : ''}`}></i>
+              </button>
+              <button className={`pc-ctrl ${isAudioEnabled ? 'on' : 'off'}`} onClick={toggleAudio}>
+                <i className={`fas fa-microphone${!isAudioEnabled ? '-slash' : ''}`}></i>
+              </button>
+              <div className="pc-ctrl-wrap">
+                <button
+                  className={`pc-ctrl ${chatOpen ? 'chat-on' : 'on'}`}
+                  onClick={() => { setChatOpen(o => !o); setUnread(0); }}
+                >
+                  <i className="fas fa-comments"></i>
+                </button>
+                {unread > 0 && <span className="pc-unread">{unread}</span>}
+              </div>
+              <button className="pc-ctrl end" onClick={() => _finishCall('patient')}>
+                <i className="fas fa-phone-slash"></i>
+              </button>
+            </div>
+
+            {/* Panel chat — overlay droit (desktop) / overlay bas (mobile) */}
             {chatOpen && (
               <div className="pc-chat-panel">
                 <div className="pc-chat-hdr">

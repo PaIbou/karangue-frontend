@@ -489,17 +489,14 @@ const PatientCalling = ({ setActiveTab = null }) => {
         }
         @media (max-width: 767px) {
           .pc-panel {
-            top: auto; left: 0; right: 0;
-            bottom: 88px;   /* au-dessus de la barre de contrôles */
-            width: 100%; height: 52%;
-            border-left: none;
-            border-top: 1px solid rgba(255,255,255,.2);
-            border-radius: 16px 16px 0 0;
-            animation: pcSlideUp .25s ease;
-          }
-          @keyframes pcSlideUp {
-            from { transform: translateY(100%); opacity: 0; }
-            to   { transform: translateY(0);    opacity: 1; }
+            top: 0; right: 0; bottom: 0;
+            left: auto;
+            width: 75%;          /* 3/4 de l'écran — laisse voir la vidéo à gauche */
+            height: 100%;
+            border-left: 1px solid rgba(255,255,255,.15);
+            border-top: none;
+            border-radius: 0;
+            animation: pcSlideIn .25s ease;
           }
         }
 

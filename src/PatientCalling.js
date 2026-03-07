@@ -360,17 +360,17 @@ const PatientCalling = ({ setActiveTab = null }) => {
           font-size:.82rem; font-weight:600; transition:all .2s; }
         .pc-btn-cancel:hover { background:rgba(239,68,68,.35); }
 
-        /* Vidéo */
-        .pc-video-wrap { position:relative; background:#0a0a0f; border-radius:16px;
-          overflow:hidden; height:600px; margin-top:1rem; }
+        /* ── Wrapper principal appel (vidéo + panel côte à côte) ── */
+        .pc-call-outer { display:flex; gap:0; border-radius:16px; overflow:hidden;
+          height:600px; margin-top:1rem; background:#0a0a0f; }
+
+        /* Vidéo — prend tout l'espace restant */
+        .pc-video-wrap { position:relative; flex:1; min-width:0; background:#0a0a0f; }
         .pc-video-remote { width:100%; height:100%; object-fit:cover; background:#111827; display:block; }
         .pc-video-local  { position:absolute; bottom:100px; right:20px; z-index:10;
-          width:190px; height:140px; border-radius:10px; object-fit:cover;
+          width:160px; height:120px; border-radius:10px; object-fit:cover;
           border:3px solid rgba(255,255,255,.8); box-shadow:0 4px 16px rgba(0,0,0,.4);
           background:#1F2937; transform:scaleX(-1); display:block; }
-        @media (max-width: 500px) {
-          .pc-video-local { width:110px; height:82px; bottom:90px; right:12px; }
-        }
 
         /* Badge statut */
         .pc-status-bar { position:absolute; top:16px; left:16px; z-index:20;
@@ -389,34 +389,23 @@ const PatientCalling = ({ setActiveTab = null }) => {
           display:flex; align-items:center; justify-content:center;
           font-size:1.1rem; transition:all .2s; }
         .pc-ctrl:hover { transform:scale(1.1); }
-        .pc-ctrl.on          { background:#374151; color:white; }
-        .pc-ctrl.off         { background:#6B7280; color:white; }
-        .pc-ctrl.chat-on     { background:#3B82F6; color:white; }
-        .pc-ctrl.end         { background:#EF4444; color:white; width:56px; height:56px; font-size:1.2rem; }
-        .pc-ctrl-wrap        { position:relative; }
-        .pc-unread           { position:absolute; top:-4px; right:-4px; background:#EF4444;
+        .pc-ctrl.on      { background:#374151; color:white; }
+        .pc-ctrl.off     { background:#6B7280; color:white; }
+        .pc-ctrl.chat-on { background:#3B82F6; color:white; }
+        .pc-ctrl.end     { background:#EF4444; color:white; width:56px; height:56px; font-size:1.2rem; }
+        .pc-ctrl-wrap    { position:relative; }
+        .pc-unread       { position:absolute; top:-4px; right:-4px; background:#EF4444;
           color:white; border-radius:50%; width:17px; height:17px; font-size:.62rem;
           display:flex; align-items:center; justify-content:center; font-weight:700; }
 
-        /* Panel chat — latéral sur desktop, bottom sheet sur mobile */
-        .pc-chat-panel { position:absolute; right:0; top:0; bottom:0; width:270px; z-index:15;
-          background:rgba(10,10,20,.96); backdrop-filter:blur(16px);
+        /* Panel chat — colonne droite fixe */
+        .pc-chat-panel { width:290px; flex-shrink:0; background:rgba(12,12,22,.98);
           border-left:1px solid rgba(255,255,255,.1);
           display:flex; flex-direction:column; }
-        @media (max-width: 500px) {
-          .pc-chat-panel {
-            top:auto; left:0; right:0; bottom:0;
-            width:100%; height:42%;
-            border-left:none;
-            border-top:1px solid rgba(255,255,255,.2);
-            border-radius:14px 14px 0 0;
-          }
-        }
-
         .pc-chat-hdr { padding:.85rem 1rem; flex-shrink:0;
           border-bottom:1px solid rgba(255,255,255,.1);
           display:flex; justify-content:space-between; align-items:center; }
-        .pc-chat-hdr-title { color:white; font-weight:600; font-size:.82rem; }
+        .pc-chat-hdr-title { color:white; font-weight:600; font-size:.85rem; }
         .pc-chat-close { background:none; border:none; color:rgba(255,255,255,.4); cursor:pointer; font-size:1rem; }
         .pc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem;
           display:flex; flex-direction:column; gap:.5rem; }
@@ -432,6 +421,21 @@ const PatientCalling = ({ setActiveTab = null }) => {
         .pc-chat-input::placeholder { color:rgba(255,255,255,.3); }
         .pc-chat-send { background:#3B82F6; border:none; border-radius:8px;
           padding:.45rem .75rem; color:white; cursor:pointer; font-size:.82rem; }
+
+        /* ── Responsive mobile ── */
+        @media (max-width: 600px) {
+          /* Sur mobile : layout en colonne, vidéo en haut, chat en bas */
+          .pc-call-outer { flex-direction:column; height:auto; border-radius:12px; }
+          .pc-video-wrap { height:55vw; min-height:260px; }
+          .pc-video-local { width:90px; height:68px; bottom:80px; right:10px; }
+          /* Chat : hauteur fixe sous la vidéo */
+          .pc-chat-panel { width:100%; height:260px; border-left:none;
+            border-top:1px solid rgba(255,255,255,.15); }
+          /* Contrôles : centrés dans la zone vidéo */
+          .pc-controls { bottom:12px; padding:.65rem 1.1rem; gap:.55rem; }
+          .pc-ctrl { width:42px; height:42px; font-size:1rem; }
+          .pc-ctrl.end { width:48px; height:48px; }
+        }
 
         /* Résumé */
         .pc-summary { background:white; border-radius:16px; padding:2rem;
@@ -576,26 +580,54 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
         {/* ══ CONNECTED — écran vidéo ══ */}
         {callStatus === 'connected' && (
-          <div className="pc-video-wrap">
-            <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
-            <video ref={localVideoRef}  autoPlay playsInline muted className="pc-video-local" />
+          <div className="pc-call-outer">
 
-            <div className="pc-status-bar">
-              <div className="pc-status-dot"></div>
-              <span>En consultation</span>
-              <span className="pc-timer-val">{formatDuration(callDuration)}</span>
+            {/* ── Vidéo ── */}
+            <div className="pc-video-wrap">
+              <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
+              <video ref={localVideoRef}  autoPlay playsInline muted className="pc-video-local" />
+
+              <div className="pc-status-bar">
+                <div className="pc-status-dot"></div>
+                <span>En consultation</span>
+                <span className="pc-timer-val">{formatDuration(callDuration)}</span>
+              </div>
+
+              <div className="pc-controls">
+                <button className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`} onClick={toggleVideo}>
+                  <i className={`fas fa-video${!isVideoEnabled ? '-slash' : ''}`}></i>
+                </button>
+                <button className={`pc-ctrl ${isAudioEnabled ? 'on' : 'off'}`} onClick={toggleAudio}>
+                  <i className={`fas fa-microphone${!isAudioEnabled ? '-slash' : ''}`}></i>
+                </button>
+                <div className="pc-ctrl-wrap">
+                  <button
+                    className={`pc-ctrl ${chatOpen ? 'chat-on' : 'on'}`}
+                    onClick={() => { setChatOpen(o => !o); setUnread(0); }}
+                  >
+                    <i className="fas fa-comments"></i>
+                  </button>
+                  {unread > 0 && <span className="pc-unread">{unread}</span>}
+                </div>
+                <button className="pc-ctrl end" onClick={() => _finishCall('patient')}>
+                  <i className="fas fa-phone-slash"></i>
+                </button>
+              </div>
             </div>
 
+            {/* ── Panel chat (visible si ouvert) ── */}
             {chatOpen && (
               <div className="pc-chat-panel">
                 <div className="pc-chat-hdr">
-                  <span className="pc-chat-hdr-title"><i className="fas fa-comments"></i> Chat</span>
+                  <span className="pc-chat-hdr-title">
+                    <i className="fas fa-comments"></i> Chat
+                  </span>
                   <button className="pc-chat-close" onClick={() => setChatOpen(false)}>✕</button>
                 </div>
                 <div className="pc-chat-msgs">
                   {chatMessages.length === 0 && (
                     <p style={{ color:'rgba(255,255,255,.3)', fontSize:'.78rem', textAlign:'center', marginTop:'2rem' }}>
-                      Aucun message. Le chat est peer-to-peer.
+                      Chat peer-to-peer. Seul le médecin peut vous lire.
                     </p>
                   )}
                   {chatMessages.map((msg, i) => (
@@ -621,26 +653,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
               </div>
             )}
 
-            <div className="pc-controls">
-              <button className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`} onClick={toggleVideo}>
-                <i className={`fas fa-video${!isVideoEnabled ? '-slash' : ''}`}></i>
-              </button>
-              <button className={`pc-ctrl ${isAudioEnabled ? 'on' : 'off'}`} onClick={toggleAudio}>
-                <i className={`fas fa-microphone${!isAudioEnabled ? '-slash' : ''}`}></i>
-              </button>
-              <div className="pc-ctrl-wrap">
-                <button
-                  className={`pc-ctrl ${chatOpen ? 'chat-on' : 'on'}`}
-                  onClick={() => { setChatOpen(o => !o); setUnread(0); }}
-                >
-                  <i className="fas fa-comments"></i>
-                </button>
-                {unread > 0 && <span className="pc-unread">{unread}</span>}
-              </div>
-              <button className="pc-ctrl end" onClick={() => _finishCall('patient')}>
-                <i className="fas fa-phone-slash"></i>
-              </button>
-            </div>
           </div>
         )}
 

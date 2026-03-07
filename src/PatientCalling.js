@@ -1,9 +1,8 @@
-// PatientCalling.js — VERSION FINALE AVEC UI COMPLÈTE
+// PatientCalling.js - VERSION FINALE AVEC CORRECTION VIDÉO
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
 import useWebRTCCall from './useWebRTCCall';
-import useNotificationSoundTeleconsultation from './useNotificationSoundTeleconsultation';
 
 const api = axios.create({ baseURL: `${API_BASE_URL}` });
 api.interceptors.request.use(cfg => {
@@ -14,26 +13,12 @@ api.interceptors.request.use(cfg => {
 
 const CALL_TIMEOUT_SEC = 60;
 
-const isAppointmentSoon = (date) => {
-  const diff = (new Date(date) - new Date()) / 60000;
-  return diff >= -10 && diff <= 10;
-};
-
-const getDoctorStatusCfg = (status) => {
-  const cfg = {
-    online:   { color: '#10B981', label: 'En ligne',        dot: '●' },
-    'in-call':{ color: '#F59E0B', label: 'En consultation', dot: '●' },
-    offline:  { color: '#9CA3AF', label: 'Hors ligne',      dot: '●' },
-  };
-  return cfg[status] || { color: '#D1D5DB', label: '', dot: '' };
-};
-
 const PatientCalling = ({ setActiveTab = null }) => {
   const hook = useWebRTCCall();
   const {
     callStatus, setCallStatus,
     isVideoEnabled, isAudioEnabled,
-    networkQuality, error, setError,
+    error, setError,
     callDuration,
     localVideoRef, remoteVideoRef,
     socketRef, peerConnectionRef,
@@ -43,15 +28,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
     createPeerConnection, sendMessage,
     toggleVideo, toggleAudio,
     cleanupCall, endCallAndNotify, formatDuration,
+    iceDebug
   } = hook;
-
-  const sounds = useNotificationSoundTeleconsultation({ volume: 0.6 });
 
   const [appointments, setAppointments] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [currentCall, setCurrentCall] = useState(null);
   const [callSummary, setCallSummary] = useState(null);
-  const [doctorStatus, setDoctorStatus] = useState({});
   const [waitStep, setWaitStep] = useState(0);
   const [timeoutPct, setTimeoutPct] = useState(100);
   const [chatOpen, setChatOpen] = useState(false);
@@ -61,82 +44,105 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const chatEndRef = useRef(null);
   const timeoutRef = useRef(null);
   const progressRef = useRef(null);
-  const prevQualityRef = useRef('good');
+  const candidateCountRef = useRef(0);
 
   // =====================================================
-  // ATTACHER LES FLUX VIDÉO (CORRECTION)
+  // CORRECTION : FORCER L'AFFICHAGE DES VIDÉOS
   // =====================================================
   useEffect(() => {
     if (callStatus === 'connected') {
-      if (localVideoRef.current && localStreamRef.current) {
+      console.log('📹 Vérification des flux vidéo...');
+      
+      // Afficher le flux local
+      if (localStreamRef.current && localVideoRef.current) {
         localVideoRef.current.srcObject = localStreamRef.current;
-        localVideoRef.current.play().catch(() => {});
+        localVideoRef.current.play().catch(e => 
+          console.warn('⚠️ Erreur play local:', e)
+        );
+        console.log('✅ Flux local attaché');
       }
-      if (remoteVideoRef.current && remoteStreamRef.current) {
-        remoteVideoRef.current.srcObject = remoteStreamRef.current;
-        remoteVideoRef.current.play().catch(() => {});
-      }
-    }
-  }, [callStatus, localVideoRef, remoteVideoRef, localStreamRef, remoteStreamRef]);
 
-  // =====================================================
-  // SOCKET
-  // =====================================================
+      // Afficher le flux distant
+      if (remoteStreamRef.current && remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+        remoteVideoRef.current.play().catch(e => 
+          console.warn('⚠️ Erreur play distant:', e)
+        );
+        console.log('✅ Flux distant attaché');
+      }
+
+      // Réessayer après 1 seconde au cas où
+      setTimeout(() => {
+        if (localStreamRef.current && localVideoRef.current && !localVideoRef.current.srcObject) {
+          localVideoRef.current.srcObject = localStreamRef.current;
+          localVideoRef.current.play().catch(() => {});
+        }
+        if (remoteStreamRef.current && remoteVideoRef.current && !remoteVideoRef.current.srcObject) {
+          remoteVideoRef.current.srcObject = remoteStreamRef.current;
+          remoteVideoRef.current.play().catch(() => {});
+        }
+      }, 1000);
+    }
+  }, [callStatus, localStreamRef.current, remoteStreamRef.current]);
+
   useEffect(() => {
     const socket = initSocket();
 
-    const onCallAccepted = async (data) => {
+    socket.on('call-accepted', async (data) => {
+      console.log('✅ Appel accepté par le médecin');
       clearTimers();
       setWaitStep(2);
+
       try {
-        if (!peerConnectionRef.current) return;
-        await peerConnectionRef.current.setRemoteDescription(
-          new RTCSessionDescription(data.answer)
-        );
-        sounds.playAccepted();
-      } catch (_) {
-        setError('Erreur lors de la connexion avec le médecin.');
+        const pc = peerConnectionRef.current;
+        if (!pc) {
+          console.error('❌ PC null');
+          return;
+        }
+        await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+        console.log('✅ Remote description set');
+      } catch (err) {
+        console.error('❌ Erreur:', err);
+        setError('Erreur de connexion');
         cleanupCall();
         setCallStatus('idle');
         setCurrentCall(null);
       }
-    };
+    });
 
-    const onCallRejected = (data) => {
+    socket.on('call-rejected', (data) => {
+      console.log('❌ Appel rejeté');
       clearTimers();
-      sounds.playRejected();
-      setError(data.message || 'Le médecin a refusé ou est indisponible.');
+      setError(data.message || 'Appel refusé');
       cleanupCall();
       setCallStatus('idle');
       setCurrentCall(null);
-    };
+    });
 
-    const onCallSeen = () => setWaitStep(1);
+    socket.on('call-seen', () => {
+      console.log('👀 Médecin a vu l\'appel');
+      setWaitStep(1);
+    });
 
-    const onIceCandidate = async ({ candidate }) => {
+    socket.on('ice-candidate', async ({ candidate }) => {
       if (!candidate?.candidate) return;
+
       const pc = peerConnectionRef.current;
-      if (!pc || pc.signalingState === 'closed') return;
+      if (!pc) return;
+
       try {
-        await pc.addIceCandidate(candidate);
+        await pc.addIceCandidate({
+          candidate: candidate.candidate,
+          sdpMid: candidate.sdpMid,
+          sdpMLineIndex: candidate.sdpMLineIndex
+        });
       } catch (e) {
-        console.warn('❌ addIceCandidate:', e.message);
+        console.warn('⚠️ Erreur ajout:', e.message);
       }
-    };
+    });
 
-    const onCallEnded = () => _finishCall('doctor');
-    const onCallError = ({ message }) => setError(message || 'Erreur réseau');
-    const onDoctorStatus = ({ doctorId, status }) => {
-      setDoctorStatus(prev => ({ ...prev, [doctorId]: status }));
-    };
-
-    socket.on('call-accepted', onCallAccepted);
-    socket.on('call-rejected', onCallRejected);
-    socket.on('call-seen', onCallSeen);
-    socket.on('ice-candidate', onIceCandidate);
-    socket.on('call-ended', onCallEnded);
-    socket.on('call-error', onCallError);
-    socket.on('doctor-status', onDoctorStatus);
+    socket.on('call-ended', () => _finishCall('doctor'));
+    socket.on('call-error', ({ message }) => setError(message));
 
     return () => {
       socket.off('call-accepted');
@@ -145,13 +151,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
       socket.off('ice-candidate');
       socket.off('call-ended');
       socket.off('call-error');
-      socket.off('doctor-status');
     };
   }, [initSocket]);
 
-  // =====================================================
-  // DATA CHANNEL
-  // =====================================================
   useEffect(() => {
     onMessageRef.current = (msg) => {
       if (msg.type === 'chat') {
@@ -165,45 +167,27 @@ const PatientCalling = ({ setActiveTab = null }) => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
 
-  // =====================================================
-  // RÉSEAU
-  // =====================================================
-  useEffect(() => {
-    if (callStatus !== 'connected') return;
-    if (networkQuality !== 'good' && prevQualityRef.current === 'good') {
-      sounds.playWarning();
-    }
-    prevQualityRef.current = networkQuality;
-  }, [networkQuality, callStatus, sounds]);
-
-  // =====================================================
-  // CHARGEMENT RDV
-  // =====================================================
   const fetchAppointments = useCallback(async () => {
     setIsLoading(true);
     try {
       const res = await api.get('/appointments/patient-appointments');
       const now = new Date();
       const upcoming = res.data.filter(apt => {
-        const d = new Date(apt.date);
-        return d > new Date(now.getTime() - 30 * 60 * 1000);
+        const aptDate = new Date(apt.date);
+        return aptDate > new Date(now.getTime() - 30 * 60 * 1000);
       });
       setAppointments(upcoming);
-      upcoming.forEach(apt => {
-        socketRef.current?.emit('subscribe-doctor-status', { doctorId: apt.doctor._id });
-      });
-    } catch (_) {
-      setError('Impossible de charger vos rendez-vous.');
+    } catch (err) {
+      setError('Impossible de charger les rendez-vous');
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  useEffect(() => { fetchAppointments(); }, [fetchAppointments]);
+  useEffect(() => {
+    fetchAppointments();
+  }, [fetchAppointments]);
 
-  // =====================================================
-  // TIMERS
-  // =====================================================
   const clearTimers = useCallback(() => {
     clearTimeout(timeoutRef.current);
     clearInterval(progressRef.current);
@@ -215,68 +199,90 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const startTimers = useCallback(() => {
     let elapsed = 0;
     setTimeoutPct(100);
+
     progressRef.current = setInterval(() => {
       elapsed += 0.5;
       setTimeoutPct(Math.max(0, 100 - (elapsed / CALL_TIMEOUT_SEC) * 100));
     }, 500);
+
     timeoutRef.current = setTimeout(() => {
       clearTimers();
-      setError("Le médecin n'a pas répondu. Veuillez réessayer.");
+      setError("Le médecin n'a pas répondu");
       cleanupCall();
       setCallStatus('idle');
       setCurrentCall(null);
     }, CALL_TIMEOUT_SEC * 1000);
   }, [clearTimers, cleanupCall]);
 
-  // =====================================================
-  // DÉMARRER APPEL
-  // =====================================================
   const startCall = useCallback(async (doctor, appointment) => {
+    console.log('📞 DÉMARRAGE APPEL');
+    
     setError('');
     setCallStatus('calling');
     setWaitStep(0);
-    setChatMessages([]);
     setCurrentCall({ doctor, appointment, roomId: `room_${appointment._id}` });
+    candidateCountRef.current = 0;
 
     try {
       const stream = await getLocalStream();
+      console.log('✅ Flux local obtenu');
+
       const pc = createPeerConnection(`room_${appointment._id}`, { isInitiator: true });
-      stream.getTracks().forEach(track => pc.addTrack(track, stream));
-      const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
+      
+      if (!pc) {
+        throw new Error('Échec création PeerConnection');
+      }
+
+      stream.getTracks().forEach(track => {
+        pc.addTrack(track, stream);
+      });
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          candidateCountRef.current++;
+        }
+      };
+
+      const offer = await pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true
+      });
+
       await pc.setLocalDescription(offer);
+      console.log('✅ Local description set');
+
+      await new Promise(resolve => setTimeout(resolve, 2000));
+
       socketRef.current.emit('call-user', {
         doctorId: doctor._id,
         appointmentId: appointment._id,
-        offer: pc.localDescription,
+        offer: pc.localDescription
       });
+
       startTimers();
+
     } catch (err) {
+      console.error('❌ ERREUR:', err);
+      setError(err.message || "Impossible de démarrer l'appel");
       clearTimers();
-      const msg = err.name === 'NotAllowedError' ? 'Permissions caméra/micro refusées.'
-                : err.name === 'NotFoundError'   ? 'Aucune caméra ou micro détecté.'
-                : "Impossible d'accéder à la caméra/micro.";
-      setError(msg);
       cleanupCall();
       setCallStatus('idle');
       setCurrentCall(null);
     }
-  }, [getLocalStream, createPeerConnection, startTimers, clearTimers, cleanupCall]);
+  }, [getLocalStream, createPeerConnection, socketRef, startTimers, clearTimers, cleanupCall]);
 
-  // =====================================================
-  // FIN D'APPEL
-  // =====================================================
   const _finishCall = useCallback((initiator = 'patient') => {
     clearTimers();
-    sounds.playEnded();
-    const duration = initiator === 'patient'
-      ? endCallAndNotify({ roomId: currentCall?.roomId, appointmentId: currentCall?.appointment?._id })
-      : (() => { cleanupCall(); return callDuration; })();
-    setCallSummary({ duration, doctor: currentCall?.doctor, appointment: currentCall?.appointment });
+    const duration = endCallAndNotify({
+      roomId: currentCall?.roomId,
+      appointmentId: currentCall?.appointment?._id
+    });
+    setCallSummary({ duration, doctor: currentCall?.doctor });
     setCallStatus('ended');
     setCurrentCall(null);
     setChatOpen(false);
     setUnread(0);
-  }, [currentCall, clearTimers, sounds, endCallAndNotify, cleanupCall, callDuration]);
+  }, [currentCall, clearTimers, endCallAndNotify]);
 
   const cancelCall = useCallback(() => {
     clearTimers();
@@ -286,11 +292,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
     cleanupCall();
     setCallStatus('idle');
     setCurrentCall(null);
-  }, [currentCall, clearTimers, cleanupCall]);
+  }, [currentCall, clearTimers, cleanupCall, socketRef]);
 
-  // =====================================================
-  // CHAT
-  // =====================================================
   const sendChat = useCallback(() => {
     if (!chatInput.trim()) return;
     const msg = {
@@ -298,7 +301,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
       text: chatInput.trim(),
       sender: 'patient',
       senderLabel: 'Patient',
-      ts: Date.now(),
+      ts: Date.now()
     };
     if (sendMessage(msg)) {
       setChatMessages(prev => [...prev, msg]);
@@ -312,394 +315,509 @@ const PatientCalling = ({ setActiveTab = null }) => {
     setChatMessages([]);
   }, []);
 
-  const qualityColor = { good: '#10B981', poor: '#F59E0B', bad: '#EF4444' }[networkQuality] || '#10B981';
-
   return (
-    <>
-      <style>{`
-        .pc-root { min-height:500px; font-family:'Inter',-apple-system,sans-serif; }
-        .pc-error { background:#FEF2F2; color:#DC2626; padding:.875rem 1rem; border-radius:10px; margin-bottom:1rem; font-size:.875rem; border-left:4px solid #EF4444; display:flex; align-items:center; gap:.5rem; }
-        .pc-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; }
-        .pc-header h4 { margin:0; font-size:1.05rem; font-weight:700; color:#111827; }
-        .pc-refresh { background:none; border:1px solid #E5E7EB; border-radius:8px; padding:.35rem .7rem; cursor:pointer; font-size:.78rem; color:#6B7280; transition:all .2s; }
-        .pc-refresh:hover { background:#F9FAFB; }
-        .pc-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:1.25rem; }
-        .pc-card { background:white; border:2px solid #E5E7EB; border-radius:14px; padding:1.25rem; transition:all .3s; box-shadow:0 2px 8px rgba(0,0,0,.05); }
-        .pc-card.soon { border-color:#10B981; background:linear-gradient(135deg,#F0FDF4,#ECFDF5); }
-        .pc-card:not(.soon) { opacity:.72; }
-        .pc-doc-row { display:flex; align-items:center; gap:1rem; margin-bottom:1rem; }
-        .pc-doc-avatar { width:56px; height:56px; border-radius:50%; background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1.4rem; flex-shrink:0; }
-        .pc-doc-name { margin:0; font-weight:700; font-size:.95rem; color:#111827; }
-        .pc-doc-spec { margin:.15rem 0 0; font-size:.78rem; color:#6B7280; }
-        .pc-status-pill { display:inline-flex; align-items:center; gap:.3rem; font-size:.68rem; font-weight:700; margin-top:.3rem; }
-        .pc-apt-time { display:flex; align-items:center; gap:.5rem; font-size:.8rem; color:#6B7280; margin-bottom:.75rem; }
-        .pc-soon-badge { background:#ECFDF5; color:#065F46; border-radius:8px; padding:.4rem .7rem; font-size:.78rem; font-weight:600; margin-bottom:.75rem; }
-        .pc-incall-badge { background:#FFFBEB; color:#92400E; border-radius:8px; padding:.4rem .7rem; font-size:.78rem; font-weight:600; margin-bottom:.75rem; }
-        .pc-btn-call { width:100%; padding:.75rem; border-radius:10px; border:none; font-weight:600; cursor:pointer; font-size:.875rem; transition:all .2s; display:flex; align-items:center; justify-content:center; gap:.5rem; }
-        .pc-btn-call.available { background:linear-gradient(135deg,#10B981,#059669); color:white; }
-        .pc-btn-call.available:hover { transform:translateY(-2px); box-shadow:0 4px 14px rgba(16,185,129,.4); }
-        .pc-btn-call:disabled { background:#E5E7EB; color:#9CA3AF; cursor:not-allowed; }
-        .pc-empty { text-align:center; padding:3.5rem 1rem; color:#9CA3AF; }
-        .pc-empty-icon { font-size:2.5rem; margin-bottom:.75rem; }
-        .pc-spinner { width:28px; height:28px; border:3px solid rgba(0,0,0,.1); border-top-color:#3B82F6; border-radius:50%; animation:pcSpin 1s linear infinite; margin:0 auto .75rem; }
-        @keyframes pcSpin { to{transform:rotate(360deg)} }
-        .pc-waiting-wrap { background:linear-gradient(135deg,#0F172A,#1E3A5F); border-radius:16px; height:500px; display:flex; align-items:center; justify-content:center; margin-top:1rem; }
-        .pc-waiting { display:flex; flex-direction:column; align-items:center; gap:1.25rem; padding:2rem; text-align:center; }
-        .pc-waiting-avatar { width:96px; height:96px; border-radius:50%; background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:2.2rem; animation:pcPulse 2s infinite; }
-        @keyframes pcPulse { 0%{box-shadow:0 0 0 0 rgba(59,130,246,.6)} 70%{box-shadow:0 0 0 20px rgba(59,130,246,0)} 100%{box-shadow:0 0 0 0 rgba(59,130,246,0)} }
-        .pc-steps { display:flex; flex-direction:column; gap:.5rem; width:100%; max-width:260px; }
-        .pc-step { display:flex; align-items:center; gap:.75rem; padding:.55rem .75rem; border-radius:8px; font-size:.8rem; font-weight:500; }
-        .pc-step.done { background:rgba(16,185,129,.18); color:#A7F3D0; }
-        .pc-step.active { background:rgba(59,130,246,.2); color:#BFDBFE; animation:pcBlink 1.5s infinite; }
-        .pc-step.pending { background:rgba(255,255,255,.06); color:rgba(255,255,255,.35); }
-        @keyframes pcBlink { 0%,100%{opacity:1} 50%{opacity:.55} }
-        .pc-timeout-label { display:flex; justify-content:space-between; width:100%; max-width:260px; font-size:.7rem; color:rgba(255,255,255,.4); margin-bottom:.3rem; }
-        .pc-timeout-bar { width:100%; max-width:260px; height:5px; background:rgba(255,255,255,.12); border-radius:3px; overflow:hidden; }
-        .pc-timeout-fill { height:100%; border-radius:3px; transition:width .5s linear; background:linear-gradient(90deg,#10B981,#3B82F6); }
-        .pc-cancel-btn { padding:.55rem 1.5rem; border-radius:50px; border:none; background:rgba(239,68,68,.2); color:#FCA5A5; cursor:pointer; font-size:.82rem; font-weight:600; transition:all .2s; }
-        .pc-cancel-btn:hover { background:rgba(239,68,68,.35); }
-        .pc-video-wrapper { position:relative; background:#0a0a0f; border-radius:16px; overflow:hidden; height:600px; margin-top:1rem; }
-        .pc-remote-video { width:100%; height:100%; object-fit:cover; background:#111827; }
-        .pc-local-video { position:absolute; bottom:100px; right:20px; width:190px; height:140px; border-radius:10px; object-fit:cover; border:3px solid rgba(255,255,255,.8); box-shadow:0 4px 16px rgba(0,0,0,.4); background:#1F2937; z-index:10; transform:scaleX(-1); }
-        .pc-status-badge { position:absolute; top:16px; left:16px; z-index:20; background:rgba(0,0,0,.75); color:white; padding:.55rem 1rem; border-radius:50px; font-weight:600; font-size:.82rem; backdrop-filter:blur(10px); display:flex; align-items:center; gap:.5rem; }
-        .pc-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
-        .pc-timer { background:rgba(255,255,255,.15); padding:.15rem .5rem; border-radius:20px; font-variant-numeric:tabular-nums; }
-        .pc-net-banner { position:absolute; left:50%; transform:translateX(-50%); z-index:25; padding:.55rem 1.1rem; border-radius:8px; font-size:.78rem; font-weight:600; color:white; backdrop-filter:blur(10px); display:flex; align-items:center; gap:.5rem; border:1px solid rgba(255,255,255,.2); }
-        .pc-controls { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); display:flex; gap:.75rem; background:rgba(0,0,0,.8); padding:.85rem 1.5rem; border-radius:50px; backdrop-filter:blur(12px); z-index:20; align-items:center; }
-        .pc-ctrl { width:48px; height:48px; border-radius:50%; border:none; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:1.1rem; transition:all .2s; }
-        .pc-ctrl:hover { transform:scale(1.1); }
-        .pc-ctrl.on { background:#374151; color:white; }
-        .pc-ctrl.off { background:#6B7280; color:white; }
-        .pc-ctrl.end { background:#EF4444; color:white; width:56px; height:56px; font-size:1.2rem; }
-        .pc-ctrl.chat-active { background:#3B82F6; color:white; }
-        .pc-ctrl-wrap { position:relative; }
-        .pc-unread { position:absolute; top:-4px; right:-4px; background:#EF4444; color:white; border-radius:50%; width:17px; height:17px; font-size:.62rem; display:flex; align-items:center; justify-content:center; font-weight:700; }
-        .pc-chat-panel { position:absolute; right:0; top:0; bottom:0; width:270px; background:rgba(12,12,22,.96); backdrop-filter:blur(16px); border-left:1px solid rgba(255,255,255,.1); z-index:15; display:flex; flex-direction:column; }
-        .pc-chat-hdr { padding:.85rem 1rem; border-bottom:1px solid rgba(255,255,255,.1); display:flex; justify-content:space-between; align-items:center; flex-shrink:0; }
-        .pc-chat-title { color:white; font-weight:600; font-size:.82rem; }
-        .pc-chat-close { background:none; border:none; color:rgba(255,255,255,.45); cursor:pointer; font-size:1rem; }
-        .pc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem; display:flex; flex-direction:column; gap:.5rem; }
-        .pc-msg { max-width:85%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem; }
-        .pc-msg.mine { align-self:flex-end; background:#3B82F6; color:white; border-bottom-right-radius:3px; }
-        .pc-msg.theirs { align-self:flex-start; background:rgba(255,255,255,.1); color:white; border-bottom-left-radius:3px; }
-        .pc-msg-sender { font-size:.65rem; opacity:.65; margin-bottom:.2rem; font-weight:600; }
-        .pc-chat-footer { display:flex; gap:.5rem; padding:.7rem; border-top:1px solid rgba(255,255,255,.1); flex-shrink:0; }
-        .pc-chat-input { flex:1; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.2); border-radius:8px; padding:.45rem .7rem; color:white; font-size:.78rem; outline:none; }
-        .pc-chat-input::placeholder { color:rgba(255,255,255,.35); }
-        .pc-chat-send { background:#3B82F6; border:none; border-radius:8px; padding:.45rem .7rem; color:white; cursor:pointer; font-size:.82rem; }
-        .pc-summary { background:white; border-radius:16px; padding:2rem; max-width:520px; margin:2rem auto; box-shadow:0 8px 32px rgba(0,0,0,.1); }
-        .pc-sum-head { text-align:center; margin-bottom:1.5rem; }
-        .pc-sum-icon { font-size:3rem; margin-bottom:.5rem; }
-        .pc-sum-grid { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1.25rem; }
-        .pc-sum-card { background:#F8FAFC; border-radius:10px; padding:1rem; text-align:center; }
-        .pc-sum-card .lbl { font-size:.72rem; color:#6B7280; font-weight:600; text-transform:uppercase; }
-        .pc-sum-card .val { font-size:1.2rem; font-weight:700; color:#111827; margin-top:.25rem; }
-        .pc-info-box { background:#F0F9FF; border-radius:10px; padding:.875rem 1rem; margin-bottom:1.25rem; font-size:.82rem; color:#0C4A6E; }
-        .pc-sum-actions { display:flex; gap:.75rem; justify-content:center; flex-wrap:wrap; }
-        .pc-sum-btn { padding:.65rem 1.2rem; border-radius:10px; border:none; cursor:pointer; font-weight:600; font-size:.875rem; transition:all .2s; }
-        .pc-sum-btn.primary { background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white; }
-        .pc-sum-btn.secondary { background:#F3F4F6; color:#374151; }
-        .pc-sum-btn:hover { transform:translateY(-1px); box-shadow:0 4px 12px rgba(0,0,0,.12); }
-      `}</style>
+    <div style={{ padding: '1rem', fontFamily: 'sans-serif' }}>
+      {/* BARRE DE DEBUG */}
+      <div style={{ 
+        background: '#1a1a1a', 
+        color: '#0f0', 
+        padding: '1rem', 
+        marginBottom: '1rem',
+        fontSize: '0.9rem',
+        fontFamily: 'monospace',
+        borderRadius: '4px',
+        whiteSpace: 'pre-wrap'
+      }}>
+        <strong>🔍 DEBUG PATIENT:</strong><br/>
+        Status: {callStatus}<br/>
+        ICE: {iceDebug.length} candidats<br/>
+        Derniers: {iceDebug.slice(-3).map(c => `${c.type} (${c.address})`).join(', ')}
+      </div>
 
-      <div className="pc-root">
-        {error && (
-          <div className="pc-error">
-            <i className="fas fa-exclamation-triangle"></i> {error}
+      {error && (
+        <div style={{ 
+          background: '#fee', 
+          color: '#c00', 
+          padding: '1rem', 
+          marginBottom: '1rem',
+          borderRadius: '4px'
+        }}>
+          ❌ {error}
+        </div>
+      )}
+
+      {/* LISTE DES RENDEZ-VOUS */}
+      {callStatus === 'idle' && !callSummary && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
+            <h3>📅 Mes rendez-vous</h3>
+            <button onClick={fetchAppointments}>Actualiser</button>
           </div>
-        )}
 
-        {/* IDLE — LISTE RDV */}
-        {callStatus === 'idle' && !callSummary && (
-          <>
-            <div className="pc-header">
-              <h4>
-                <i className="fas fa-calendar-check" style={{ color: '#3B82F6', marginRight: '.5rem' }}></i>
-                Mes consultations à venir (24h)
-              </h4>
-              <button className="pc-refresh" onClick={fetchAppointments}>
-                <i className="fas fa-sync-alt"></i> Actualiser
-              </button>
-            </div>
+          {isLoading ? (
+            <p>Chargement...</p>
+          ) : appointments.length === 0 ? (
+            <p>Aucun rendez-vous</p>
+          ) : (
+            appointments.map(apt => {
+              const diff = (new Date(apt.date) - new Date()) / 60000;
+              const isSoon = diff >= -10 && diff <= 10;
 
-            {isLoading ? (
-              <div style={{ textAlign: 'center', padding: '3rem' }}>
-                <div className="pc-spinner"></div>
-                <p style={{ color: '#9CA3AF', margin: 0, fontSize: '.875rem' }}>Chargement...</p>
-              </div>
-            ) : appointments.length === 0 ? (
-              <div className="pc-empty">
-                <div className="pc-empty-icon">📅</div>
-                <p style={{ margin: 0, fontSize: '.9rem' }}>Aucun rendez-vous dans les prochaines 24h</p>
-                <p style={{ margin: '.4rem 0 0', fontSize: '.78rem', color: '#D1D5DB' }}>
-                  Prenez un rendez-vous pour accéder à la téléconsultation.
-                </p>
-              </div>
-            ) : (
-              <div className="pc-grid">
-                {appointments.map(apt => {
-                  const soon = isAppointmentSoon(apt.date);
-                  const cfg = getDoctorStatusCfg(doctorStatus[apt.doctor._id]);
-                  const inCall = doctorStatus[apt.doctor._id] === 'in-call';
-                  const canCall = soon && !inCall;
-
-                  return (
-                    <div key={apt._id} className={`pc-card ${soon ? 'soon' : ''}`}>
-                      <div className="pc-doc-row">
-                        <div className="pc-doc-avatar">
-                          {apt.doctor.firstname?.[0]}{apt.doctor.lastname?.[0]}
-                        </div>
-                        <div>
-                          <p className="pc-doc-name">
-                            Dr. {apt.doctor.firstname} {apt.doctor.lastname}
-                          </p>
-                          <p className="pc-doc-spec">{apt.doctor.speciality}</p>
-                          {cfg.label && (
-                            <div className="pc-status-pill" style={{ color: cfg.color }}>
-                              {cfg.dot} {cfg.label}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="pc-apt-time">
-                        <i className="fas fa-clock"></i>
-                        {new Date(apt.date).toLocaleString('fr-FR', {
-                          weekday: 'long', day: 'numeric', month: 'long',
-                          hour: '2-digit', minute: '2-digit',
-                        })}
-                      </div>
-
-                      {soon && !inCall && (
-                        <div className="pc-soon-badge">
-                          <i className="fas fa-check-circle"></i> Consultation disponible maintenant
-                        </div>
-                      )}
-                      {soon && inCall && (
-                        <div className="pc-incall-badge">
-                          <i className="fas fa-phone"></i> Médecin en consultation — patientez
-                        </div>
-                      )}
-
-                      <button
-                        className={`pc-btn-call ${canCall ? 'available' : ''}`}
-                        onClick={() => startCall(apt.doctor, apt)}
-                        disabled={!canCall}
-                      >
-                        <i className="fas fa-video"></i>
-                        {!soon ? 'Pas encore disponible' :
-                         inCall ? 'Médecin en consultation' :
-                         'Démarrer la consultation'}
-                      </button>
+              return (
+                <div key={apt._id} style={{
+                  border: `2px solid ${isSoon ? '#10b981' : '#e5e7eb'}`,
+                  borderRadius: '8px',
+                  padding: '1rem',
+                  marginBottom: '1rem',
+                  background: isSoon ? '#f0fdf4' : 'white'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.5rem' }}>
+                    <div style={{
+                      width: '48px',
+                      height: '48px',
+                      borderRadius: '50%',
+                      background: '#3b82f6',
+                      color: 'white',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '1.2rem',
+                      fontWeight: 'bold'
+                    }}>
+                      {apt.doctor.firstname?.[0]}{apt.doctor.lastname?.[0]}
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
-
-        {/* SALLE D'ATTENTE */}
-        {callStatus === 'calling' && currentCall && (
-          <div className="pc-waiting-wrap">
-            <div className="pc-waiting">
-              <div className="pc-waiting-avatar">
-                {currentCall.doctor.firstname?.[0]}{currentCall.doctor.lastname?.[0]}
-              </div>
-              <div>
-                <p style={{ color: 'white', fontWeight: 700, fontSize: '1.1rem', margin: 0 }}>
-                  Dr. {currentCall.doctor.firstname} {currentCall.doctor.lastname}
-                </p>
-                <p style={{ color: 'rgba(255,255,255,.6)', fontSize: '.82rem', margin: '.25rem 0 0' }}>
-                  {currentCall.doctor.speciality}
-                </p>
-              </div>
-
-              <div className="pc-steps">
-                {[
-                  { label: 'Notification envoyée', done: waitStep >= 0, active: waitStep === 0 },
-                  { label: 'Médecin averti', done: waitStep >= 1, active: waitStep === 1 },
-                  { label: 'Connexion en cours...', done: waitStep >= 2, active: waitStep === 2 },
-                ].map((step, i) => (
-                  <div
-                    key={i}
-                    className={`pc-step ${
-                      step.done && !step.active ? 'done'
-                      : step.active ? 'active'
-                      : 'pending'
-                    }`}
-                  >
-                    <i className={`fas ${
-                      step.done && !step.active ? 'fa-check-circle'
-                      : step.active ? 'fa-spinner fa-spin'
-                      : 'fa-clock'
-                    }`}></i>
-                    {step.label}
+                    <div>
+                      <p style={{ margin: 0, fontWeight: 'bold' }}>
+                        Dr. {apt.doctor.firstname} {apt.doctor.lastname}
+                      </p>
+                      <p style={{ margin: 0, fontSize: '0.9rem', color: '#666' }}>
+                        {apt.doctor.speciality}
+                      </p>
+                    </div>
                   </div>
-                ))}
-              </div>
 
-              <div style={{ width: '100%', maxWidth: '260px' }}>
-                <div className="pc-timeout-label">
-                  <span>Expiration de l'appel</span>
-                  <span>{Math.round(timeoutPct * CALL_TIMEOUT_SEC / 100)}s</span>
-                </div>
-                <div className="pc-timeout-bar">
-                  <div className="pc-timeout-fill" style={{ width: `${timeoutPct}%` }}></div>
-                </div>
-              </div>
+                  <p style={{ fontSize: '0.9rem', color: '#666' }}>
+                    {new Date(apt.date).toLocaleString('fr-FR')}
+                  </p>
 
-              <button className="pc-cancel-btn" onClick={cancelCall}>
-                <i className="fas fa-phone-slash"></i> Annuler l'appel
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* APPEL EN COURS */}
-        {callStatus === 'connected' && (
-          <div className="pc-video-wrapper">
-            <video ref={remoteVideoRef} autoPlay playsInline className="pc-remote-video" />
-            <video ref={localVideoRef} autoPlay playsInline muted className="pc-local-video" />
-
-            <div className="pc-status-badge">
-              <div className="pc-dot" style={{ background: qualityColor }}></div>
-              <span>En consultation</span>
-              <span className="pc-timer">{formatDuration(callDuration)}</span>
-            </div>
-
-            {networkQuality === 'bad' && (
-              <div className="pc-net-banner" style={{ top: 16, background: 'rgba(239,68,68,.88)' }}>
-                <i className="fas fa-exclamation-triangle"></i>
-                Connexion très faible — vidéo réduite
-              </div>
-            )}
-            {networkQuality === 'poor' && (
-              <div className="pc-net-banner" style={{ top: 16, background: 'rgba(245,158,11,.88)' }}>
-                <i className="fas fa-wifi"></i>
-                Connexion instable. Utilisez le chat si l'audio est difficile.
-              </div>
-            )}
-
-            {/* Panel chat */}
-            {chatOpen && (
-              <div className="pc-chat-panel">
-                <div className="pc-chat-hdr">
-                  <span className="pc-chat-title">
-                    <i className="fas fa-comments"></i> Chat
-                  </span>
-                  <button className="pc-chat-close" onClick={() => setChatOpen(false)}>✕</button>
-                </div>
-                <div className="pc-chat-msgs">
-                  {chatMessages.length === 0 && (
-                    <p style={{ color: 'rgba(255,255,255,.3)', fontSize: '.78rem', textAlign: 'center', marginTop: '2rem' }}>
-                      Chat peer-to-peer. Seul le médecin peut vous lire.
+                  {isSoon && (
+                    <p style={{ color: '#10b981', fontSize: '0.9rem', marginBottom: '0.5rem' }}>
+                      ✓ Consultation disponible maintenant
                     </p>
                   )}
-                  {chatMessages.map((msg, i) => (
-                    <div key={i} className={`pc-msg ${msg.sender === 'patient' ? 'mine' : 'theirs'}`}>
+
+                  <button
+                    onClick={() => startCall(apt.doctor, apt)}
+                    disabled={!isSoon}
+                    style={{
+                      width: '100%',
+                      padding: '0.75rem',
+                      background: isSoon ? '#10b981' : '#e5e7eb',
+                      color: isSoon ? 'white' : '#9ca3af',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: isSoon ? 'pointer' : 'not-allowed',
+                      fontWeight: 'bold'
+                    }}
+                  >
+                    {isSoon ? '📞 Démarrer la consultation' : '⏳ Pas encore disponible'}
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* SALLE D'ATTENTE */}
+      {callStatus === 'calling' && currentCall && (
+        <div style={{
+          background: 'linear-gradient(135deg, #0f172a, #1e3a5f)',
+          borderRadius: '16px',
+          padding: '2rem',
+          textAlign: 'center',
+          color: 'white'
+        }}>
+          <div style={{
+            width: '96px',
+            height: '96px',
+            borderRadius: '50%',
+            background: '#3b82f6',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '2.2rem',
+            fontWeight: 'bold',
+            margin: '0 auto 1rem'
+          }}>
+            {currentCall.doctor.firstname?.[0]}{currentCall.doctor.lastname?.[0]}
+          </div>
+          
+          <h3>Dr. {currentCall.doctor.firstname} {currentCall.doctor.lastname}</h3>
+          <p style={{ color: 'rgba(255,255,255,0.7)' }}>{currentCall.doctor.speciality}</p>
+
+          <div style={{ margin: '2rem auto', maxWidth: '300px' }}>
+            {[
+              { label: 'Notification envoyée', done: waitStep >= 0 },
+              { label: 'Médecin averti', done: waitStep >= 1 },
+              { label: 'Connexion en cours...', done: waitStep >= 2 }
+            ].map((step, i) => (
+              <div key={i} style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                padding: '0.5rem',
+                borderRadius: '8px',
+                marginBottom: '0.25rem',
+                background: step.done ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.05)',
+                color: step.done ? '#a7f3d0' : 'rgba(255,255,255,0.5)'
+              }}>
+                <span>{step.done ? '✓' : '○'}</span>
+                <span>{step.label}</span>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ maxWidth: '300px', margin: '1rem auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'rgba(255,255,255,0.5)' }}>
+              <span>Expiration</span>
+              <span>{Math.round(timeoutPct * CALL_TIMEOUT_SEC / 100)}s</span>
+            </div>
+            <div style={{
+              height: '4px',
+              background: 'rgba(255,255,255,0.1)',
+              borderRadius: '2px',
+              overflow: 'hidden'
+            }}>
+              <div style={{
+                height: '100%',
+                width: `${timeoutPct}%`,
+                background: 'linear-gradient(90deg, #10b981, #3b82f6)',
+                transition: 'width 0.5s linear'
+              }} />
+            </div>
+          </div>
+
+          <button
+            onClick={cancelCall}
+            style={{
+              padding: '0.75rem 1.5rem',
+              background: 'rgba(239,68,68,0.2)',
+              color: '#fca5a5',
+              border: 'none',
+              borderRadius: '50px',
+              cursor: 'pointer',
+              fontSize: '0.9rem'
+            }}
+          >
+            ❌ Annuler l'appel
+          </button>
+        </div>
+      )}
+
+      {/* ÉCRAN VIDÉO - CORRIGÉ */}
+      {callStatus === 'connected' && (
+        <div style={{ 
+          position: 'relative', 
+          background: '#000', 
+          minHeight: '600px', 
+          borderRadius: '8px',
+          overflow: 'hidden'
+        }}>
+          {/* VIDÉO DISTANTE (le médecin) */}
+          <video 
+            ref={remoteVideoRef} 
+            autoPlay 
+            playsInline 
+            style={{ 
+              width: '100%', 
+              height: '100%', 
+              minHeight: '600px',
+              objectFit: 'cover',
+              background: '#1a1a1a'
+            }} 
+          />
+          
+          {/* VIDÉO LOCALE (le patient) en incrustation */}
+          <video 
+            ref={localVideoRef} 
+            autoPlay 
+            playsInline 
+            muted
+            style={{
+              position: 'absolute',
+              bottom: '20px',
+              right: '20px',
+              width: '160px',
+              height: '120px',
+              borderRadius: '8px',
+              objectFit: 'cover',
+              border: '2px solid white',
+              transform: 'scaleX(-1)',
+              background: '#222',
+              zIndex: 10
+            }}
+          />
+
+          {/* TIMER */}
+          <div style={{ 
+            position: 'absolute', 
+            top: '20px', 
+            left: '20px', 
+            background: 'rgba(0,0,0,0.7)', 
+            color: 'white', 
+            padding: '0.5rem 1rem', 
+            borderRadius: '20px',
+            zIndex: 20
+          }}>
+            ⏱️ {formatDuration(callDuration)}
+          </div>
+
+          {/* CONTRÔLES */}
+          <div style={{
+            position: 'absolute',
+            bottom: '20px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            display: 'flex',
+            gap: '0.75rem',
+            background: 'rgba(0,0,0,0.8)',
+            padding: '0.75rem 1.5rem',
+            borderRadius: '50px',
+            zIndex: 20
+          }}>
+            <button 
+              onClick={toggleVideo}
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '50%',
+                border: 'none',
+                background: isVideoEnabled ? '#374151' : '#6b7280',
+                color: 'white',
+                cursor: 'pointer',
+                fontSize: '1.2rem'
+              }}
+            >
+              📹
+            </button>
+            
+            <button 
+              onClick={toggleAudio}
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '50%',
+                border: 'none',
+                background: isAudioEnabled ? '#374151' : '#6b7280',
+                color: 'white',
+                cursor: 'pointer',
+                fontSize: '1.2rem'
+              }}
+            >
+              🎤
+            </button>
+            
+            <button 
+              onClick={() => setChatOpen(!chatOpen)}
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '50%',
+                border: 'none',
+                background: chatOpen ? '#3b82f6' : '#374151',
+                color: 'white',
+                cursor: 'pointer',
+                fontSize: '1.2rem',
+                position: 'relative'
+              }}
+            >
+              💬
+              {unread > 0 && (
+                <span style={{
+                  position: 'absolute',
+                  top: '-5px',
+                  right: '-5px',
+                  background: '#ef4444',
+                  color: 'white',
+                  borderRadius: '50%',
+                  width: '20px',
+                  height: '20px',
+                  fontSize: '0.7rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  {unread}
+                </span>
+              )}
+            </button>
+            
+            <button 
+              onClick={() => _finishCall('patient')}
+              style={{
+                width: '56px',
+                height: '56px',
+                borderRadius: '50%',
+                border: 'none',
+                background: '#ef4444',
+                color: 'white',
+                cursor: 'pointer',
+                fontSize: '1.2rem'
+              }}
+            >
+              📞
+            </button>
+          </div>
+
+          {/* PANEL CHAT */}
+          {chatOpen && (
+            <div style={{
+              position: 'absolute',
+              right: '20px',
+              top: '20px',
+              bottom: '100px',
+              width: '300px',
+              background: 'rgba(20,20,30,0.95)',
+              borderRadius: '8px',
+              display: 'flex',
+              flexDirection: 'column',
+              border: '1px solid rgba(255,255,255,0.1)',
+              zIndex: 30
+            }}>
+              <div style={{
+                padding: '1rem',
+                borderBottom: '1px solid rgba(255,255,255,0.1)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}>
+                <span style={{ color: 'white', fontWeight: 'bold' }}>Chat</span>
+                <button 
+                  onClick={() => setChatOpen(false)}
+                  style={{ 
+                    background: 'none', 
+                    border: 'none', 
+                    color: 'white', 
+                    cursor: 'pointer',
+                    fontSize: '1.2rem'
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+              
+              <div style={{
+                flex: 1,
+                overflowY: 'auto',
+                padding: '1rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.5rem'
+              }}>
+                {chatMessages.length === 0 ? (
+                  <p style={{ color: 'rgba(255,255,255,0.5)', textAlign: 'center' }}>
+                    Aucun message
+                  </p>
+                ) : (
+                  chatMessages.map((msg, i) => (
+                    <div
+                      key={i}
+                      style={{
+                        alignSelf: msg.sender === 'patient' ? 'flex-end' : 'flex-start',
+                        maxWidth: '80%',
+                        padding: '0.5rem 0.75rem',
+                        borderRadius: '8px',
+                        background: msg.sender === 'patient' ? '#3b82f6' : 'rgba(255,255,255,0.1)',
+                        color: 'white',
+                        fontSize: '0.9rem'
+                      }}
+                    >
                       {msg.sender !== 'patient' && (
-                        <div className="pc-msg-sender">{msg.senderLabel}</div>
+                        <div style={{ fontSize: '0.7rem', opacity: 0.7, marginBottom: '0.2rem' }}>
+                          {msg.senderLabel}
+                        </div>
                       )}
                       {msg.text}
                     </div>
-                  ))}
-                  <div ref={chatEndRef} />
-                </div>
-                <div className="pc-chat-footer">
-                  <input
-                    className="pc-chat-input"
-                    value={chatInput}
-                    onChange={e => setChatInput(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && sendChat()}
-                    placeholder="Écrire un message..."
-                  />
-                  <button className="pc-chat-send" onClick={sendChat}>
-                    <i className="fas fa-paper-plane"></i>
-                  </button>
-                </div>
+                  ))
+                )}
+                <div ref={chatEndRef} />
               </div>
-            )}
-
-            {/* Contrôles */}
-            <div className="pc-controls">
-              <button className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`} onClick={toggleVideo}>
-                <i className={`fas fa-video${!isVideoEnabled ? '-slash' : ''}`}></i>
-              </button>
-              <button className={`pc-ctrl ${isAudioEnabled ? 'on' : 'off'}`} onClick={toggleAudio}>
-                <i className={`fas fa-microphone${!isAudioEnabled ? '-slash' : ''}`}></i>
-              </button>
-              <div className="pc-ctrl-wrap">
+              
+              <div style={{
+                padding: '1rem',
+                borderTop: '1px solid rgba(255,255,255,0.1)',
+                display: 'flex',
+                gap: '0.5rem'
+              }}>
+                <input
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && sendChat()}
+                  placeholder="Écrire un message..."
+                  style={{
+                    flex: 1,
+                    padding: '0.5rem',
+                    borderRadius: '4px',
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    background: 'rgba(255,255,255,0.1)',
+                    color: 'white',
+                    outline: 'none'
+                  }}
+                />
                 <button
-                  className={`pc-ctrl ${chatOpen ? 'chat-active' : 'on'}`}
-                  onClick={() => { setChatOpen(!chatOpen); setUnread(0); }}
+                  onClick={sendChat}
+                  style={{
+                    padding: '0.5rem 1rem',
+                    background: '#3b82f6',
+                    border: 'none',
+                    borderRadius: '4px',
+                    color: 'white',
+                    cursor: 'pointer'
+                  }}
                 >
-                  <i className="fas fa-comments"></i>
+                  Envoyer
                 </button>
-                {unread > 0 && <span className="pc-unread">{unread}</span>}
-              </div>
-              <button className="pc-ctrl end" onClick={() => _finishCall('patient')}>
-                <i className="fas fa-phone-slash"></i>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* RÉSUMÉ POST-CONSULTATION */}
-        {callStatus === 'ended' && callSummary && (
-          <div className="pc-summary">
-            <div className="pc-sum-head">
-              <div className="pc-sum-icon">✅</div>
-              <h3 style={{ margin: 0, fontSize: '1.25rem', color: '#111827' }}>
-                Consultation terminée
-              </h3>
-              {callSummary.doctor && (
-                <p style={{ color: '#6B7280', margin: '.25rem 0 0', fontSize: '.88rem' }}>
-                  avec Dr. {callSummary.doctor.firstname} {callSummary.doctor.lastname}
-                </p>
-              )}
-            </div>
-
-            <div className="pc-sum-grid">
-              <div className="pc-sum-card">
-                <div className="lbl">Durée</div>
-                <div className="val">{formatDuration(callSummary.duration)}</div>
-              </div>
-              <div className="pc-sum-card">
-                <div className="lbl">Spécialité</div>
-                <div className="val" style={{ fontSize: '.88rem' }}>
-                  {callSummary.doctor?.speciality || '—'}
-                </div>
               </div>
             </div>
+          )}
+        </div>
+      )}
 
-            <div className="pc-info-box">
-              <i className="fas fa-info-circle" style={{ marginRight: '.5rem' }}></i>
-              Votre médecin peut vous envoyer une ordonnance dans votre espace documents.
-            </div>
-
-            <div className="pc-sum-actions">
-              {setActiveTab && (
-                <button className="pc-sum-btn primary" onClick={() => { reset(); setActiveTab('dashboard'); }}>
-                  <i className="fas fa-home"></i> Tableau de bord
-                </button>
-              )}
-              {setActiveTab && (
-                <button className="pc-sum-btn secondary" onClick={() => { reset(); setActiveTab('prescriptions'); }}>
-                  <i className="fas fa-prescription"></i> Mes ordonnances
-                </button>
-              )}
-              {setActiveTab && (
-                <button className="pc-sum-btn secondary" onClick={() => { reset(); setActiveTab('documents'); }}>
-                  <i className="fas fa-folder-open"></i> Mes documents
-                </button>
-              )}
-              <button className="pc-sum-btn secondary" onClick={reset}>Fermer</button>
-            </div>
-          </div>
-        )}
-      </div>
-    </>
+      {/* RÉSUMÉ POST-CONSULTATION */}
+      {callStatus === 'ended' && callSummary && (
+        <div style={{
+          background: 'white',
+          borderRadius: '8px',
+          padding: '2rem',
+          textAlign: 'center',
+          maxWidth: '400px',
+          margin: '2rem auto'
+        }}>
+          <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>✅</div>
+          <h3>Consultation terminée</h3>
+          {callSummary.doctor && (
+            <p>Avec Dr. {callSummary.doctor.firstname} {callSummary.doctor.lastname}</p>
+          )}
+          <p>Durée: {formatDuration(callSummary.duration)}</p>
+          <button
+            onClick={reset}
+            style={{
+              background: '#3b82f6',
+              color: 'white',
+              border: 'none',
+              padding: '0.5rem 1rem',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              marginTop: '1rem'
+            }}
+          >
+            Fermer
+          </button>
+        </div>
+      )}
+    </div>
   );
 };
 

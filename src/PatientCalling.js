@@ -1,5 +1,11 @@
-// PatientCalling.js - VERSION PROFESSIONNELLE (style Zoom)
-// Design inspiré des apps de téléconsultation
+// PatientCalling.js
+// ⚠️  RÈGLE ABSOLUE : Ne jamais toucher à la section LOGIQUE (avant le return).
+//     Seul le JSX du return peut être modifié pour le design.
+//     Les 3 lignes critiques dans startCall sont intentionnelles :
+//       1. pc.onicecandidate = ... (réécrit après createPeerConnection)
+//       2. await new Promise(resolve => setTimeout(resolve, 2000))  ← délai ICE obligatoire
+//       3. offer: pc.localDescription  (pas la variable offer)
+
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -38,7 +44,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const [callSummary,   setCallSummary]   = useState(null);
   const [waitStep,      setWaitStep]      = useState(0);
   const [timeoutPct,    setTimeoutPct]    = useState(100);
-  const [chatOpen,      setChatOpen]      = useState(false);
+  const [panel,         setPanel]         = useState(null); // null | 'chat'
   const [chatMessages,  setChatMessages]  = useState([]);
   const [chatInput,     setChatInput]     = useState('');
   const [unread,        setUnread]        = useState(0);
@@ -46,15 +52,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const timeoutRef      = useRef(null);
   const progressRef     = useRef(null);
   const candidateCountRef = useRef(0);
-  
-  // 📱 Détection mobile pour adapter la résolution
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
-  
-  useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth < 768);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   // ─── CORRECTION VIDÉO : ne pas modifier ───────────────────────────────────
   useEffect(() => {
@@ -141,10 +138,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
     onMessageRef.current = (msg) => {
       if (msg.type === 'chat') {
         setChatMessages(prev => [...prev, msg]);
-        if (!chatOpen) setUnread(n => n + 1);
+        if (panel !== 'chat') setUnread(n => n + 1);
       }
     };
-  }, [chatOpen]);
+  }, [panel]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -202,24 +199,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
     candidateCountRef.current = 0;
 
     try {
-      // 📹 Résolution adaptative (comme Zoom)
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: { ideal: isMobile ? 640 : 1280 },
-          height: { ideal: isMobile ? 360 : 720 },
-          frameRate: { ideal: 30, max: 30 }
-        },
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        }
-      });
-      
-      localStreamRef.current = stream;
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = stream;
-      }
+      const stream = await getLocalStream();
 
       const pc = createPeerConnection(`room_${appointment._id}`, { isInitiator: true });
       if (!pc) throw new Error('Échec création PeerConnection');
@@ -256,7 +236,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
       setCallStatus('idle');
       setCurrentCall(null);
     }
-  }, [createPeerConnection, socketRef, startTimers, clearTimers, cleanupCall, isMobile]);
+  }, [getLocalStream, createPeerConnection, socketRef, startTimers, clearTimers, cleanupCall]);
 
   const _finishCall = useCallback((initiator = 'patient') => {
     clearTimers();
@@ -267,7 +247,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
     setCallSummary({ duration, doctor: currentCall?.doctor });
     setCallStatus('ended');
     setCurrentCall(null);
-    setChatOpen(false);
+    setPanel(null);
     setUnread(0);
   }, [currentCall, clearTimers, endCallAndNotify]);
 
@@ -285,685 +265,281 @@ const PatientCalling = ({ setActiveTab = null }) => {
     if (sendMessage(msg)) { setChatMessages(prev => [...prev, msg]); setChatInput(''); }
   }, [chatInput, sendMessage]);
 
+  const openPanel = useCallback((p) => {
+    setPanel(prev => prev === p ? null : p);
+    if (p === 'chat') setUnread(0);
+  }, []);
+
   const reset = useCallback(() => {
     setCallSummary(null);
     setCallStatus('idle');
     setChatMessages([]);
   }, []);
 
+  const isAppointmentSoon = (date) => {
+    const diff = (new Date(date) - new Date()) / 60000;
+    return diff >= -10 && diff <= 10;
+  };
+
   // ─────────────────────────────────────────────────────────────────────────
-  // RENDER — section modifiable
+  // RENDER — seule section modifiable pour le design
   // ─────────────────────────────────────────────────────────────────────────
   return (
     <>
       <style>{`
-        .pc-root { 
-          font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-          min-height: 500px;
-          background: #f8fafc;
-        }
+        .pc-root { font-family:'Inter',-apple-system,sans-serif; min-height:500px; }
 
         /* Erreur */
-        .pc-error { 
-          background: #FEF2F2;
-          border-left: 4px solid #EF4444;
-          color: #DC2626;
-          padding: 0.875rem 1rem;
-          border-radius: 10px;
-          margin-bottom: 1.25rem;
-          font-size: 0.875rem;
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-        }
+        .pc-error { background:#FEF2F2; border-left:4px solid #EF4444; color:#DC2626;
+          padding:.875rem 1rem; border-radius:10px; margin-bottom:1.25rem;
+          font-size:.875rem; display:flex; align-items:center; gap:.5rem; }
 
         /* En-tête idle */
-        .pc-header { 
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: 1.5rem;
-        }
-        .pc-header h4 { 
-          margin: 0;
-          font-size: 1.1rem;
-          font-weight: 600;
-          color: #0f172a;
-        }
-        .pc-btn-refresh { 
-          background: white;
-          border: 1px solid #e2e8f0;
-          border-radius: 8px;
-          padding: 0.4rem 0.8rem;
-          font-size: 0.78rem;
-          color: #475569;
-          cursor: pointer;
-          transition: all 0.2s;
-          box-shadow: 0 1px 2px rgba(0,0,0,0.05);
-        }
-        .pc-btn-refresh:hover { 
-          background: #f8fafc;
-          border-color: #94a3b8;
-        }
+        .pc-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; }
+        .pc-header h4 { margin:0; font-size:1.05rem; font-weight:700; color:#111827; }
+        .pc-btn-refresh { background:none; border:1px solid #E5E7EB; border-radius:8px;
+          padding:.4rem .8rem; font-size:.78rem; color:#6B7280; cursor:pointer; transition:all .2s; }
+        .pc-btn-refresh:hover { background:#F9FAFB; border-color:#D1D5DB; }
 
         /* Grille RDV */
-        .pc-grid { 
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-          gap: 1.25rem;
-        }
+        .pc-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:1.25rem; }
 
         /* Carte RDV */
-        .pc-card { 
-          background: white;
-          border: 1px solid #e2e8f0;
-          border-radius: 16px;
-          padding: 1.25rem;
-          box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
-          transition: all 0.3s;
-        }
-        .pc-card.soon { 
-          border-color: #10B981;
-          background: linear-gradient(160deg, #f0fdf4 0%, white 60%);
-          box-shadow: 0 4px 12px rgba(16,185,129,0.15);
-        }
-        .pc-card:not(.soon) { 
-          opacity: 0.7;
-        }
-        .pc-doc-row { 
-          display: flex;
-          align-items: center;
-          gap: 0.875rem;
-          margin-bottom: 0.875rem;
-        }
-        .pc-avatar { 
-          width: 52px;
-          height: 52px;
-          border-radius: 50%;
-          flex-shrink: 0;
-          background: linear-gradient(135deg, #3B82F6, #1D4ED8);
-          color: white;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-weight: 600;
-          font-size: 1.2rem;
-        }
-        .pc-doc-name { 
-          margin: 0;
-          font-weight: 600;
-          font-size: 0.95rem;
-          color: #0f172a;
-        }
-        .pc-doc-spec { 
-          margin: 0.15rem 0 0;
-          font-size: 0.78rem;
-          color: #64748b;
-        }
-        .pc-apt-date { 
-          display: flex;
-          align-items: center;
-          gap: 0.45rem;
-          font-size: 0.78rem;
-          color: #64748b;
-          margin-bottom: 0.875rem;
-        }
-        .pc-badge-soon { 
-          display: flex;
-          align-items: center;
-          gap: 0.4rem;
-          background: #ECFDF5;
-          color: #065F46;
-          border-radius: 8px;
-          padding: 0.4rem 0.7rem;
-          font-size: 0.78rem;
-          font-weight: 600;
-          margin-bottom: 0.875rem;
-        }
-        .pc-btn-call { 
-          width: 100%;
-          padding: 0.75rem;
-          border-radius: 10px;
-          border: none;
-          font-weight: 600;
-          font-size: 0.875rem;
-          cursor: pointer;
-          transition: all 0.2s;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 0.5rem;
-        }
-        .pc-btn-call.active { 
-          background: linear-gradient(135deg, #10B981, #059669);
-          color: white;
-        }
-        .pc-btn-call.active:hover { 
-          transform: translateY(-2px);
-          box-shadow: 0 6px 16px rgba(16,185,129,0.35);
-        }
-        .pc-btn-call:disabled { 
-          background: #f1f5f9;
-          color: #94a3b8;
-          cursor: not-allowed;
-        }
+        .pc-card { background:white; border:2px solid #E5E7EB; border-radius:16px;
+          padding:1.25rem; box-shadow:0 2px 8px rgba(0,0,0,.05); transition:all .3s; }
+        .pc-card.soon { border-color:#10B981; background:linear-gradient(160deg,#F0FDF4 0%,white 60%); }
+        .pc-card:not(.soon) { opacity:.65; }
+        .pc-doc-row { display:flex; align-items:center; gap:.875rem; margin-bottom:.875rem; }
+        .pc-avatar { width:52px; height:52px; border-radius:50%; flex-shrink:0;
+          background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white;
+          display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1.3rem; }
+        .pc-doc-name { margin:0; font-weight:700; font-size:.95rem; color:#111827; }
+        .pc-doc-spec { margin:.15rem 0 0; font-size:.78rem; color:#6B7280; }
+        .pc-apt-date { display:flex; align-items:center; gap:.45rem; font-size:.78rem;
+          color:#6B7280; margin-bottom:.875rem; }
+        .pc-badge-soon { display:flex; align-items:center; gap:.4rem; background:#ECFDF5;
+          color:#065F46; border-radius:8px; padding:.4rem .7rem; font-size:.78rem;
+          font-weight:600; margin-bottom:.875rem; }
+        .pc-btn-call { width:100%; padding:.75rem; border-radius:10px; border:none;
+          font-weight:600; font-size:.875rem; cursor:pointer; transition:all .2s;
+          display:flex; align-items:center; justify-content:center; gap:.5rem; }
+        .pc-btn-call.active { background:linear-gradient(135deg,#10B981,#059669); color:white; }
+        .pc-btn-call.active:hover { transform:translateY(-2px); box-shadow:0 6px 16px rgba(16,185,129,.35); }
+        .pc-btn-call:disabled { background:#F3F4F6; color:#9CA3AF; cursor:not-allowed; }
 
         /* Vide / loading */
-        .pc-empty { 
-          text-align: center;
-          padding: 3.5rem 1rem;
-          color: #94a3b8;
-        }
-        .pc-empty-icon { 
-          font-size: 3rem;
-          margin-bottom: 0.75rem;
-        }
-        .pc-spinner { 
-          width: 28px;
-          height: 28px;
-          border: 3px solid rgba(0,0,0,0.1);
-          border-top-color: #3B82F6;
-          border-radius: 50%;
-          animation: pcSpin 1s linear infinite;
-          margin: 0 auto 0.75rem;
-        }
-        @keyframes pcSpin { to { transform: rotate(360deg); } }
+        .pc-empty { text-align:center; padding:3.5rem 1rem; color:#9CA3AF; }
+        .pc-empty-icon { font-size:2.8rem; margin-bottom:.75rem; }
+        .pc-spinner { width:28px; height:28px; border:3px solid rgba(0,0,0,.1);
+          border-top-color:#3B82F6; border-radius:50%;
+          animation:pcSpin 1s linear infinite; margin:0 auto .75rem; }
+        @keyframes pcSpin { to { transform:rotate(360deg) } }
 
         /* Salle d'attente */
-        .pc-wait-wrap { 
-          background: linear-gradient(135deg, #0F172A, #1E3A5F);
-          border-radius: 16px;
-          min-height: 480px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 2rem;
-        }
-        .pc-wait-inner { 
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: 1.5rem;
-          text-align: center;
-        }
-        .pc-wait-avatar { 
-          width: 96px;
-          height: 96px;
-          border-radius: 50%;
-          flex-shrink: 0;
-          background: linear-gradient(135deg, #3B82F6, #1D4ED8);
-          color: white;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-weight: 600;
-          font-size: 2.2rem;
-          animation: pcPulse 2s ease-out infinite;
-        }
+        .pc-wait-wrap { background:linear-gradient(135deg,#0F172A,#1E3A5F);
+          border-radius:16px; min-height:480px; display:flex;
+          align-items:center; justify-content:center; padding:2rem; }
+        .pc-wait-inner { display:flex; flex-direction:column; align-items:center; gap:1.5rem; text-align:center; }
+        .pc-wait-avatar { width:96px; height:96px; border-radius:50%; flex-shrink:0;
+          background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white;
+          display:flex; align-items:center; justify-content:center;
+          font-weight:700; font-size:2.2rem;
+          animation:pcPulse 2s ease-out infinite; }
         @keyframes pcPulse {
-          0%   { box-shadow: 0 0 0 0 rgba(59,130,246,0.5); }
-          70%  { box-shadow: 0 0 0 22px rgba(59,130,246,0); }
-          100% { box-shadow: 0 0 0 0 rgba(59,130,246,0); }
+          0%   { box-shadow:0 0 0 0 rgba(59,130,246,.5); }
+          70%  { box-shadow:0 0 0 22px rgba(59,130,246,0); }
+          100% { box-shadow:0 0 0 0 rgba(59,130,246,0); }
         }
-        .pc-wait-name { 
-          color: white;
-          font-weight: 600;
-          font-size: 1.1rem;
-          margin: 0;
-        }
-        .pc-wait-spec { 
-          color: rgba(255,255,255,0.55);
-          font-size: 0.8rem;
-          margin: 0.2rem 0 0;
-        }
-        .pc-steps { 
-          display: flex;
-          flex-direction: column;
-          gap: 0.5rem;
-          width: 100%;
-          max-width: 270px;
-        }
-        .pc-step { 
-          display: flex;
-          align-items: center;
-          gap: 0.65rem;
-          padding: 0.5rem 0.75rem;
-          border-radius: 8px;
-          font-size: 0.8rem;
-          font-weight: 500;
-        }
-        .pc-step.done    { 
-          background: rgba(16,185,129,0.2);
-          color: #6EE7B7;
-        }
-        .pc-step.current { 
-          background: rgba(59,130,246,0.2);
-          color: #93C5FD;
-          animation: pcBlink 1.5s ease infinite;
-        }
-        .pc-step.pending { 
-          background: rgba(255,255,255,0.06);
-          color: rgba(255,255,255,0.3);
-        }
-        @keyframes pcBlink { 
-          0%,100% { opacity: 1; }
-          50%     { opacity: 0.5; }
-        }
-        .pc-timeout-row { 
-          display: flex;
-          justify-content: space-between;
-          width: 100%;
-          max-width: 270px;
-          font-size: 0.7rem;
-          color: rgba(255,255,255,0.4);
-          margin-bottom: 0.3rem;
-        }
-        .pc-timeout-bar { 
-          width: 100%;
-          max-width: 270px;
-          height: 4px;
-          background: rgba(255,255,255,0.12);
-          border-radius: 2px;
-          overflow: hidden;
-        }
-        .pc-timeout-fill { 
-          height: 100%;
-          background: linear-gradient(90deg, #10B981, #3B82F6);
-          border-radius: 2px;
-          transition: width 0.5s linear;
-        }
-        .pc-btn-cancel { 
-          padding: 0.6rem 1.75rem;
-          border-radius: 50px;
-          border: none;
-          background: rgba(239,68,68,0.2);
-          color: #FCA5A5;
-          cursor: pointer;
-          font-size: 0.82rem;
-          font-weight: 600;
-          transition: all 0.2s;
-        }
-        .pc-btn-cancel:hover { 
-          background: rgba(239,68,68,0.35);
-        }
+        .pc-wait-name { color:white; font-weight:700; font-size:1.1rem; margin:0; }
+        .pc-wait-spec { color:rgba(255,255,255,.55); font-size:.8rem; margin:.2rem 0 0; }
+        .pc-steps { display:flex; flex-direction:column; gap:.5rem; width:100%; max-width:270px; }
+        .pc-step { display:flex; align-items:center; gap:.65rem; padding:.5rem .75rem;
+          border-radius:8px; font-size:.8rem; font-weight:500; }
+        .pc-step.done    { background:rgba(16,185,129,.2); color:#6EE7B7; }
+        .pc-step.current { background:rgba(59,130,246,.2); color:#93C5FD; animation:pcBlink 1.5s ease infinite; }
+        .pc-step.pending { background:rgba(255,255,255,.06); color:rgba(255,255,255,.3); }
+        @keyframes pcBlink { 0%,100%{opacity:1} 50%{opacity:.5} }
+        .pc-timeout-row { display:flex; justify-content:space-between;
+          width:100%; max-width:270px; font-size:.7rem; color:rgba(255,255,255,.4); margin-bottom:.3rem; }
+        .pc-timeout-bar { width:100%; max-width:270px; height:4px;
+          background:rgba(255,255,255,.12); border-radius:2px; overflow:hidden; }
+        .pc-timeout-fill { height:100%; background:linear-gradient(90deg,#10B981,#3B82F6);
+          border-radius:2px; transition:width .5s linear; }
+        .pc-btn-cancel { padding:.6rem 1.75rem; border-radius:50px; border:none;
+          background:rgba(239,68,68,.2); color:#FCA5A5; cursor:pointer;
+          font-size:.82rem; font-weight:600; transition:all .2s; }
+        .pc-btn-cancel:hover { background:rgba(239,68,68,.35); }
 
-        /* ===== ZOOM-LIKE VIDEO LAYOUT ===== */
-        .pc-video-wrap { 
+        /* ══════════════════════════════════════════════════
+           VIDÉO — Layout type Zoom/DoctorCalling
+           ══════════════════════════════════════════════════ */
+
+        /* Conteneur principal : ratio 16/9, max 100% largeur */
+        .pc-video-wrap {
           position: relative;
           background: #0a0a0f;
           border-radius: 16px;
           overflow: hidden;
           width: 100%;
-          max-width: 1280px;
-          margin: 1rem auto 0;
-          aspect-ratio: 16 / 9;  /* Ratio professionnel 16:9 comme Zoom */
-          box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+          aspect-ratio: 16 / 9;
+          max-height: 70vh;
+          margin-top: 1rem;
         }
 
-        /* Vidéo distante (plein écran, object-fit: cover) */
-        .pc-video-remote { 
+        /* Vidéo distante : remplit tout le conteneur */
+        .pc-video-remote {
           width: 100%;
           height: 100%;
-          object-fit: cover;  /* Remplit l'espace sans déformation */
+          object-fit: cover;
           background: #111827;
           display: block;
         }
 
-        /* Miniature locale (comme Zoom) */
-        .pc-video-local { 
+        /* Miniature locale — coin bas droite, style Zoom */
+        .pc-video-local {
           position: absolute;
           bottom: 100px;
           right: 20px;
           z-index: 10;
-          width: 180px;
-          height: 101px;  /* 16:9 ratio */
-          border-radius: 8px;
+          width: 160px;
+          height: 90px;       /* 16:9 */
+          border-radius: 10px;
           object-fit: cover;
-          border: 2px solid rgba(255,255,255,0.8);
-          box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+          border: 2px solid rgba(255,255,255,.75);
+          box-shadow: 0 4px 16px rgba(0,0,0,.5);
           background: #1F2937;
           transform: scaleX(-1);
           display: block;
-          transition: all 0.2s;
         }
-        .pc-video-local:hover {
-          transform: scaleX(-1) scale(1.02);
-          border-color: #3B82F6;
-        }
-
-        /* Adaptation mobile */
-        @media (max-width: 768px) {
-          .pc-video-local { 
-            width: 120px;
-            height: 68px;  /* 16:9 ratio */
-            bottom: 80px;
-            right: 12px;
+        @media (max-width: 640px) {
+          .pc-video-local {
+            width: 100px;
+            height: 56px;     /* 16:9 */
+            bottom: 84px;
+            right: 10px;
           }
         }
 
-        /* Badge statut */
-        .pc-status-bar { 
-          position: absolute;
-          top: 16px;
-          left: 16px;
-          z-index: 20;
-          display: flex;
-          align-items: center;
-          gap: 0.45rem;
-          background: rgba(0,0,0,0.7);
-          color: white;
-          padding: 0.5rem 0.9rem;
-          border-radius: 50px;
-          font-size: 0.8rem;
-          font-weight: 500;
+        /* Barre statut haut gauche */
+        .pc-status-bar {
+          position: absolute; top: 16px; left: 16px; z-index: 20;
+          display: flex; align-items: center; gap: .45rem;
+          background: rgba(0,0,0,.72); color: white;
+          padding: .5rem .9rem; border-radius: 50px;
+          font-size: .8rem; font-weight: 600;
           backdrop-filter: blur(10px);
-          border: 1px solid rgba(255,255,255,0.2);
+          border: 1px solid rgba(255,255,255,.1);
         }
-        .pc-status-dot { 
-          width: 8px;
-          height: 8px;
-          border-radius: 50%;
-          background: #10B981;
-          flex-shrink: 0;
-        }
-        .pc-timer-val { 
-          background: rgba(255,255,255,0.15);
-          padding: 0.1rem 0.5rem;
-          border-radius: 20px;
-          font-variant-numeric: tabular-nums;
-        }
+        .pc-status-dot { width:8px; height:8px; border-radius:50%; background:#10B981; flex-shrink:0; }
+        .pc-timer-val { background:rgba(255,255,255,.15); padding:.1rem .5rem;
+          border-radius:20px; font-variant-numeric:tabular-nums; }
 
-        /* Contrôles (style Zoom) */
-        .pc-controls { 
-          position: absolute;
-          bottom: 20px;
-          left: 50%;
-          transform: translateX(-50%);
-          z-index: 20;
-          display: flex;
-          gap: 0.75rem;
-          background: rgba(30,30,40,0.9);
-          padding: 0.75rem 1.25rem;
-          border-radius: 50px;
-          backdrop-filter: blur(12px);
-          align-items: center;
-          border: 1px solid rgba(255,255,255,0.15);
-          box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+        /* Contrôles — identique à DoctorCalling */
+        .pc-controls {
+          position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+          z-index: 20; display: flex; gap: .75rem;
+          background: rgba(0,0,0,.8); padding: .85rem 1.5rem;
+          border-radius: 50px; backdrop-filter: blur(12px); align-items: center;
         }
-        .pc-ctrl { 
-          width: 48px;
-          height: 48px;
-          border-radius: 50%;
-          border: none;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 1.1rem;
-          transition: all 0.2s;
-          background: rgba(255,255,255,0.1);
-          color: white;
+        .pc-ctrl {
+          width: 48px; height: 48px; border-radius: 50%; border: none; cursor: pointer;
+          display: flex; align-items: center; justify-content: center;
+          font-size: 1.1rem; transition: all .2s;
         }
-        .pc-ctrl:hover { 
-          transform: scale(1.1);
-          background: rgba(255,255,255,0.2);
-        }
-        .pc-ctrl.off { 
-          background: #6B7280;
-          color: white;
-        }
-        .pc-ctrl.chat-on { 
-          background: #3B82F6;
-          color: white;
-        }
-        .pc-ctrl.end { 
-          background: #EF4444;
-          color: white;
-          width: 56px;
-          height: 56px;
-          font-size: 1.2rem;
-        }
-        .pc-ctrl-wrap { 
-          position: relative;
-        }
-        .pc-unread { 
-          position: absolute;
-          top: -4px;
-          right: -4px;
-          background: #EF4444;
-          color: white;
-          border-radius: 50%;
-          width: 17px;
-          height: 17px;
-          font-size: 0.62rem;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-weight: 700;
-        }
+        .pc-ctrl:hover { transform: scale(1.1); }
+        .pc-ctrl.on          { background:#374151; color:white; }
+        .pc-ctrl.off         { background:#6B7280; color:white; }
+        .pc-ctrl.panel-active{ background:#3B82F6; color:white; }
+        .pc-ctrl.end         { background:#EF4444; color:white; width:56px; height:56px; font-size:1.2rem; }
+        .pc-ctrl-wrap        { position:relative; }
+        .pc-unread           { position:absolute; top:-4px; right:-4px; background:#EF4444;
+          color:white; border-radius:50%; width:17px; height:17px; font-size:.62rem;
+          display:flex; align-items:center; justify-content:center; font-weight:700; }
 
-        /* Panel chat (comme DoctorCalling) */
-        .pc-chat-panel { 
-          position: absolute;
-          right: 0;
-          top: 0;
-          bottom: 0;
-          width: 280px;
-          z-index: 15;
-          background: rgba(20,25,35,0.98);
+        /* ══════════════════════════════════════════════════
+           PANEL LATÉRAL — identique à DoctorCalling
+           s'ouvre sur la droite en LONGUEUR (desktop)
+           bottom sheet sur mobile
+           ══════════════════════════════════════════════════ */
+        .pc-panel {
+          position: absolute; right: 0; top: 0; bottom: 0;
+          width: 290px; z-index: 15;
+          background: rgba(12,12,22,.96);
           backdrop-filter: blur(16px);
-          border-left: 1px solid rgba(255,255,255,0.1);
-          display: flex;
-          flex-direction: column;
-          box-shadow: -4px 0 20px rgba(0,0,0,0.3);
-          animation: slideIn 0.2s ease-out;
+          border-left: 1px solid rgba(255,255,255,.1);
+          display: flex; flex-direction: column;
+          animation: pcSlideIn .25s ease;
         }
-        @keyframes slideIn {
-          from { transform: translateX(100%); }
-          to   { transform: translateX(0); }
+        @keyframes pcSlideIn {
+          from { transform: translateX(100%); opacity: 0; }
+          to   { transform: translateX(0);    opacity: 1; }
         }
-
-        @media (max-width: 768px) {
-          .pc-chat-panel {
-            top: auto;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            width: 100%;
-            height: 45%;
+        @media (max-width: 640px) {
+          .pc-panel {
+            top: auto; left: 0; right: 0; bottom: 0;
+            width: 100%; height: 45%;
             border-left: none;
-            border-top: 1px solid rgba(255,255,255,0.2);
-            border-radius: 16px 16px 0 0;
+            border-top: 1px solid rgba(255,255,255,.2);
+            border-radius: 14px 14px 0 0;
+            animation: pcSlideUp .25s ease;
+          }
+          @keyframes pcSlideUp {
+            from { transform: translateY(100%); opacity: 0; }
+            to   { transform: translateY(0);    opacity: 1; }
           }
         }
 
-        .pc-chat-hdr { 
-          padding: 0.85rem 1rem;
-          flex-shrink: 0;
-          border-bottom: 1px solid rgba(255,255,255,0.1);
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-        }
-        .pc-chat-hdr-title { 
-          color: white;
-          font-weight: 600;
-          font-size: 0.82rem;
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-        }
-        .pc-chat-close { 
-          background: none;
-          border: none;
-          color: rgba(255,255,255,0.4);
-          cursor: pointer;
-          font-size: 1rem;
-          padding: 0.25rem;
-        }
-        .pc-chat-close:hover {
-          color: white;
-        }
-        .pc-chat-msgs { 
-          flex: 1;
-          overflow-y: auto;
-          padding: 0.75rem;
-          display: flex;
-          flex-direction: column;
-          gap: 0.5rem;
-        }
-        .pc-msg { 
-          max-width: 86%;
-          padding: 0.5rem 0.7rem;
-          border-radius: 12px;
-          font-size: 0.78rem;
-          line-height: 1.4;
-        }
-        .pc-msg.mine { 
-          align-self: flex-end;
-          background: #3B82F6;
-          color: white;
-          border-bottom-right-radius: 4px;
-        }
-        .pc-msg.theirs { 
-          align-self: flex-start;
-          background: rgba(255,255,255,0.1);
-          color: white;
-          border-bottom-left-radius: 4px;
-        }
-        .pc-msg-sender { 
-          font-size: 0.65rem;
-          opacity: 0.6;
-          margin-bottom: 0.2rem;
-          font-weight: 600;
-        }
-        .pc-chat-footer { 
-          display: flex;
-          gap: 0.5rem;
-          padding: 0.7rem;
-          border-top: 1px solid rgba(255,255,255,0.1);
+        /* En-tête panel */
+        .pc-panel-hdr {
+          display: flex; justify-content: space-between; align-items: center;
+          padding: .85rem 1rem;
+          border-bottom: 1px solid rgba(255,255,255,.1);
           flex-shrink: 0;
         }
-        .pc-chat-input { 
-          flex: 1;
-          background: rgba(255,255,255,0.1);
-          border: 1px solid rgba(255,255,255,0.2);
-          border-radius: 8px;
-          padding: 0.45rem 0.7rem;
-          color: white;
-          font-size: 0.78rem;
-          outline: none;
-        }
-        .pc-chat-input:focus {
-          border-color: #3B82F6;
-        }
-        .pc-chat-input::placeholder { 
-          color: rgba(255,255,255,0.3);
-        }
-        .pc-chat-send { 
-          background: #3B82F6;
-          border: none;
-          border-radius: 8px;
-          padding: 0.45rem 0.75rem;
-          color: white;
-          cursor: pointer;
-          font-size: 0.82rem;
-        }
-        .pc-chat-send:hover {
-          background: #2563eb;
-        }
+        .pc-panel-title { color: white; font-weight: 600; font-size: .82rem;
+          display: flex; align-items: center; gap: .45rem; }
+        .pc-panel-close { background: none; border: none; color: rgba(255,255,255,.4);
+          cursor: pointer; font-size: 1rem; padding: .2rem .5rem; transition: color .2s; }
+        .pc-panel-close:hover { color: white; }
 
-        /* Résumé */
-        .pc-summary { 
-          background: white;
-          border-radius: 16px;
-          padding: 2rem;
-          max-width: 520px;
-          margin: 2rem auto;
-          box-shadow: 0 8px 32px rgba(0,0,0,0.1);
-        }
-        .pc-sum-head { 
-          text-align: center;
-          margin-bottom: 1.5rem;
-        }
-        .pc-sum-icon { 
-          font-size: 3rem;
-          margin-bottom: 0.5rem;
-        }
-        .pc-sum-h3 { 
-          margin: 0;
-          font-size: 1.25rem;
-          font-weight: 700;
-          color: #0f172a;
-        }
-        .pc-sum-sub { 
-          margin: 0.3rem 0 0;
-          font-size: 0.88rem;
-          color: #64748b;
-        }
-        .pc-sum-grid { 
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 1rem;
-          margin-bottom: 1.25rem;
-        }
-        .pc-sum-card { 
-          background: #f8fafc;
-          border-radius: 10px;
-          padding: 0.875rem;
-          text-align: center;
-        }
-        .pc-sum-card .lbl { 
-          font-size: 0.7rem;
-          color: #64748b;
-          font-weight: 700;
-          text-transform: uppercase;
-          letter-spacing: 0.04em;
-        }
-        .pc-sum-card .val { 
-          font-size: 1.15rem;
-          font-weight: 700;
-          color: #0f172a;
-          margin-top: 0.25rem;
-        }
-        .pc-sum-info { 
-          background: #eff6ff;
-          border-radius: 10px;
-          padding: 0.875rem 1rem;
-          font-size: 0.82rem;
-          color: #1e40af;
-          margin-bottom: 1.25rem;
-        }
-        .pc-sum-actions { 
-          display: flex;
-          gap: 0.75rem;
-          flex-wrap: wrap;
-          justify-content: center;
-        }
-        .pc-sum-btn { 
-          padding: 0.65rem 1.2rem;
-          border-radius: 10px;
-          border: none;
-          cursor: pointer;
-          font-weight: 600;
-          font-size: 0.875rem;
-          transition: all 0.2s;
-          display: flex;
-          align-items: center;
-          gap: 0.4rem;
-        }
-        .pc-sum-btn.primary { 
-          background: linear-gradient(135deg, #3B82F6, #1D4ED8);
-          color: white;
-        }
-        .pc-sum-btn.secondary { 
-          background: #f1f5f9;
-          color: #334155;
-        }
-        .pc-sum-btn:hover { 
-          transform: translateY(-2px);
-          box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-        }
+        /* Messages chat */
+        .pc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem;
+          display:flex; flex-direction:column; gap:.5rem; }
+        .pc-msg { max-width:85%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem; }
+        .pc-msg.mine   { align-self:flex-end; background:#3B82F6; color:white; border-bottom-right-radius:3px; }
+        .pc-msg.theirs { align-self:flex-start; background:rgba(255,255,255,.1); color:white; border-bottom-left-radius:3px; }
+        .pc-msg-sender { font-size:.65rem; opacity:.65; margin-bottom:.2rem; font-weight:600; }
+
+        /* Pied de chat */
+        .pc-chat-footer { display:flex; gap:.5rem; padding:.7rem;
+          border-top:1px solid rgba(255,255,255,.1); flex-shrink:0; }
+        .pc-chat-input { flex:1; background:rgba(255,255,255,.1);
+          border:1px solid rgba(255,255,255,.2); border-radius:8px;
+          padding:.45rem .7rem; color:white; font-size:.78rem; outline:none; }
+        .pc-chat-input::placeholder { color:rgba(255,255,255,.35); }
+        .pc-chat-send { background:#3B82F6; border:none; border-radius:8px;
+          padding:.45rem .7rem; color:white; cursor:pointer; font-size:.82rem; transition: opacity .2s; }
+        .pc-chat-send:hover { opacity: .85; }
+
+        /* Résumé post-consultation */
+        .pc-summary { background:white; border-radius:16px; padding:2rem;
+          max-width:520px; margin:2rem auto; box-shadow:0 8px 32px rgba(0,0,0,.1); }
+        .pc-sum-head { text-align:center; margin-bottom:1.5rem; }
+        .pc-sum-icon { font-size:3rem; margin-bottom:.5rem; }
+        .pc-sum-h3   { margin:0; font-size:1.2rem; font-weight:700; color:#111827; }
+        .pc-sum-sub  { margin:.3rem 0 0; font-size:.85rem; color:#6B7280; }
+        .pc-sum-grid { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1.25rem; }
+        .pc-sum-card { background:#F8FAFC; border-radius:10px; padding:1rem; text-align:center; }
+        .pc-sum-card .lbl { font-size:.72rem; color:#6B7280; font-weight:600; text-transform:uppercase; }
+        .pc-sum-card .val { font-size:1.15rem; font-weight:700; color:#111827; margin-top:.25rem; }
+        .pc-sum-info { background:#F0F9FF; border-radius:10px; padding:.875rem 1rem;
+          margin-bottom:1.25rem; font-size:.82rem; color:#0C4A6E; }
+        .pc-sum-actions { display:flex; gap:.75rem; justify-content:center; flex-wrap:wrap; }
+        .pc-sum-btn { padding:.65rem 1.2rem; border-radius:10px; border:none; cursor:pointer;
+          font-weight:600; font-size:.875rem; transition:all .2s; }
+        .pc-sum-btn.primary   { background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white; }
+        .pc-sum-btn.secondary { background:#F3F4F6; color:#374151; }
+        .pc-sum-btn:hover { transform:translateY(-1px); box-shadow:0 4px 12px rgba(0,0,0,.1); }
       `}</style>
 
       <div className="pc-root">
@@ -974,13 +550,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
           </div>
         )}
 
-        {/* ══ IDLE — liste des rendez-vous ══ */}
+        {/* ══ IDLE — liste des RDV ══ */}
         {callStatus === 'idle' && !callSummary && (
           <>
             <div className="pc-header">
               <h4>
                 <i className="fas fa-calendar-check" style={{ color:'#3B82F6', marginRight:'.5rem' }}></i>
-                Mes consultations
+                Mes consultations à venir
               </h4>
               <button className="pc-btn-refresh" onClick={fetchAppointments}>
                 <i className="fas fa-sync-alt"></i> Actualiser
@@ -990,21 +566,22 @@ const PatientCalling = ({ setActiveTab = null }) => {
             {isLoading ? (
               <div style={{ textAlign:'center', padding:'3rem' }}>
                 <div className="pc-spinner"></div>
-                <p style={{ margin:0, color:'#94a3b8', fontSize:'.875rem' }}>Chargement...</p>
+                <p style={{ color:'#9CA3AF', margin:0, fontSize:'.875rem' }}>Chargement...</p>
               </div>
             ) : appointments.length === 0 ? (
               <div className="pc-empty">
                 <div className="pc-empty-icon">📅</div>
                 <p style={{ margin:0, fontSize:'.9rem' }}>Aucun rendez-vous à venir</p>
-                <p style={{ margin:'.4rem 0 0', fontSize:'.78rem' }}>Prenez rendez-vous pour accéder à la téléconsultation.</p>
+                <p style={{ margin:'.35rem 0 0', fontSize:'.78rem', color:'#D1D5DB' }}>
+                  Prenez un rendez-vous pour accéder à la téléconsultation.
+                </p>
               </div>
             ) : (
               <div className="pc-grid">
                 {appointments.map(apt => {
-                  const diff = (new Date(apt.date) - new Date()) / 60000;
-                  const soon = diff >= -10 && diff <= 10;
+                  const soon = isAppointmentSoon(apt.date);
                   return (
-                    <div key={apt._id} className={`pc-card${soon ? ' soon' : ''}`}>
+                    <div key={apt._id} className={`pc-card ${soon ? 'soon' : ''}`}>
                       <div className="pc-doc-row">
                         <div className="pc-avatar">
                           {apt.doctor.firstname?.[0]}{apt.doctor.lastname?.[0]}
@@ -1023,12 +600,11 @@ const PatientCalling = ({ setActiveTab = null }) => {
                       </div>
                       {soon && (
                         <div className="pc-badge-soon">
-                          <i className="fas fa-check-circle"></i>
-                          Consultation disponible maintenant
+                          <i className="fas fa-check-circle"></i> Disponible maintenant
                         </div>
                       )}
                       <button
-                        className={`pc-btn-call${soon ? ' active' : ''}`}
+                        className={`pc-btn-call ${soon ? 'active' : ''}`}
                         onClick={() => startCall(apt.doctor, apt)}
                         disabled={!soon}
                       >
@@ -1057,13 +633,24 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
               <div className="pc-steps">
                 {[
-                  { label:'Notification envoyée',  state: waitStep > 0 ? 'done' : 'current'  },
-                  { label:'Médecin averti',          state: waitStep > 1 ? 'done' : waitStep === 1 ? 'current' : 'pending' },
-                  { label:'Connexion en cours...',   state: waitStep >= 2 ? 'current' : 'pending' },
-                ].map((s, i) => (
-                  <div key={i} className={`pc-step ${s.state}`}>
-                    <i className={`fas fa-${s.state === 'done' ? 'check-circle' : s.state === 'current' ? 'circle-notch fa-spin' : 'circle'}`}></i>
-                    {s.label}
+                  { label:'Notification envoyée',  done: waitStep >= 0, active: waitStep === 0 },
+                  { label:'Médecin averti',          done: waitStep >= 1, active: waitStep === 1 },
+                  { label:'Connexion en cours...',   done: waitStep >= 2, active: waitStep === 2 },
+                ].map((step, i) => (
+                  <div
+                    key={i}
+                    className={`pc-step ${
+                      step.done && !step.active ? 'done'
+                      : step.active ? 'current'
+                      : 'pending'
+                    }`}
+                  >
+                    <i className={`fas ${
+                      step.done && !step.active ? 'fa-check-circle'
+                      : step.active ? 'fa-spinner fa-spin'
+                      : 'fa-clock'
+                    }`}></i>
+                    {step.label}
                   </div>
                 ))}
               </div>
@@ -1079,47 +666,36 @@ const PatientCalling = ({ setActiveTab = null }) => {
               </div>
 
               <button className="pc-btn-cancel" onClick={cancelCall}>
-                <i className="fas fa-phone-slash"></i> Annuler l'appel
+                <i className="fas fa-phone-slash"></i> Annuler
               </button>
             </div>
           </div>
         )}
 
-        {/* ══ CONNECTED — écran vidéo style Zoom ══ */}
+        {/* ══ CONNECTED — écran vidéo style Zoom / DoctorCalling ══ */}
         {callStatus === 'connected' && (
           <div className="pc-video-wrap">
-            {/* Vidéo distante (plein écran) */}
-            <video 
-              ref={remoteVideoRef} 
-              autoPlay 
-              playsInline 
-              className="pc-video-remote" 
-            />
-            
-            {/* Miniature locale (comme Zoom) */}
-            <video 
-              ref={localVideoRef}  
-              autoPlay 
-              playsInline 
-              muted 
-              className="pc-video-local" 
-            />
+            {/* Vidéo distante plein écran */}
+            <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
 
-            {/* Badge statut */}
+            {/* Miniature locale 16:9 */}
+            <video ref={localVideoRef}  autoPlay playsInline muted className="pc-video-local" />
+
+            {/* Statut haut gauche */}
             <div className="pc-status-bar">
               <div className="pc-status-dot"></div>
               <span>En consultation</span>
               <span className="pc-timer-val">{formatDuration(callDuration)}</span>
             </div>
 
-            {/* Panel chat (à droite comme DoctorCalling) */}
-            {chatOpen && (
-              <div className="pc-chat-panel">
-                <div className="pc-chat-hdr">
-                  <span className="pc-chat-hdr-title">
+            {/* Panel latéral (chat) — s'ouvre en longueur à droite */}
+            {panel === 'chat' && (
+              <div className="pc-panel">
+                <div className="pc-panel-hdr">
+                  <span className="pc-panel-title">
                     <i className="fas fa-comments"></i> Chat
                   </span>
-                  <button className="pc-chat-close" onClick={() => setChatOpen(false)}>✕</button>
+                  <button className="pc-panel-close" onClick={() => setPanel(null)}>✕</button>
                 </div>
                 <div className="pc-chat-msgs">
                   {chatMessages.length === 0 && (
@@ -1150,24 +726,40 @@ const PatientCalling = ({ setActiveTab = null }) => {
               </div>
             )}
 
-            {/* Contrôles */}
+            {/* Barre de contrôles — identique à DoctorCalling */}
             <div className="pc-controls">
-              <button className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`} onClick={toggleVideo}>
+              <button
+                className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`}
+                onClick={toggleVideo}
+                title={isVideoEnabled ? 'Couper caméra' : 'Activer caméra'}
+              >
                 <i className={`fas fa-video${!isVideoEnabled ? '-slash' : ''}`}></i>
               </button>
-              <button className={`pc-ctrl ${isAudioEnabled ? 'on' : 'off'}`} onClick={toggleAudio}>
+
+              <button
+                className={`pc-ctrl ${isAudioEnabled ? 'on' : 'off'}`}
+                onClick={toggleAudio}
+                title={isAudioEnabled ? 'Couper micro' : 'Activer micro'}
+              >
                 <i className={`fas fa-microphone${!isAudioEnabled ? '-slash' : ''}`}></i>
               </button>
+
               <div className="pc-ctrl-wrap">
                 <button
-                  className={`pc-ctrl ${chatOpen ? 'chat-on' : 'on'}`}
-                  onClick={() => { setChatOpen(o => !o); setUnread(0); }}
+                  className={`pc-ctrl ${panel === 'chat' ? 'panel-active' : 'on'}`}
+                  onClick={() => openPanel('chat')}
+                  title="Chat"
                 >
                   <i className="fas fa-comments"></i>
                 </button>
                 {unread > 0 && <span className="pc-unread">{unread}</span>}
               </div>
-              <button className="pc-ctrl end" onClick={() => _finishCall('patient')}>
+
+              <button
+                className="pc-ctrl end"
+                onClick={() => _finishCall('patient')}
+                title="Terminer"
+              >
                 <i className="fas fa-phone-slash"></i>
               </button>
             </div>

@@ -284,6 +284,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
   // ─────────────────────────────────────────────────────────────────────────
   // RENDER — seule section modifiable pour le design
   // ─────────────────────────────────────────────────────────────────────────
+  // RENDER — seule section modifiable pour le design
+  // ─────────────────────────────────────────────────────────────────────────
   return (
     <>
       <style>{`
@@ -294,17 +296,15 @@ const PatientCalling = ({ setActiveTab = null }) => {
           padding:.875rem 1rem; border-radius:10px; margin-bottom:1.25rem;
           font-size:.875rem; display:flex; align-items:center; gap:.5rem; }
 
-        /* En-tête idle */
+        /* ── En-tête idle ── */
         .pc-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; }
         .pc-header h4 { margin:0; font-size:1.05rem; font-weight:700; color:#111827; }
         .pc-btn-refresh { background:none; border:1px solid #E5E7EB; border-radius:8px;
           padding:.4rem .8rem; font-size:.78rem; color:#6B7280; cursor:pointer; transition:all .2s; }
         .pc-btn-refresh:hover { background:#F9FAFB; border-color:#D1D5DB; }
 
-        /* Grille RDV */
+        /* ── Grille RDV ── */
         .pc-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:1.25rem; }
-
-        /* Carte RDV */
         .pc-card { background:white; border:2px solid #E5E7EB; border-radius:16px;
           padding:1.25rem; box-shadow:0 2px 8px rgba(0,0,0,.05); transition:all .3s; }
         .pc-card.soon { border-color:#10B981; background:linear-gradient(160deg,#F0FDF4 0%,white 60%); }
@@ -327,24 +327,23 @@ const PatientCalling = ({ setActiveTab = null }) => {
         .pc-btn-call.active:hover { transform:translateY(-2px); box-shadow:0 6px 16px rgba(16,185,129,.35); }
         .pc-btn-call:disabled { background:#F3F4F6; color:#9CA3AF; cursor:not-allowed; }
 
-        /* Vide / loading */
+        /* ── Vide / loading ── */
         .pc-empty { text-align:center; padding:3.5rem 1rem; color:#9CA3AF; }
         .pc-empty-icon { font-size:2.8rem; margin-bottom:.75rem; }
-        .pc-spinner { width:28px; height:28px; border:3px solid rgba(0,0,0,.1);
+        .pc-spinner-sm { width:28px; height:28px; border:3px solid rgba(0,0,0,.1);
           border-top-color:#3B82F6; border-radius:50%;
           animation:pcSpin 1s linear infinite; margin:0 auto .75rem; }
         @keyframes pcSpin { to { transform:rotate(360deg) } }
 
-        /* Salle d'attente */
+        /* ── Salle d'attente ── */
         .pc-wait-wrap { background:linear-gradient(135deg,#0F172A,#1E3A5F);
           border-radius:16px; min-height:480px; display:flex;
           align-items:center; justify-content:center; padding:2rem; }
         .pc-wait-inner { display:flex; flex-direction:column; align-items:center; gap:1.5rem; text-align:center; }
-        .pc-wait-avatar { width:96px; height:96px; border-radius:50%; flex-shrink:0;
+        .pc-wait-avatar { width:96px; height:96px; border-radius:50%;
           background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white;
           display:flex; align-items:center; justify-content:center;
-          font-weight:700; font-size:2.2rem;
-          animation:pcPulse 2s ease-out infinite; }
+          font-weight:700; font-size:2.2rem; animation:pcPulse 2s ease-out infinite; }
         @keyframes pcPulse {
           0%   { box-shadow:0 0 0 0 rgba(59,130,246,.5); }
           70%  { box-shadow:0 0 0 22px rgba(59,130,246,0); }
@@ -370,154 +369,76 @@ const PatientCalling = ({ setActiveTab = null }) => {
           font-size:.82rem; font-weight:600; transition:all .2s; }
         .pc-btn-cancel:hover { background:rgba(239,68,68,.35); }
 
-        /* ══════════════════════════════════════════════════
-           VIDÉO — Layout type Zoom/DoctorCalling
-           ══════════════════════════════════════════════════ */
-
-        /* Conteneur principal : ratio 16/9 sur desktop, plein écran sur mobile */
+        /* ════════════════════════════════════════════════════
+           VIDÉO — identique à DoctorCalling (position:relative,
+           height:600px, panel position:absolute à droite)
+           ════════════════════════════════════════════════════ */
         .pc-video-wrap {
-          position: fixed;
-          top: 0; left: 0; right: 0; bottom: 0;
-          z-index: 1000;
+          position: relative;
           background: #0a0a0f;
+          border-radius: 16px;
           overflow: hidden;
-          margin: 0;
-          border-radius: 0;
+          height: 600px;
+          margin-top: 1rem;
         }
-
-        /* Sur desktop : redevient un bloc dans le flux */
-        @media (min-width: 768px) {
-          .pc-video-wrap {
-            position: relative;
-            top: auto; left: auto; right: auto; bottom: auto;
-            z-index: auto;
-            border-radius: 16px;
-            width: 100%;
-            aspect-ratio: 16 / 9;
-            max-height: 70vh;
-            margin-top: 1rem;
-          }
-        }
-
-        /* Vidéo distante : remplit tout le conteneur */
-        .pc-video-remote {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-          background: #111827;
-          display: block;
-        }
-
-        /* Miniature locale — coin bas droite, style Zoom */
-        .pc-video-local {
-          position: absolute;
-          bottom: 100px;
-          right: 20px;
-          z-index: 10;
-          width: 160px;
-          height: 90px;       /* 16:9 */
-          border-radius: 10px;
-          object-fit: cover;
-          border: 2px solid rgba(255,255,255,.75);
-          box-shadow: 0 4px 16px rgba(0,0,0,.5);
-          background: #1F2937;
-          transform: scaleX(-1);
-          display: block;
-        }
-        @media (max-width: 767px) {
-          .pc-video-local {
-            width: 90px;
-            height: 50px;     /* 16:9 */
-            bottom: 100px;
-            right: 12px;
-          }
-        }
+        .pc-video-remote { width:100%; height:100%; object-fit:cover; background:#111827; display:block; }
+        .pc-video-local  { position:absolute; bottom:100px; right:20px; z-index:10;
+          width:190px; height:140px; border-radius:10px; object-fit:cover;
+          border:3px solid rgba(255,255,255,.8); box-shadow:0 4px 16px rgba(0,0,0,.4);
+          background:#1F2937; transform:scaleX(-1); display:block; }
 
         /* Barre statut haut gauche */
-        .pc-status-bar {
-          position: absolute; top: 16px; left: 16px; z-index: 20;
-          display: flex; align-items: center; gap: .45rem;
-          background: rgba(0,0,0,.72); color: white;
-          padding: .5rem .9rem; border-radius: 50px;
-          font-size: .8rem; font-weight: 600;
-          backdrop-filter: blur(10px);
-          border: 1px solid rgba(255,255,255,.1);
-        }
-        .pc-status-dot { width:8px; height:8px; border-radius:50%; background:#10B981; flex-shrink:0; }
-        .pc-timer-val { background:rgba(255,255,255,.15); padding:.1rem .5rem;
+        .pc-status-bar { position:absolute; top:16px; left:16px; z-index:20;
+          display:flex; align-items:center; gap:.45rem; }
+        .pc-pill { background:rgba(0,0,0,.75); color:white; padding:.5rem .9rem;
+          border-radius:50px; font-weight:600; font-size:.8rem;
+          backdrop-filter:blur(10px); display:flex; align-items:center; gap:.4rem;
+          border:1px solid rgba(255,255,255,.12); }
+        .pc-dot { width:9px; height:9px; border-radius:50%; background:#10B981; flex-shrink:0; }
+        .pc-timer-val { background:rgba(255,255,255,.15); padding:.15rem .5rem;
           border-radius:20px; font-variant-numeric:tabular-nums; }
 
-        /* Contrôles — identique à DoctorCalling */
-        .pc-controls {
-          position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
-          z-index: 20; display: flex; gap: .75rem;
-          background: rgba(0,0,0,.8); padding: .85rem 1.5rem;
-          border-radius: 50px; backdrop-filter: blur(12px); align-items: center;
-        }
-        .pc-ctrl {
-          width: 48px; height: 48px; border-radius: 50%; border: none; cursor: pointer;
-          display: flex; align-items: center; justify-content: center;
-          font-size: 1.1rem; transition: all .2s;
-        }
-        .pc-ctrl:hover { transform: scale(1.1); }
-        .pc-ctrl.on          { background:#374151; color:white; }
-        .pc-ctrl.off         { background:#6B7280; color:white; }
-        .pc-ctrl.panel-active{ background:#3B82F6; color:white; }
-        .pc-ctrl.end         { background:#EF4444; color:white; width:56px; height:56px; font-size:1.2rem; }
-        .pc-ctrl-wrap        { position:relative; }
-        .pc-unread           { position:absolute; top:-4px; right:-4px; background:#EF4444;
-          color:white; border-radius:50%; width:17px; height:17px; font-size:.62rem;
+        /* Contrôles — identique DoctorCalling */
+        .pc-controls { position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
+          display:flex; gap:.75rem; background:rgba(0,0,0,.8); padding:.85rem 1.5rem;
+          border-radius:50px; backdrop-filter:blur(12px); z-index:20; align-items:center; }
+        .pc-ctrl { width:48px; height:48px; border-radius:50%; border:none; cursor:pointer;
+          display:flex; align-items:center; justify-content:center;
+          font-size:1.1rem; transition:all .2s; }
+        .pc-ctrl:hover { transform:scale(1.1); }
+        .pc-ctrl.on           { background:#374151; color:white; }
+        .pc-ctrl.off          { background:#6B7280; color:white; }
+        .pc-ctrl.end          { background:#EF4444; color:white; width:56px; height:56px; font-size:1.2rem; }
+        .pc-ctrl.panel-active { background:#3B82F6; color:white; }
+        .pc-ctrl-wrap { position:relative; }
+        .pc-unread { position:absolute; top:-4px; right:-4px; background:#EF4444; color:white;
+          border-radius:50%; width:17px; height:17px; font-size:.62rem;
           display:flex; align-items:center; justify-content:center; font-weight:700; }
 
-        /* ══════════════════════════════════════════════════
-           PANEL LATÉRAL — identique à DoctorCalling
-           s'ouvre sur la droite en LONGUEUR (desktop)
-           bottom sheet sur mobile
-           ══════════════════════════════════════════════════ */
-        .pc-panel {
-          position: absolute; right: 0; top: 0; bottom: 0;
-          width: 290px; z-index: 15;
-          background: rgba(12,12,22,.96);
-          backdrop-filter: blur(16px);
-          border-left: 1px solid rgba(255,255,255,.1);
-          display: flex; flex-direction: column;
-          animation: pcSlideIn .25s ease;
-        }
+        /* Panel latéral — position:absolute collé à droite, identique DoctorCalling */
+        .pc-panel { position:absolute; right:0; top:0; bottom:0; width:290px;
+          background:rgba(12,12,22,.96); backdrop-filter:blur(16px);
+          border-left:1px solid rgba(255,255,255,.1); z-index:15;
+          display:flex; flex-direction:column;
+          animation:pcSlideIn .25s ease; }
         @keyframes pcSlideIn {
-          from { transform: translateX(100%); opacity: 0; }
-          to   { transform: translateX(0);    opacity: 1; }
-        }
-        @media (max-width: 767px) {
-          .pc-panel {
-            top: 0; right: 0;
-            bottom: 88px;        /* au-dessus des contrôles */
-            left: auto;
-            width: 62%;          /* laisse 38% de vidéo visible à gauche */
-            height: auto;
-            border-left: 1px solid rgba(255,255,255,.15);
-            border-top: none;
-            border-radius: 0;
-            animation: pcSlideIn .25s ease;
-          }
+          from { transform:translateX(100%); opacity:0; }
+          to   { transform:translateX(0);    opacity:1; }
         }
 
-        /* En-tête panel */
-        .pc-panel-hdr {
-          display: flex; justify-content: space-between; align-items: center;
-          padding: .85rem 1rem;
-          border-bottom: 1px solid rgba(255,255,255,.1);
-          flex-shrink: 0;
-        }
-        .pc-panel-title { color: white; font-weight: 600; font-size: .82rem;
-          display: flex; align-items: center; gap: .45rem; }
-        .pc-panel-close { background: none; border: none; color: rgba(255,255,255,.4);
-          cursor: pointer; font-size: 1rem; padding: .2rem .5rem; transition: color .2s; }
-        .pc-panel-close:hover { color: white; }
+        /* En-tête panel — onglet unique Chat */
+        .pc-panel-hdr { display:flex; justify-content:space-between; align-items:center;
+          padding:.7rem .75rem; border-bottom:1px solid rgba(255,255,255,.1); flex-shrink:0; }
+        .pc-panel-title { color:white; font-weight:600; font-size:.82rem;
+          display:flex; align-items:center; gap:.45rem; }
+        .pc-panel-close { background:none; border:none; color:rgba(255,255,255,.4);
+          cursor:pointer; padding:.2rem .5rem; font-size:1rem; transition:color .2s; }
+        .pc-panel-close:hover { color:white; }
 
-        /* Messages chat */
+        /* Messages */
         .pc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem;
           display:flex; flex-direction:column; gap:.5rem; }
-        .pc-msg { max-width:85%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem; }
+        .pc-msg { max-width:86%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem; }
         .pc-msg.mine   { align-self:flex-end; background:#3B82F6; color:white; border-bottom-right-radius:3px; }
         .pc-msg.theirs { align-self:flex-start; background:rgba(255,255,255,.1); color:white; border-bottom-left-radius:3px; }
         .pc-msg-sender { font-size:.65rem; opacity:.65; margin-bottom:.2rem; font-weight:600; }
@@ -530,10 +451,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
           padding:.45rem .7rem; color:white; font-size:.78rem; outline:none; }
         .pc-chat-input::placeholder { color:rgba(255,255,255,.35); }
         .pc-chat-send { background:#3B82F6; border:none; border-radius:8px;
-          padding:.45rem .7rem; color:white; cursor:pointer; font-size:.82rem; transition: opacity .2s; }
-        .pc-chat-send:hover { opacity: .85; }
+          padding:.45rem .7rem; color:white; cursor:pointer; font-size:.82rem; transition:opacity .2s; }
+        .pc-chat-send:hover { opacity:.85; }
 
-        /* Résumé post-consultation */
+        /* Résumé */
         .pc-summary { background:white; border-radius:16px; padding:2rem;
           max-width:520px; margin:2rem auto; box-shadow:0 8px 32px rgba(0,0,0,.1); }
         .pc-sum-head { text-align:center; margin-bottom:1.5rem; }
@@ -577,7 +498,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
             {isLoading ? (
               <div style={{ textAlign:'center', padding:'3rem' }}>
-                <div className="pc-spinner"></div>
+                <div className="pc-spinner-sm"></div>
                 <p style={{ color:'#9CA3AF', margin:0, fontSize:'.875rem' }}>Chargement...</p>
               </div>
             ) : appointments.length === 0 ? (
@@ -645,18 +566,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
               <div className="pc-steps">
                 {[
-                  { label:'Notification envoyée',  done: waitStep >= 0, active: waitStep === 0 },
-                  { label:'Médecin averti',          done: waitStep >= 1, active: waitStep === 1 },
-                  { label:'Connexion en cours...',   done: waitStep >= 2, active: waitStep === 2 },
+                  { label:'Notification envoyée', done: waitStep >= 0, active: waitStep === 0 },
+                  { label:'Médecin averti',         done: waitStep >= 1, active: waitStep === 1 },
+                  { label:'Connexion en cours...',  done: waitStep >= 2, active: waitStep === 2 },
                 ].map((step, i) => (
-                  <div
-                    key={i}
-                    className={`pc-step ${
-                      step.done && !step.active ? 'done'
-                      : step.active ? 'current'
-                      : 'pending'
-                    }`}
-                  >
+                  <div key={i} className={`pc-step ${
+                    step.done && !step.active ? 'done' : step.active ? 'current' : 'pending'
+                  }`}>
                     <i className={`fas ${
                       step.done && !step.active ? 'fa-check-circle'
                       : step.active ? 'fa-spinner fa-spin'
@@ -684,24 +600,24 @@ const PatientCalling = ({ setActiveTab = null }) => {
           </div>
         )}
 
-        {/* ══ CONNECTED — écran vidéo style Zoom / DoctorCalling ══ */}
+        {/* ══ CONNECTED — écran vidéo identique à DoctorCalling ══ */}
         {callStatus === 'connected' && (
           <div className="pc-video-wrap">
-            {/* Vidéo distante plein écran */}
-            <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
 
-            {/* Miniature locale 16:9 */}
-            <video ref={localVideoRef}  autoPlay playsInline muted className="pc-video-local" />
+            <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
+            <video ref={localVideoRef}  autoPlay playsInline muted  className="pc-video-local" />
 
             {/* Statut haut gauche */}
             <div className="pc-status-bar">
-              <div className="pc-status-dot"></div>
-              <span>En consultation</span>
-              <span className="pc-timer-val">{formatDuration(callDuration)}</span>
+              <div className="pc-pill">
+                <div className="pc-dot"></div>
+                <span>En consultation</span>
+                <span className="pc-timer-val">{formatDuration(callDuration)}</span>
+              </div>
             </div>
 
-            {/* Panel latéral (chat) — s'ouvre en longueur à droite */}
-            {panel === 'chat' && (
+            {/* Panel latéral — apparaît quand panel !== null */}
+            {panel !== null && (
               <div className="pc-panel">
                 <div className="pc-panel-hdr">
                   <span className="pc-panel-title">
@@ -738,7 +654,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
               </div>
             )}
 
-            {/* Barre de contrôles — identique à DoctorCalling */}
+            {/* Contrôles */}
             <div className="pc-controls">
               <button
                 className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`}
@@ -775,6 +691,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
                 <i className="fas fa-phone-slash"></i>
               </button>
             </div>
+
           </div>
         )}
 

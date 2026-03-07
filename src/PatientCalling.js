@@ -489,10 +489,11 @@ const PatientCalling = ({ setActiveTab = null }) => {
         }
         @media (max-width: 767px) {
           .pc-panel {
-            top: 0; right: 0; bottom: 0;
+            top: 0; right: 0;
+            bottom: 88px;        /* au-dessus des contrôles */
             left: auto;
-            width: 75%;          /* 3/4 de l'écran — laisse voir la vidéo à gauche */
-            height: 100%;
+            width: 62%;          /* laisse 38% de vidéo visible à gauche */
+            height: auto;
             border-left: 1px solid rgba(255,255,255,.15);
             border-top: none;
             border-radius: 0;

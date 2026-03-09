@@ -78,27 +78,24 @@ const CommunicationRoom = ({ user }) => {
   const animationFrameRef = useRef(null);
   const videoContainerRef = useRef(null); // NOUVEAU: Container pour VideoLayoutManager
 
-  // ✅ CORRECTION ICE : file d'attente par peer
-  // Chaque peer peut recevoir des candidats ICE avant que sa remoteDescription
-  // soit définie — on les met en queue et on les flush après setRemoteDescription
-  const pendingIceCandidatesRef = useRef({}); // { [peerId]: RTCIceCandidateInit[] }
-
   // ✅ NOUVEAU: Références aux managers professionnels
   const reconnectionManagerRef = useRef(null);
   const activeSpeakerDetectorRef = useRef(null);
   const videoLayoutManagerRef = useRef(null);
 
   // Configuration ICE optimisée
-  // CORRECTION : Vrais serveurs TURN Metered.ca
   const iceServers = useMemo(() => ({
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun.relay.metered.ca:80' },
-      { urls: 'turn:global.relay.metered.ca:80', username: '5d56b649bd8dfec222c96c49', credential: 'aFAeBn1Jo/nYX+sF' },
-      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username: '5d56b649bd8dfec222c96c49', credential: 'aFAeBn1Jo/nYX+sF' },
-      { urls: 'turn:global.relay.metered.ca:443', username: '5d56b649bd8dfec222c96c49', credential: 'aFAeBn1Jo/nYX+sF' },
-      { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: '5d56b649bd8dfec222c96c49', credential: 'aFAeBn1Jo/nYX+sF' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun3.l.google.com:19302' },
+      { urls: 'stun:stun4.l.google.com:19302' },
+      {
+        urls: 'turn:turn.example.com:3478',
+        username: 'user',
+        credential: 'password'
+      }
     ],
     iceCandidatePoolSize: 10,
     bundlePolicy: 'max-bundle',
@@ -957,21 +954,6 @@ const CommunicationRoom = ({ user }) => {
         const pc = createPeerConnection(peerId, stream, false, sessionId);
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(offer));
-
-          // ✅ FLUSH ICE : traiter les candidats qui attendaient cette remoteDescription
-          const pending = pendingIceCandidatesRef.current[peerId] || [];
-          if (pending.length > 0) {
-            console.log(`📨 Flush ${pending.length} ICE candidat(s) en attente pour ${peerId}`);
-            for (const candidate of pending) {
-              try {
-                await pc.addIceCandidate(new RTCIceCandidate(candidate));
-              } catch (e) {
-                console.warn('⚠️ Flush ICE (offer) erreur:', e.message);
-              }
-            }
-            pendingIceCandidatesRef.current[peerId] = [];
-          }
-
           const answer = await pc.createAnswer({
             offerToReceiveAudio: true,
             offerToReceiveVideo: true
@@ -989,64 +971,21 @@ const CommunicationRoom = ({ user }) => {
         if (pc) {
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(answer));
-
-            // ✅ FLUSH ICE : traiter les candidats qui attendaient cette remoteDescription
-            const pending = pendingIceCandidatesRef.current[peerId] || [];
-            if (pending.length > 0) {
-              console.log(`📨 Flush ${pending.length} ICE candidat(s) en attente pour ${peerId}`);
-              for (const candidate of pending) {
-                try {
-                  await pc.addIceCandidate(new RTCIceCandidate(candidate));
-                } catch (e) {
-                  console.warn('⚠️ Flush ICE (answer) erreur:', e.message);
-                }
-              }
-              pendingIceCandidatesRef.current[peerId] = [];
-            }
           } catch (error) {
             console.error('Erreur traitement answer:', error);
           }
         }
       });
 
-      // ✅ CORRECTION ICE : file d'attente par peer
-      // Un candidat ICE peut arriver avant que setRemoteDescription soit appelé
-      // (race condition fréquente entre appareils distincts)
-      // On met en queue et on flush après chaque setRemoteDescription
+      // Candidats ICE
       socket.on('ice-candidate', async ({ peerId, candidate }) => {
-        if (!candidate) return;
-
         const pc = peersRef.current[peerId]?.connection;
-
-        // Pas encore de PeerConnection pour ce peer
-        if (!pc || pc.signalingState === 'closed') {
-          if (!pendingIceCandidatesRef.current[peerId]) {
-            pendingIceCandidatesRef.current[peerId] = [];
+        if (pc && candidate) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          } catch (error) {
+            console.error('Erreur ajout ICE candidate:', error);
           }
-          pendingIceCandidatesRef.current[peerId].push(candidate);
-          console.log('⏳ ICE mis en queue (pas de PC) pour', peerId);
-          return;
-        }
-
-        // RemoteDescription pas encore définie
-        if (!pc.remoteDescription) {
-          if (!pendingIceCandidatesRef.current[peerId]) {
-            pendingIceCandidatesRef.current[peerId] = [];
-          }
-          pendingIceCandidatesRef.current[peerId].push(candidate);
-          console.log('⏳ ICE mis en queue (pas de remoteDesc) pour', peerId);
-          return;
-        }
-
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(candidate));
-        } catch (error) {
-          console.warn('⚠️ Erreur ajout ICE candidate:', error.message);
-          // Re-mise en queue en cas d'erreur de timing résiduelle
-          if (!pendingIceCandidatesRef.current[peerId]) {
-            pendingIceCandidatesRef.current[peerId] = [];
-          }
-          pendingIceCandidatesRef.current[peerId].push(candidate);
         }
       });
 
@@ -1965,7 +1904,6 @@ const CommunicationRoom = ({ user }) => {
     });
     peersRef.current = {};
     setPeers({});
-    pendingIceCandidatesRef.current = {}; // ✅ Reset queue ICE à chaque nouvelle session
     
     // Nettoyer les analyseurs audio
     audioAnalysersRef.current = {};
@@ -2614,131 +2552,108 @@ const CommunicationRoom = ({ user }) => {
       box-shadow: 0 8px 20px rgba(0,0,0,0.15);
     }
     
-    /* ═══════════════════════════════════════════════════════════
-       RESPONSIVE MOBILE — Corrections complètes
-       ═══════════════════════════════════════════════════════════ */
-
+    /* Responsive Design - Correction des problèmes */
     @media (max-width: 768px) {
-
-      /* ── Grille vidéo : 1 colonne en portrait ── */
       .video-grid {
         grid-template-columns: 1fr !important;
-        gap: 0.5rem !important;
-        padding: 0.5rem !important;
+        gap: 1rem;
       }
-
-      /* ── Hauteur des vidéos individuelles ── */
-      .grid-video {
-        min-height: 200px;
-        max-height: 45vh;
+      
+      .modal-content {
+        padding: 1.5rem;
+        margin: 1rem;
       }
-
-      /* ── Zone vidéo principale : hauteur dynamique ── */
-      .video-area-expanded,
-      .video-area-full {
-        flex: 1 !important;
-        min-height: 0;
-        overflow-y: auto;
-        /* Laisser de la place pour la barre de contrôles (72px) */
-        padding-bottom: 72px;
+      
+      .btn-primary, .btn-secondary {
+        padding: 12px 20px;
+        font-size: 0.875rem;
       }
-
-      /* ── Chat : slide-up depuis le bas, 52% de l'écran ── */
+      
       .chat-panel {
-        position: fixed !important;
-        left: 0; right: 0; bottom: 0;
-        width: 100% !important;
-        height: 52% !important;
-        border-left: none !important;
-        border-top: 1px solid rgba(255,255,255,0.15) !important;
-        border-radius: 16px 16px 0 0 !important;
-        z-index: 200 !important;
-        /* Safe area iPhone */
-        padding-bottom: env(safe-area-inset-bottom, 0px);
+        width: 100%;
+        height: 40vh;
+        border-left: none;
+        border-top: 1px solid rgba(255,255,255,0.1);
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        z-index: 1000;
       }
-
-      /* ── Contrôles : barre fixe en bas ── */
-      .controls-container {
-        position: fixed !important;
-        left: 0; right: 0; bottom: 0;
-        z-index: 100 !important;
-        border-radius: 0 !important;
-        padding: 0.6rem 0.75rem !important;
-        padding-bottom: env(safe-area-inset-bottom, 0.6rem) !important;
-        flex-wrap: nowrap !important;
-        overflow-x: auto !important;
-        gap: 0.4rem !important;
-        justify-content: center !important;
-      }
-
-      /* ── Boutons de contrôle : taille tactile ── */
-      .btn-tertiary, .btn-danger, .btn-warning {
-        padding: 10px 14px !important;
-        font-size: 0.8rem !important;
-        min-width: 44px !important;
-        min-height: 44px !important;
-      }
-
-      /* ── Présentateur : adapté mobile ── */
+      
       .presenter-main {
         width: 100% !important;
-        height: 45vh !important;
+        height: 50vh !important;
       }
-      .presenter-sidebar-vertical,
-      .presenter-sidebar-horizontal {
+      
+      .presenter-sidebar-vertical, .presenter-sidebar-horizontal {
         width: 100% !important;
-        height: auto !important;
-        flex-direction: row !important;
-        overflow-x: auto !important;
+        height: 30vh !important;
       }
-      .video-area-expanded { flex-direction: column !important; }
-
-      /* ── Modal ── */
-      .modal-content {
-        padding: 1.25rem !important;
-        margin: 0.75rem !important;
-        max-height: 90vh !important;
-        overflow-y: auto !important;
+      
+      .video-area-expanded {
+        flex-direction: column;
       }
-
-      /* ── Éléments masqués sur mobile ── */
-      .mobile-hidden { display: none !important; }
-
-      /* ── Nom du participant : taille réduite ── */
-      .participant-name {
-        font-size: 0.72rem !important;
-        padding: 0.4rem 0.6rem !important;
+      
+      /* Masquer certains éléments sur mobile */
+      .mobile-hidden {
+        display: none !important;
       }
-
-      /* ── Vidéo compacte en mode présentateur ── */
-      .presenter-video-item-compact {
-        width: 100px !important;
-        height: 56px !important;
-        flex-shrink: 0;
-      }
-
-      /* ── Éviter le zoom iOS sur les inputs ── */
-      input, textarea, select { font-size: 16px !important; }
-
-      .btn-primary, .btn-secondary {
-        padding: 11px 18px !important;
-        font-size: 0.875rem !important;
+      
+      /* Agrandir les boutons pour le tactile */
+      .btn-tertiary, .btn-danger, .btn-warning {
+        padding: 12px 20px;
+        font-size: 0.875rem;
+        min-width: 44px;
+        min-height: 44px;
       }
     }
-
+    
     @media (max-width: 480px) {
-      .session-card { margin: 0.4rem; padding: 1.25rem; }
-      .video-grid { gap: 0.4rem !important; }
-      .grid-video { min-height: 180px; }
+      .session-card {
+        margin: 0.5rem;
+        padding: 1.5rem;
+      }
+      
+      .controls-container {
+        flex-direction: column;
+        gap: 0.5rem;
+      }
+      
+      .participant-name {
+        font-size: 0.75rem;
+        padding: 0.5rem;
+      }
+      
+      .btn-tertiary, .btn-danger, .btn-warning {
+        padding: 8px 16px;
+        font-size: 0.75rem;
+      }
+      
+      .presenter-video-item-compact {
+        width: 120px;
+        height: 68px;
+      }
+      
+      .video-area-expanded {
+        padding: 0.5rem;
+      }
     }
-
+    
     @media (min-width: 769px) and (max-width: 1024px) {
       .video-grid {
         grid-template-columns: repeat(2, 1fr) !important;
-        gap: 0.75rem;
+        gap: 1rem;
       }
-      .chat-panel { width: 300px; }
-      .presenter-video-item-compact { width: 140px; height: 79px; }
+      
+      .chat-panel {
+        width: 320px;
+      }
+      
+      .presenter-video-item-compact {
+        width: 140px;
+        height: 79px;
+      }
     }
   `;
 
@@ -3285,10 +3200,7 @@ const CommunicationRoom = ({ user }) => {
           overflow: 'hidden',
           background: '#1E293B',
           position: 'relative',
-          // ✅ MOBILE : colonne (vidéos empilées) — Desktop : rangée (vidéos + chat côte à côte)
-          flexDirection: window.innerWidth < 768 ? 'column' : 'row',
-          // Laisser de la place pour la barre de contrôles fixe sur mobile
-          paddingBottom: window.innerWidth < 768 ? '72px' : '0'
+          flexDirection: window.innerWidth < 768 ? 'column' : 'row'
         }}>
           {/* ✅ NOUVEAU: Container pour VideoLayoutManager */}
           <div 

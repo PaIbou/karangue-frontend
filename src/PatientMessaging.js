@@ -1,6 +1,4 @@
 // PatientMessaging.js — Interface de messagerie patient, version professionnelle v3
-// VERSION RESPONSIVE AMÉLIORÉE
-
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -127,8 +125,6 @@ const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName }) => {
       className={`pm-msg-row ${isOwn ? 'pm-msg-row--own' : 'pm-msg-row--other'}`}
       onMouseEnter={() => setShowActions(true)}
       onMouseLeave={() => { setShowActions(false); setShowTimestamp(false); }}
-      onTouchStart={() => setShowActions(true)}
-      onTouchEnd={() => setTimeout(() => setShowActions(false), 2000)}
     >
       {!isOwn && (
         <div className="pm-msg-avatar" title={doctorName}>
@@ -309,11 +305,6 @@ const PatientMessaging = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  
-  // État responsive
-  const [isMobile, setIsMobile] = useState(
-    typeof window !== 'undefined' ? window.innerWidth <= 768 : false
-  );
 
   // État message
   const [newMessage, setNewMessage] = useState('');
@@ -335,22 +326,6 @@ const PatientMessaging = () => {
   const currentUserIdRef = useRef(getCurrentUserId());
 
   const { playSentSound, playReceivedSound, playErrorSound, toggleMute, isMuted } = useNotificationSound();
-
-  // Détection de la taille d'écran
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    
-    const handleResize = () => {
-      const mobile = window.innerWidth <= 768;
-      setIsMobile(mobile);
-      if (!mobile && !sidebarOpen) {
-        setSidebarOpen(true);
-      }
-    };
-    
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [sidebarOpen]);
 
   // ── Toasts ──────────────────────────────────────────────────────────────────
   const addToast = useCallback((msg, type = 'info', duration = 3500) => {
@@ -379,8 +354,8 @@ const PatientMessaging = () => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, isMobile ? 100 : 140)}px`;
-  }, [newMessage, isMobile]);
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [newMessage]);
 
   // ── API: Conversations ──────────────────────────────────────────────────────
   const fetchConversations = useCallback(async (silent = false) => {
@@ -472,8 +447,8 @@ const PatientMessaging = () => {
     setNewMessage('');
     setAttachments([]);
     fetchMessages(doctorId, false);
-    if (isMobile) setSidebarOpen(false);
-  }, [fetchMessages, addToast, isMobile]);
+    if (window.innerWidth < 768) setSidebarOpen(false);
+  }, [fetchMessages, addToast]);
 
   // ── Envoi message ────────────────────────────────────────────────────────────
   const handleSend = useCallback(async (e) => {
@@ -680,8 +655,8 @@ const PatientMessaging = () => {
         .pm-root {
           position: relative;
           display: flex;
-          height: ${isMobile ? 'calc(100vh - 180px)' : '85vh'};
-          min-height: ${isMobile ? '500px' : '600px'};
+          height: 85vh;
+          min-height: 500px;
           max-width: 1400px;
           margin: 0 auto;
           border-radius: var(--pm-radius);
@@ -693,23 +668,19 @@ const PatientMessaging = () => {
 
         /* ===== Sidebar ===== */
         .pm-sidebar {
-          width: ${isMobile ? '85%' : '340px'};
-          max-width: ${isMobile ? '320px' : 'none'};
+          width: 340px;
+          min-width: 260px;
           display: flex;
           flex-direction: column;
           background: var(--pm-bg-sidebar);
           border-right: 1px solid var(--pm-border);
           flex-shrink: 0;
-          transition: transform 0.3s ease, width 0.3s ease;
-          z-index: 100;
+          transition: width 0.25s ease, transform 0.25s ease;
         }
-        .pm-sidebar--collapsed { 
-          transform: translateX(-100%);
-          width: ${isMobile ? '85%' : '340px'};
-        }
+        .pm-sidebar--collapsed { width: 0; min-width: 0; overflow: hidden; }
 
         .pm-sidebar-header {
-          padding: ${isMobile ? '12px 16px' : '16px 20px'};
+          padding: 16px 20px;
           background: var(--pm-bg-sidebar-header);
           color: var(--pm-text-header);
           display: flex;
@@ -721,37 +692,38 @@ const PatientMessaging = () => {
         .pm-sidebar-title-wrap {
           display: flex;
           align-items: center;
-          gap: ${isMobile ? '8px' : '10px'};
+          gap: 10px;
         }
 
         .pm-patient-icon {
-          width: ${isMobile ? '34px' : '38px'};
-          height: ${isMobile ? '34px' : '38px'};
+          width: 38px;
+          height: 38px;
           border-radius: 50%;
           background: rgba(255,255,255,0.18);
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: ${isMobile ? '1rem' : '1.2rem'};
+          font-size: 1.2rem;
         }
 
+        .pm-sidebar-title-text {}
         .pm-sidebar-title-text h3 {
-          font-size: ${isMobile ? '0.9rem' : '0.98rem'};
+          font-size: 0.98rem;
           font-weight: 700;
           margin: 0;
           letter-spacing: -0.01em;
         }
         .pm-sidebar-title-text p {
-          font-size: ${isMobile ? '0.65rem' : '0.7rem'};
+          font-size: 0.7rem;
           opacity: 0.7;
           margin: 1px 0 0;
         }
 
-        .pm-header-btns { display: flex; gap: ${isMobile ? '4px' : '6px'}; }
+        .pm-header-btns { display: flex; gap: 6px; }
 
         .pm-icon-btn {
-          width: ${isMobile ? '30px' : '34px'};
-          height: ${isMobile ? '30px' : '34px'};
+          width: 34px;
+          height: 34px;
           border-radius: 50%;
           border: none;
           background: rgba(255,255,255,0.12);
@@ -760,37 +732,37 @@ const PatientMessaging = () => {
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: ${isMobile ? '0.9rem' : '1rem'};
+          font-size: 1rem;
           transition: background 0.2s;
         }
         .pm-icon-btn:hover { background: rgba(255,255,255,0.22); }
         .pm-icon-btn--muted { background: rgba(255,100,100,0.2); }
 
         .pm-search-wrap {
-          padding: ${isMobile ? '10px 12px 6px' : '12px 16px 8px'};
+          padding: 12px 16px 8px;
           flex-shrink: 0;
         }
 
         .pm-search-input {
           width: 100%;
-          padding: ${isMobile ? '8px 12px 8px 34px' : '9px 14px 9px 36px'};
+          padding: 9px 14px 9px 36px;
           border: 1px solid var(--pm-border);
           border-radius: 24px;
           background: var(--pm-bg-hover);
           color: var(--pm-text-primary);
-          font-size: ${isMobile ? '0.85rem' : '0.88rem'};
+          font-size: 0.88rem;
           outline: none;
           box-sizing: border-box;
           transition: border-color 0.2s, box-shadow 0.2s;
           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='%2364748b' viewBox='0 0 16 16'%3E%3Cpath d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.099zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z'/%3E%3C/svg%3E");
           background-repeat: no-repeat;
-          background-position: ${isMobile ? '10px center' : '12px center'};
+          background-position: 12px center;
         }
         .pm-search-input:focus { border-color: var(--pm-accent); box-shadow: 0 0 0 3px rgba(37,99,235,0.12); }
 
         .pm-conv-label {
-          padding: ${isMobile ? '4px 12px 6px' : '4px 16px 8px'};
-          font-size: ${isMobile ? '0.7rem' : '0.72rem'};
+          padding: 4px 16px 8px;
+          font-size: 0.72rem;
           font-weight: 600;
           color: var(--pm-text-secondary);
           text-transform: uppercase;
@@ -810,8 +782,8 @@ const PatientMessaging = () => {
         .pm-conv-item {
           display: flex;
           align-items: center;
-          gap: ${isMobile ? '10px' : '12px'};
-          padding: ${isMobile ? '10px 12px' : '12px 16px'};
+          gap: 12px;
+          padding: 12px 16px;
           cursor: pointer;
           transition: background 0.15s;
           border-bottom: 1px solid var(--pm-border);
@@ -821,14 +793,14 @@ const PatientMessaging = () => {
         .pm-conv-item--active { background: var(--pm-bg-selected); }
 
         .pm-doctor-avatar {
-          width: ${isMobile ? '40px' : '46px'};
-          height: ${isMobile ? '40px' : '46px'};
+          width: 46px;
+          height: 46px;
           border-radius: 50%;
           background: var(--pm-doctor-avatar);
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: ${isMobile ? '0.8rem' : '0.85rem'};
+          font-size: 0.85rem;
           font-weight: 700;
           color: white;
           flex-shrink: 0;
@@ -839,7 +811,7 @@ const PatientMessaging = () => {
         .pm-conv-info { flex: 1; min-width: 0; }
 
         .pm-conv-name {
-          font-size: ${isMobile ? '0.85rem' : '0.9rem'};
+          font-size: 0.9rem;
           font-weight: 600;
           color: var(--pm-text-primary);
           margin: 0 0 3px;
@@ -849,7 +821,7 @@ const PatientMessaging = () => {
         }
 
         .pm-conv-specialty {
-          font-size: ${isMobile ? '0.7rem' : '0.74rem'};
+          font-size: 0.74rem;
           color: var(--pm-accent);
           margin: 0 0 2px;
           white-space: nowrap;
@@ -859,7 +831,7 @@ const PatientMessaging = () => {
         }
 
         .pm-conv-preview {
-          font-size: ${isMobile ? '0.75rem' : '0.78rem'};
+          font-size: 0.78rem;
           color: var(--pm-text-secondary);
           margin: 0;
           white-space: nowrap;
@@ -876,27 +848,27 @@ const PatientMessaging = () => {
           flex-shrink: 0;
         }
 
-        .pm-conv-time { font-size: ${isMobile ? '0.68rem' : '0.72rem'}; color: var(--pm-text-secondary); }
+        .pm-conv-time { font-size: 0.72rem; color: var(--pm-text-secondary); }
 
         .pm-unread-badge {
           background: var(--pm-badge);
           color: white;
-          font-size: ${isMobile ? '0.65rem' : '0.7rem'};
+          font-size: 0.7rem;
           font-weight: 700;
-          min-width: ${isMobile ? '18px' : '20px'};
-          height: ${isMobile ? '18px' : '20px'};
+          min-width: 20px;
+          height: 20px;
           border-radius: 10px;
           display: flex;
           align-items: center;
           justify-content: center;
-          padding: 0 4px;
+          padding: 0 5px;
         }
 
         .pm-conv-empty {
-          padding: ${isMobile ? '30px 16px' : '40px 20px'};
+          padding: 40px 20px;
           text-align: center;
           color: var(--pm-text-secondary);
-          font-size: ${isMobile ? '0.85rem' : '0.88rem'};
+          font-size: 0.88rem;
           line-height: 1.6;
         }
 
@@ -912,8 +884,8 @@ const PatientMessaging = () => {
         .pm-chat-header {
           display: flex;
           align-items: center;
-          gap: ${isMobile ? '8px' : '12px'};
-          padding: ${isMobile ? '10px 12px' : '12px 20px'};
+          gap: 12px;
+          padding: 12px 20px;
           background: var(--pm-bg-chat-header);
           border-bottom: 1px solid var(--pm-border);
           box-shadow: var(--pm-shadow);
@@ -924,7 +896,7 @@ const PatientMessaging = () => {
         .pm-chat-header-info { flex: 1; min-width: 0; }
 
         .pm-chat-header-name {
-          font-size: ${isMobile ? '0.9rem' : '0.95rem'};
+          font-size: 0.95rem;
           font-weight: 700;
           color: var(--pm-text-primary);
           margin: 0;
@@ -934,7 +906,7 @@ const PatientMessaging = () => {
         }
 
         .pm-chat-header-sub {
-          font-size: ${isMobile ? '0.7rem' : '0.76rem'};
+          font-size: 0.76rem;
           color: var(--pm-accent);
           margin: 2px 0 0;
           display: flex;
@@ -943,11 +915,11 @@ const PatientMessaging = () => {
           font-weight: 500;
         }
 
-        .pm-chat-header-actions { display: flex; gap: ${isMobile ? '4px' : '6px'}; flex-shrink: 0; }
+        .pm-chat-header-actions { display: flex; gap: 6px; flex-shrink: 0; }
 
         .pm-chat-btn {
-          width: ${isMobile ? '32px' : '36px'};
-          height: ${isMobile ? '32px' : '36px'};
+          width: 36px;
+          height: 36px;
           border-radius: 50%;
           border: none;
           background: var(--pm-action-bg);
@@ -956,7 +928,7 @@ const PatientMessaging = () => {
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: ${isMobile ? '0.95rem' : '1.05rem'};
+          font-size: 1.05rem;
           transition: all 0.2s;
         }
         .pm-chat-btn:hover { background: var(--pm-action-hover); color: var(--pm-accent); }
@@ -965,7 +937,7 @@ const PatientMessaging = () => {
         .pm-messages-wrap {
           flex: 1;
           overflow-y: auto;
-          padding: ${isMobile ? '12px 12px' : '16px 20px'};
+          padding: 16px 20px;
           display: flex;
           flex-direction: column;
           gap: 2px;
@@ -978,15 +950,15 @@ const PatientMessaging = () => {
         .pm-date-sep {
           display: flex;
           align-items: center;
-          gap: 8px;
+          gap: 12px;
           margin: 10px 0;
         }
         .pm-date-sep-line { flex: 1; height: 1px; background: var(--pm-separator-bg); }
         .pm-date-sep-label {
-          font-size: ${isMobile ? '0.68rem' : '0.73rem'};
+          font-size: 0.73rem;
           color: var(--pm-separator-text);
           background: var(--pm-separator-bg);
-          padding: ${isMobile ? '2px 8px' : '3px 12px'};
+          padding: 3px 12px;
           border-radius: 12px;
           white-space: nowrap;
           font-weight: 500;
@@ -995,7 +967,7 @@ const PatientMessaging = () => {
         .pm-msg-row {
           display: flex;
           align-items: flex-end;
-          gap: ${isMobile ? '6px' : '8px'};
+          gap: 8px;
           animation: pm-slide-in 0.18s ease;
           margin-bottom: 2px;
         }
@@ -1003,14 +975,14 @@ const PatientMessaging = () => {
         .pm-msg-row--other { flex-direction: row; }
 
         .pm-msg-avatar {
-          width: ${isMobile ? '26px' : '30px'};
-          height: ${isMobile ? '26px' : '30px'};
+          width: 30px;
+          height: 30px;
           border-radius: 50%;
           background: var(--pm-doctor-avatar);
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: ${isMobile ? '0.6rem' : '0.65rem'};
+          font-size: 0.65rem;
           font-weight: 700;
           color: white;
           flex-shrink: 0;
@@ -1020,7 +992,7 @@ const PatientMessaging = () => {
         .pm-msg-column {
           display: flex;
           flex-direction: column;
-          max-width: ${isMobile ? '80%' : '68%'};
+          max-width: 68%;
           position: relative;
         }
         .pm-msg-row--own .pm-msg-column { align-items: flex-end; }
@@ -1051,13 +1023,13 @@ const PatientMessaging = () => {
         }
 
         .pm-msg-reply-author {
-          font-size: ${isMobile ? '0.7rem' : '0.74rem'};
+          font-size: 0.74rem;
           font-weight: 700;
           color: var(--pm-accent);
         }
 
         .pm-msg-reply-text {
-          font-size: ${isMobile ? '0.72rem' : '0.77rem'};
+          font-size: 0.77rem;
           color: var(--pm-text-secondary);
           white-space: nowrap;
           overflow: hidden;
@@ -1065,7 +1037,7 @@ const PatientMessaging = () => {
         }
 
         .pm-msg-bubble {
-          padding: ${isMobile ? '6px 10px 4px' : '8px 12px 6px'};
+          padding: 8px 12px 6px;
           border-radius: var(--pm-radius-msg);
           box-shadow: var(--pm-shadow-msg);
           position: relative;
@@ -1085,7 +1057,7 @@ const PatientMessaging = () => {
 
         .pm-msg-text {
           margin: 0 0 4px;
-          font-size: ${isMobile ? '0.85rem' : '0.9rem'};
+          font-size: 0.9rem;
           line-height: 1.5;
           word-break: break-word;
           white-space: pre-wrap;
@@ -1099,7 +1071,7 @@ const PatientMessaging = () => {
           gap: 8px;
           background: rgba(0,0,0,0.05);
           border-radius: 8px;
-          padding: ${isMobile ? '5px 8px' : '6px 10px'};
+          padding: 6px 10px;
           text-decoration: none;
           color: inherit;
           transition: background 0.15s;
@@ -1108,26 +1080,26 @@ const PatientMessaging = () => {
         .pm-msg-attachment--image { padding: 0; background: none; }
 
         .pm-msg-attachment-img {
-          max-width: ${isMobile ? '160px' : '220px'};
-          max-height: ${isMobile ? '140px' : '180px'};
+          max-width: 220px;
+          max-height: 180px;
           border-radius: 8px;
           display: block;
           object-fit: cover;
         }
 
-        .pm-msg-attachment-icon { font-size: ${isMobile ? '1.1rem' : '1.3rem'}; flex-shrink: 0; }
+        .pm-msg-attachment-icon { font-size: 1.3rem; flex-shrink: 0; }
 
         .pm-msg-attachment-info { display: flex; flex-direction: column; min-width: 0; }
 
         .pm-msg-attachment-name {
-          font-size: ${isMobile ? '0.78rem' : '0.82rem'};
+          font-size: 0.82rem;
           font-weight: 600;
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
         }
 
-        .pm-msg-attachment-size { font-size: ${isMobile ? '0.68rem' : '0.72rem'}; opacity: 0.6; }
+        .pm-msg-attachment-size { font-size: 0.72rem; opacity: 0.6; }
 
         .pm-msg-meta {
           display: flex;
@@ -1138,13 +1110,13 @@ const PatientMessaging = () => {
           cursor: pointer;
         }
 
-        .pm-msg-sending { font-size: ${isMobile ? '0.68rem' : '0.72rem'}; opacity: 0.6; }
-        .pm-msg-time { font-size: ${isMobile ? '0.65rem' : '0.7rem'}; opacity: 0.6; white-space: nowrap; }
-        .pm-msg-status { font-size: ${isMobile ? '0.7rem' : '0.75rem'}; opacity: 0.5; letter-spacing: -1px; }
+        .pm-msg-sending { font-size: 0.72rem; opacity: 0.6; }
+        .pm-msg-time { font-size: 0.7rem; opacity: 0.6; white-space: nowrap; }
+        .pm-msg-status { font-size: 0.75rem; opacity: 0.5; letter-spacing: -1px; }
         .pm-msg-status--read { color: var(--pm-status-read); opacity: 1; }
 
         .pm-msg-full-ts {
-          font-size: ${isMobile ? '0.6rem' : '0.68rem'};
+          font-size: 0.68rem;
           color: var(--pm-text-secondary);
           margin-top: 2px;
           text-align: right;
@@ -1160,8 +1132,8 @@ const PatientMessaging = () => {
         .pm-msg-actions--other { justify-content: flex-start; }
 
         .pm-msg-action-btn {
-          width: ${isMobile ? '24px' : '28px'};
-          height: ${isMobile ? '24px' : '28px'};
+          width: 28px;
+          height: 28px;
           border-radius: 50%;
           border: none;
           background: var(--pm-action-bg);
@@ -1170,7 +1142,7 @@ const PatientMessaging = () => {
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: ${isMobile ? '0.7rem' : '0.8rem'};
+          font-size: 0.8rem;
           transition: all 0.2s;
         }
         .pm-msg-action-btn:hover { background: var(--pm-action-hover); color: var(--pm-accent); }
@@ -1190,13 +1162,13 @@ const PatientMessaging = () => {
           gap: 4px;
           background: var(--pm-bg-msg-received);
           border-radius: 16px;
-          padding: ${isMobile ? '8px 12px' : '10px 14px'};
+          padding: 10px 14px;
           box-shadow: var(--pm-shadow-msg);
         }
 
         .pm-typing-bubble span {
-          width: ${isMobile ? '5px' : '6px'};
-          height: ${isMobile ? '5px' : '6px'};
+          width: 6px;
+          height: 6px;
           border-radius: 50%;
           background: var(--pm-text-secondary);
           animation: pm-bounce 1.4s ease-in-out infinite;
@@ -1205,7 +1177,7 @@ const PatientMessaging = () => {
         .pm-typing-bubble span:nth-child(3) { animation-delay: 0.32s; }
 
         .pm-typing-label {
-          font-size: ${isMobile ? '0.7rem' : '0.75rem'};
+          font-size: 0.75rem;
           color: var(--pm-text-secondary);
           font-style: italic;
         }
@@ -1222,7 +1194,7 @@ const PatientMessaging = () => {
           display: flex;
           align-items: center;
           gap: 8px;
-          padding: ${isMobile ? '6px 12px' : '8px 16px'};
+          padding: 8px 16px;
           background: var(--pm-reply-bg);
           border-bottom: 1px solid var(--pm-border);
           animation: pm-slide-in 0.15s ease;
@@ -1230,17 +1202,17 @@ const PatientMessaging = () => {
 
         .pm-reply-line {
           width: 3px;
-          height: ${isMobile ? '32px' : '36px'};
+          height: 36px;
           border-radius: 2px;
           background: var(--pm-reply-bar);
           flex-shrink: 0;
         }
 
         .pm-reply-content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-        .pm-reply-author { font-size: ${isMobile ? '0.74rem' : '0.78rem'}; font-weight: 700; color: var(--pm-accent); }
+        .pm-reply-author { font-size: 0.78rem; font-weight: 700; color: var(--pm-accent); }
 
         .pm-reply-text {
-          font-size: ${isMobile ? '0.75rem' : '0.8rem'};
+          font-size: 0.8rem;
           color: var(--pm-text-secondary);
           white-space: nowrap;
           overflow: hidden;
@@ -1263,7 +1235,7 @@ const PatientMessaging = () => {
           display: flex;
           flex-wrap: wrap;
           gap: 6px;
-          padding: ${isMobile ? '6px 12px' : '8px 16px'};
+          padding: 8px 16px;
           border-bottom: 1px solid var(--pm-border);
           animation: pm-slide-in 0.15s ease;
         }
@@ -1275,27 +1247,27 @@ const PatientMessaging = () => {
           background: var(--pm-bg-hover);
           border: 1px solid var(--pm-border);
           border-radius: 20px;
-          padding: ${isMobile ? '3px 8px' : '4px 10px'};
-          font-size: ${isMobile ? '0.72rem' : '0.78rem'};
+          padding: 4px 10px;
+          font-size: 0.78rem;
           color: var(--pm-text-primary);
-          max-width: ${isMobile ? '180px' : '220px'};
+          max-width: 220px;
         }
 
         .pm-attach-chip-name {
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-          max-width: ${isMobile ? '80px' : '100px'};
+          max-width: 100px;
         }
 
-        .pm-attach-chip-size { color: var(--pm-text-secondary); font-size: ${isMobile ? '0.65rem' : '0.72rem'}; }
+        .pm-attach-chip-size { color: var(--pm-text-secondary); font-size: 0.72rem; }
 
         .pm-attach-chip-remove {
           border: none;
           background: none;
           color: var(--pm-text-secondary);
           cursor: pointer;
-          font-size: ${isMobile ? '0.8rem' : '0.85rem'};
+          font-size: 0.85rem;
           transition: color 0.2s;
           flex-shrink: 0;
         }
@@ -1303,21 +1275,21 @@ const PatientMessaging = () => {
 
         .pm-emoji-row {
           display: flex;
-          gap: ${isMobile ? '4px' : '6px'};
-          padding: ${isMobile ? '6px 12px' : '8px 16px'};
+          gap: 6px;
+          padding: 8px 16px;
           border-top: 1px solid var(--pm-border);
           flex-wrap: wrap;
           animation: pm-slide-in 0.15s ease;
         }
 
         .pm-emoji-btn {
-          width: ${isMobile ? '28px' : '32px'};
-          height: ${isMobile ? '28px' : '32px'};
+          width: 32px;
+          height: 32px;
           border-radius: 8px;
           border: none;
           background: var(--pm-bg-hover);
           cursor: pointer;
-          font-size: ${isMobile ? '0.9rem' : '1.1rem'};
+          font-size: 1.1rem;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -1328,15 +1300,15 @@ const PatientMessaging = () => {
         .pm-input-area {
           display: flex;
           align-items: flex-end;
-          gap: ${isMobile ? '6px' : '8px'};
-          padding: ${isMobile ? '8px 12px' : '10px 16px'};
+          gap: 8px;
+          padding: 10px 16px;
         }
 
-        .pm-input-btns { display: flex; align-items: center; gap: ${isMobile ? '2px' : '4px'}; flex-shrink: 0; }
+        .pm-input-btns { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 
         .pm-input-btn {
-          width: ${isMobile ? '32px' : '36px'};
-          height: ${isMobile ? '32px' : '36px'};
+          width: 36px;
+          height: 36px;
           border-radius: 50%;
           border: none;
           background: none;
@@ -1345,7 +1317,7 @@ const PatientMessaging = () => {
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: ${isMobile ? '1rem' : '1.15rem'};
+          font-size: 1.15rem;
           transition: all 0.2s;
           flex-shrink: 0;
         }
@@ -1355,14 +1327,14 @@ const PatientMessaging = () => {
 
         .pm-textarea {
           width: 100%;
-          min-height: ${isMobile ? '36px' : '40px'};
-          max-height: ${isMobile ? '100px' : '140px'};
-          padding: ${isMobile ? '8px 12px' : '10px 14px'};
+          min-height: 40px;
+          max-height: 140px;
+          padding: 10px 14px;
           border: 1px solid var(--pm-border);
           border-radius: 24px;
           background: var(--pm-bg-input);
           color: var(--pm-text-primary);
-          font-size: ${isMobile ? '0.85rem' : '0.9rem'};
+          font-size: 0.9rem;
           font-family: inherit;
           line-height: 1.45;
           resize: none;
@@ -1374,8 +1346,8 @@ const PatientMessaging = () => {
         .pm-textarea::placeholder { color: var(--pm-text-secondary); }
 
         .pm-send-btn {
-          width: ${isMobile ? '36px' : '40px'};
-          height: ${isMobile ? '36px' : '40px'};
+          width: 40px;
+          height: 40px;
           border-radius: 50%;
           border: none;
           background: var(--pm-accent);
@@ -1384,7 +1356,7 @@ const PatientMessaging = () => {
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: ${isMobile ? '0.95rem' : '1.1rem'};
+          font-size: 1.1rem;
           flex-shrink: 0;
           transition: all 0.2s;
           box-shadow: 0 2px 8px rgba(37,99,235,0.3);
@@ -1399,33 +1371,33 @@ const PatientMessaging = () => {
           flex-direction: column;
           align-items: center;
           justify-content: center;
-          padding: ${isMobile ? '30px 20px' : '40px 30px'};
+          padding: 40px 30px;
           text-align: center;
         }
 
         .pm-empty-icon {
-          width: ${isMobile ? '60px' : '80px'};
-          height: ${isMobile ? '60px' : '80px'};
+          width: 80px;
+          height: 80px;
           color: var(--pm-accent);
-          margin-bottom: ${isMobile ? '16px' : '20px'};
+          margin-bottom: 20px;
           opacity: 0.5;
-          font-size: ${isMobile ? '3rem' : '4rem'};
+          font-size: 4rem;
           display: flex;
           align-items: center;
           justify-content: center;
         }
 
         .pm-empty-title {
-          font-size: ${isMobile ? '1rem' : '1.15rem'};
+          font-size: 1.15rem;
           font-weight: 700;
           color: var(--pm-text-primary);
           margin: 0 0 8px;
         }
 
         .pm-empty-sub {
-          font-size: ${isMobile ? '0.8rem' : '0.87rem'};
+          font-size: 0.87rem;
           color: var(--pm-text-secondary);
-          margin: 0 0 20px;
+          margin: 0 0 24px;
           max-width: 280px;
           line-height: 1.6;
         }
@@ -1433,25 +1405,25 @@ const PatientMessaging = () => {
         .pm-empty-hints {
           display: flex;
           flex-direction: column;
-          gap: 8px;
+          gap: 10px;
           text-align: left;
           background: var(--pm-separator-bg);
           border-radius: var(--pm-radius);
-          padding: ${isMobile ? '12px 16px' : '16px 20px'};
+          padding: 16px 20px;
         }
 
         .pm-hint {
           display: flex;
           align-items: center;
-          gap: 8px;
-          font-size: ${isMobile ? '0.78rem' : '0.82rem'};
+          gap: 10px;
+          font-size: 0.82rem;
           color: var(--pm-text-secondary);
         }
 
         /* ===== Loading ===== */
         .pm-spinner {
-          width: ${isMobile ? '36px' : '40px'};
-          height: ${isMobile ? '36px' : '40px'};
+          width: 40px;
+          height: 40px;
           border-radius: 50%;
           border: 3px solid var(--pm-border);
           border-top-color: var(--pm-accent);
@@ -1463,10 +1435,10 @@ const PatientMessaging = () => {
           flex-direction: column;
           align-items: center;
           justify-content: center;
-          height: ${isMobile ? 'calc(100vh - 150px)' : '85vh'};
+          height: 85vh;
           gap: 16px;
           color: var(--pm-text-secondary);
-          font-size: ${isMobile ? '0.85rem' : '0.9rem'};
+          font-size: 0.9rem;
         }
 
         .pm-loading-msgs {
@@ -1493,9 +1465,8 @@ const PatientMessaging = () => {
         /* ===== Toasts ===== */
         .pm-toasts {
           position: fixed;
-          top: ${isMobile ? '10px' : '20px'};
-          right: ${isMobile ? '10px' : '20px'};
-          left: ${isMobile ? '10px' : 'auto'};
+          top: 20px;
+          right: 20px;
           display: flex;
           flex-direction: column;
           gap: 8px;
@@ -1504,13 +1475,12 @@ const PatientMessaging = () => {
         }
 
         .pm-toast {
-          padding: ${isMobile ? '8px 14px' : '10px 16px'};
+          padding: 10px 16px;
           border-radius: 10px;
-          font-size: ${isMobile ? '0.8rem' : '0.84rem'};
+          font-size: 0.84rem;
           color: white;
           font-weight: 500;
-          max-width: ${isMobile ? '100%' : '320px'};
-          width: ${isMobile ? 'auto' : 'auto'};
+          max-width: 320px;
           box-shadow: 0 4px 20px rgba(0,0,0,0.2);
           animation: pm-toast-in 0.3s ease;
         }
@@ -1526,26 +1496,24 @@ const PatientMessaging = () => {
           justify-content: center;
           gap: 6px;
           padding: 5px;
-          font-size: ${isMobile ? '0.7rem' : '0.75rem'};
+          font-size: 0.75rem;
           font-weight: 500;
         }
         .pm-connection-bar--error { background: #fee2e2; color: #b91c1c; }
 
-        /* ===== Mobile specific ===== */
-        .pm-mobile-back { 
-          display: ${isMobile && !sidebarOpen ? 'flex' : 'none'}; 
-        }
-
-        @media (max-width: 480px) {
-          .pm-msg-column {
-            max-width: 85%;
+        /* ===== Responsive ===== */
+        @media (max-width: 768px) {
+          .pm-sidebar {
+            position: absolute;
+            top: 0; left: 0;
+            height: 100%;
+            z-index: 100;
+            box-shadow: 2px 0 20px rgba(0,0,0,0.2);
           }
-          
-          .pm-doctor-avatar {
-            width: 36px;
-            height: 36px;
-          }
+          .pm-sidebar--collapsed { width: 0; transform: translateX(-100%); }
+          .pm-mobile-back { display: flex !important; }
         }
+        .pm-mobile-back { display: none; }
       `}</style>
 
       {/* ── Toasts ── */}
@@ -1679,7 +1647,7 @@ const PatientMessaging = () => {
                   >
                     ←
                   </button>
-                  <div className="pm-doctor-avatar" style={{ width: isMobile ? 36 : 40, height: isMobile ? 36 : 40, fontSize: isMobile ? '0.75rem' : '0.82rem' }}>
+                  <div className="pm-doctor-avatar" style={{ width: 40, height: 40, fontSize: '0.82rem' }}>
                     {getInitials(selectedConv.user?.firstname, selectedConv.user?.lastname)}
                   </div>
                   <div className="pm-chat-header-info">
@@ -1702,12 +1670,12 @@ const PatientMessaging = () => {
                 {/* Avertissement confidentialité (une seule fois) */}
                 {messages.length === 0 && !isLoadingMsgs && (
                   <div style={{
-                    margin: isMobile ? '8px 12px' : '12px 20px',
-                    padding: isMobile ? '8px 12px' : '10px 14px',
+                    margin: '12px 20px',
+                    padding: '10px 14px',
                     background: 'rgba(37,99,235,0.07)',
                     border: '1px solid rgba(37,99,235,0.15)',
                     borderRadius: 10,
-                    fontSize: isMobile ? '0.72rem' : '0.78rem',
+                    fontSize: '0.78rem',
                     color: 'var(--pm-text-secondary)',
                     display: 'flex',
                     alignItems: 'center',
@@ -1724,8 +1692,8 @@ const PatientMessaging = () => {
                     <div className="pm-loading-msgs">
                       {[55, 70, 45].map((w, i) => (
                         <div key={i} className={`pm-loading-row ${i % 2 === 0 ? '' : 'pm-loading-row--own'}`}>
-                          <div className="pm-skeleton" style={{ width: isMobile ? 26 : 30, height: isMobile ? 26 : 30, borderRadius: '50%', flexShrink: 0 }} />
-                          <div className="pm-skeleton" style={{ width: `${w}%`, height: isMobile ? 38 : 42, borderRadius: 16 }} />
+                          <div className="pm-skeleton" style={{ width: 30, height: 30, borderRadius: '50%', flexShrink: 0 }} />
+                          <div className="pm-skeleton" style={{ width: `${w}%`, height: 42, borderRadius: 16 }} />
                         </div>
                       ))}
                     </div>

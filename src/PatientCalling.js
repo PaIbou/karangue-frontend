@@ -492,63 +492,43 @@ const PatientCalling = ({ setActiveTab = null }) => {
         /* ── Mobile (≤ 768px) ── */
         @media (max-width: 768px) {
 
-          /* Vidéo : hauteur dynamique, prend tout l'espace visible */
           .pc-video-wrap {
-            height: calc(100svh - 120px);   /* 120px = navbar parent estimée */
+            height: calc(100svh - 120px);
             border-radius: 10px;
             margin-top: .5rem;
           }
 
-          /* Panel : largeur FIXE 260px (pas en %) — reste compact
-             quelle que soit la largeur du conteneur parent */
-          .pc-panel {
-            width: 260px;
-          }
+          /* Panel en % du conteneur — jamais plus large que celui-ci */
+          .pc-panel { width: 68%; }
 
-          /* Miniature locale : compacte, coin bas-gauche pour
-             ne pas couvrir le panel qui est à droite */
+          /* Miniature compacte, coin bas-gauche */
           .pc-video-local {
-            width: 90px;
-            height: 67px;          /* ratio 4:3 compact */
-            bottom: 90px;
-            right: auto;
-            left: 12px;            /* ← déplacé à gauche */
+            width: 80px; height: 60px;
+            bottom: 88px; right: auto; left: 10px;
             border-width: 2px;
           }
 
-          /* Contrôles : un peu plus petits */
-          .pc-controls {
-            padding: .65rem 1rem;
-            gap: .5rem;
-            bottom: 14px;
-          }
-          .pc-ctrl      { width: 42px; height: 42px; font-size: 1rem; }
-          .pc-ctrl.end  { width: 50px; height: 50px; }
+          .pc-controls { padding: .6rem .9rem; gap: .45rem; bottom: 14px; }
+          .pc-ctrl     { width: 42px; height: 42px; font-size: 1rem; }
+          .pc-ctrl.end { width: 48px; height: 48px; }
 
-          /* Grille RDV : 1 colonne */
-          .pc-grid { grid-template-columns: 1fr; }
-
-          /* Résumé */
+          .pc-grid    { grid-template-columns: 1fr; }
           .pc-summary { margin: .5rem; padding: 1.25rem; }
-          .pc-sum-grid { grid-template-columns: 1fr 1fr; }
         }
 
         /* ── Petit mobile (≤ 480px) ── */
         @media (max-width: 480px) {
-          .pc-video-wrap  { height: calc(100svh - 100px); border-radius: 8px; }
-
-          /* Panel encore plus compact sur très petit écran */
-          .pc-panel { width: 220px; }
+          .pc-video-wrap { height: calc(100svh - 100px); border-radius: 8px; }
+          .pc-panel      { width: 72%; }
 
           .pc-video-local {
-            width: 72px;
-            height: 54px;
-            bottom: 82px;
+            width: 68px; height: 51px;
+            bottom: 80px; left: 8px;
           }
 
-          .pc-controls  { padding: .5rem .75rem; gap: .4rem; bottom: 10px; }
-          .pc-ctrl      { width: 38px; height: 38px; font-size: .9rem; }
-          .pc-ctrl.end  { width: 44px; height: 44px; }
+          .pc-controls { padding: .5rem .7rem; gap: .4rem; bottom: 10px; }
+          .pc-ctrl     { width: 38px; height: 38px; font-size: .88rem; }
+          .pc-ctrl.end { width: 44px; height: 44px; }
         }
       `}</style>
 

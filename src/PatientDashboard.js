@@ -1,4 +1,6 @@
 // PatientDashboard.js - VERSION OPTIMISÉE PRODUCTION AVEC ONGLET DOCUMENTS ET DOSSIER MÉDICAL RÉEL
+// VERSION RESPONSIVE AMÉLIORÉE - SÉCURISÉE SSR
+
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -36,6 +38,12 @@ const PatientDashboard = () => {
   const [activeTab, setActiveTab] = useState(() => {
     return localStorage.getItem('patientActiveTab') || 'dashboard';
   });
+  
+  // État pour le menu mobile - SÉCURISÉ SSR
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(
+    typeof window !== 'undefined' ? window.innerWidth <= 768 : false
+  );
   
   const [user, setUser] = useState(null);
   const [appointments, setAppointments] = useState([]);
@@ -83,6 +91,25 @@ const PatientDashboard = () => {
 
   // Hook pour les sons de notification
   const { playSentSound } = useNotificationSound();
+
+  // Détection de la taille d'écran - SÉCURISÉE SSR
+  useEffect(() => {
+    // Vérification que window existe (côté client uniquement)
+    if (typeof window === 'undefined') return;
+    
+    const handleResize = () => {
+      setIsMobile(window.innerWidth <= 768);
+      if (window.innerWidth > 768) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+    
+    // Écouter les changements de taille
+    window.addEventListener('resize', handleResize);
+    
+    // Nettoyage
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // Persistance de l'onglet actif
   useEffect(() => {
@@ -417,6 +444,39 @@ const PatientDashboard = () => {
     return { futureAppointments, pastAppointments, nextAppointment };
   }, [appointments]);
 
+  // Styles responsifs pour les onglets
+  const getTabButtonStyle = useCallback((tabName) => {
+    const isActive = activeTab === tabName;
+    const baseStyle = {
+      flexShrink: 0,
+      padding: isMobile ? '0.75rem 1rem' : '1rem 1.5rem',
+      background: 'none',
+      border: 'none',
+      cursor: 'pointer',
+      fontWeight: isActive ? '600' : '500',
+      color: isActive ? '#3B82F6' : '#6B7280',
+      borderBottom: isActive ? '2px solid #3B82F6' : '2px solid transparent',
+      transition: 'all 0.3s ease',
+      display: 'flex',
+      alignItems: 'center',
+      gap: isMobile ? '0.3rem' : '0.5rem',
+      fontSize: isMobile ? '0.8rem' : '0.9rem',
+      whiteSpace: 'nowrap'
+    };
+    
+    if (tabName === 'conference' && isActive) {
+      return {
+        ...baseStyle,
+        backgroundColor: '#3B82F6',
+        color: 'white',
+        borderRadius: '8px',
+        borderBottom: 'none'
+      };
+    }
+    
+    return baseStyle;
+  }, [activeTab, isMobile]);
+
   // Rendu de la fiche patient
   const renderPatientCardTab = useCallback(() => (
     <div className="tab-content patient-card" style={{ maxWidth: '800px', margin: '0 auto' }}>
@@ -491,7 +551,8 @@ const PatientDashboard = () => {
             fontWeight: '600', 
             cursor: 'pointer',
             transition: 'background-color 0.3s ease',
-            fontSize: '1rem'
+            fontSize: '1rem',
+            width: isMobile ? '100%' : 'auto'
           }}
         >
           <i className="fas fa-edit" style={{ marginRight: '0.5rem' }}></i> Modifier les informations
@@ -520,12 +581,12 @@ const PatientDashboard = () => {
         }
         .info-grid {
           display: grid;
-          grid-template-columns: 1fr 1fr;
+          grid-template-columns: repeat(2, 1fr);
           gap: 1rem 2rem;
         }
         .info-grid-medical {
           display: grid;
-          grid-template-columns: 1fr 1fr;
+          grid-template-columns: repeat(2, 1fr);
           gap: 1rem;
         }
         .info-item {
@@ -562,9 +623,17 @@ const PatientDashboard = () => {
           font-style: ${!user?.medicalHistoryNotes ? 'italic' : 'normal'};
           color: ${!user?.medicalHistoryNotes ? '#9CA3AF' : '#1F2937'};
         }
+        @media (max-width: 640px) {
+          .info-grid, .info-grid-medical {
+            grid-template-columns: 1fr;
+          }
+          .card-section {
+            padding: 1rem;
+          }
+        }
       `}</style>
     </div>
-  ), [user]);
+  ), [user, isMobile]);
 
   // Rendu du formulaire de profil
   const renderProfileTab = useCallback(() => (
@@ -595,7 +664,11 @@ const PatientDashboard = () => {
             Informations de base
           </h4>
           
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+          <div style={{ 
+            display: 'grid', 
+            gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', 
+            gap: '1rem' 
+          }}>
             <div>
               <label htmlFor="firstname" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151' }}>
                 Prénom <span style={{ color: '#EF4444' }}>*</span>
@@ -724,7 +797,12 @@ const PatientDashboard = () => {
             Informations médicales
           </h4>
           
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+          <div style={{ 
+            display: 'grid', 
+            gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', 
+            gap: '1rem', 
+            marginBottom: '1rem' 
+          }}>
             <div>
               <label htmlFor="dateOfBirth" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151' }}>
                 Date de naissance
@@ -858,7 +936,7 @@ const PatientDashboard = () => {
         </button>
       </form>
     </div>
-  ), [profileData, validation, profileMessage, handleProfileChange, handleProfileUpdate, isProfileSaving]);
+  ), [profileData, validation, profileMessage, handleProfileChange, handleProfileUpdate, isProfileSaving, isMobile]);
 
   // Rendu des rendez-vous
   const renderAppointmentList = useCallback((appointmentsList, title) => (
@@ -898,7 +976,8 @@ const PatientDashboard = () => {
                         fontWeight: '500',
                         backgroundColor: canCancel ? '#FEF3C7' : '#FEE2E2',
                         color: canCancel ? '#B45309' : '#DC2626',
-                        marginRight: '0.5rem'
+                        marginRight: '0.5rem',
+                        display: isMobile ? 'none' : 'inline-block'
                       }}
                     >
                       {canCancel ? 'Annulable' : 'Non annulable (moins de 24h)'}
@@ -908,16 +987,17 @@ const PatientDashboard = () => {
                       onClick={() => openCancelModal(appointment)}
                       disabled={!canCancel}
                       style={{ 
-                        padding: '0.5rem 1rem', 
+                        padding: isMobile ? '0.4rem 0.8rem' : '0.5rem 1rem', 
                         borderRadius: '8px', 
                         border: `1px solid ${canCancel ? '#EF4444' : '#FCA5A5'}`,
                         backgroundColor: 'white',
                         color: canCancel ? '#EF4444' : '#FCA5A5',
                         cursor: canCancel ? 'pointer' : 'not-allowed',
                         transition: 'all 0.2s ease',
+                        fontSize: isMobile ? '0.8rem' : '0.9rem'
                       }}
                     >
-                      <i className="fas fa-times"></i> Annuler
+                      <i className="fas fa-times"></i> {isMobile ? '' : 'Annuler'}
                     </button>
                   </div>
                 )}
@@ -930,7 +1010,7 @@ const PatientDashboard = () => {
         )}
       </div>
     </>
-  ), [formatDate, canCancelAppointment, openCancelModal]);
+  ), [formatDate, canCancelAppointment, openCancelModal, isMobile]);
 
   // Rendu du tableau de bord
   const renderDashboardTab = useCallback(() => {
@@ -940,7 +1020,7 @@ const PatientDashboard = () => {
       <>
         {/* Section de bienvenue */}
         <div className="welcome-section">
-          <h2 style={{ color: '#1E293B', marginBottom: '0.5rem' }}>
+          <h2 style={{ color: '#1E293B', marginBottom: '0.5rem', fontSize: isMobile ? '1.5rem' : '2rem' }}>
             Bienvenue, {user?.firstname} {user?.lastname} !
           </h2>
           <p style={{ color: '#374151' }}>
@@ -951,33 +1031,33 @@ const PatientDashboard = () => {
         {/* Statistiques rapides */}
         <div className="stats-grid">
           <div className="stat-card">
-            <div style={{ color: '#3B82F6', fontSize: '1.5rem' }}><i className="fas fa-calendar-check"></i></div>
+            <div style={{ color: '#3B82F6', fontSize: isMobile ? '1.2rem' : '1.5rem' }}><i className="fas fa-calendar-check"></i></div>
             <div>
-              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous à venir</p>
-              <h3 style={{ color: '#1E293B' }}>{futureAppointments.length}</h3>
+              <p style={{ color: '#6B7280', fontSize: isMobile ? '0.75rem' : '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous à venir</p>
+              <h3 style={{ color: '#1E293B', fontSize: isMobile ? '1.2rem' : '1.5rem' }}>{futureAppointments.length}</h3>
             </div>
           </div>
           <div className="stat-card">
-            <div style={{ color: '#10B981', fontSize: '1.5rem' }}><i className="fas fa-history"></i></div>
+            <div style={{ color: '#10B981', fontSize: isMobile ? '1.2rem' : '1.5rem' }}><i className="fas fa-history"></i></div>
             <div>
-              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous terminés</p>
-              <h3 style={{ color: '#1E293B' }}>{pastAppointments.length}</h3>
+              <p style={{ color: '#6B7280', fontSize: isMobile ? '0.75rem' : '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous terminés</p>
+              <h3 style={{ color: '#1E293B', fontSize: isMobile ? '1.2rem' : '1.5rem' }}>{pastAppointments.length}</h3>
             </div>
           </div>
           <div className="stat-card">
-            <div style={{ color: '#F59E0B', fontSize: '1.5rem' }}><i className="fas fa-user-md"></i></div>
+            <div style={{ color: '#F59E0B', fontSize: isMobile ? '1.2rem' : '1.5rem' }}><i className="fas fa-user-md"></i></div>
             <div>
-              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Prochain rendez-vous</p>
-              <h3 style={{ color: '#1E293B' }}>
+              <p style={{ color: '#6B7280', fontSize: isMobile ? '0.75rem' : '0.875rem', marginBottom: '0.25rem' }}>Prochain rendez-vous</p>
+              <h3 style={{ color: '#1E293B', fontSize: isMobile ? '1rem' : '1.2rem' }}>
                 {nextAppointment ? formatDate(nextAppointment.date).split(' à ')[0] : 'Aucun'}
               </h3>
             </div>
           </div>
           <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('documents')}>
-            <div style={{ color: '#8B5CF6', fontSize: '1.5rem' }}><i className="fas fa-folder-open"></i></div>
+            <div style={{ color: '#8B5CF6', fontSize: isMobile ? '1.2rem' : '1.5rem' }}><i className="fas fa-folder-open"></i></div>
             <div>
-              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Documents</p>
-              <h3 style={{ color: '#1E293B' }}>
+              <p style={{ color: '#6B7280', fontSize: isMobile ? '0.75rem' : '0.875rem', marginBottom: '0.25rem' }}>Documents</p>
+              <h3 style={{ color: '#1E293B', fontSize: isMobile ? '1rem' : '1.2rem' }}>
                 <i className="fas fa-external-link-alt" style={{ fontSize: '0.8rem', marginRight: '0.25rem' }}></i>
                 Voir
               </h3>
@@ -1008,7 +1088,7 @@ const PatientDashboard = () => {
         </div>
       </>
     );
-  }, [user, appointmentStats, formatDate, renderAppointmentList]);
+  }, [user, appointmentStats, formatDate, renderAppointmentList, isMobile]);
 
   // Rendu de l'onglet de recherche
   const renderSearchAppointmentTab = useCallback(() => (
@@ -1018,12 +1098,12 @@ const PatientDashboard = () => {
       </h3>
       
       {/* Bouton Nouvelle recherche / Annuler */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
         {!isSearching && (
           <button 
             onClick={startNewAppointmentSearch}
             style={{ 
-              padding: '0.75rem 1.5rem', 
+              padding: isMobile ? '0.6rem 1rem' : '0.75rem 1.5rem', 
               borderRadius: '8px', 
               border: 'none', 
               backgroundColor: '#10B981', 
@@ -1031,16 +1111,18 @@ const PatientDashboard = () => {
               fontWeight: '600', 
               cursor: 'pointer',
               transition: 'background-color 0.3s ease',
+              fontSize: isMobile ? '0.9rem' : '1rem',
+              width: isMobile ? '100%' : 'auto'
             }}
           >
-            <i className="fas fa-plus-circle" style={{ marginRight: '0.5rem' }}></i> Commencer une nouvelle recherche
+            <i className="fas fa-plus-circle" style={{ marginRight: '0.5rem' }}></i> Nouvelle recherche
           </button>
         )}
         {isSearching && (
           <button 
             onClick={cancelSearch}
             style={{ 
-              padding: '0.75rem 1.5rem', 
+              padding: isMobile ? '0.6rem 1rem' : '0.75rem 1.5rem', 
               borderRadius: '8px', 
               border: '1px solid #D1D5DB', 
               backgroundColor: 'white', 
@@ -1048,9 +1130,11 @@ const PatientDashboard = () => {
               fontWeight: '600', 
               cursor: 'pointer',
               transition: 'background-color 0.3s ease',
+              fontSize: isMobile ? '0.9rem' : '1rem',
+              width: isMobile ? '100%' : 'auto'
             }}
           >
-            <i className="fas fa-undo" style={{ marginRight: '0.5rem' }}></i> Annuler la recherche
+            <i className="fas fa-undo" style={{ marginRight: '0.5rem' }}></i> Annuler
           </button>
         )}
       </div>
@@ -1097,13 +1181,14 @@ const PatientDashboard = () => {
                 onClick={() => setSearchStep(1)} 
                 style={{ 
                   marginBottom: '1rem', 
-                  padding: '0.5rem 1rem', 
+                  padding: isMobile ? '0.4rem 0.8rem' : '0.5rem 1rem', 
                   borderRadius: '8px', 
                   border: '1px solid #D1D5DB', 
                   backgroundColor: '#F3F4F6', 
                   color: '#4B5563', 
                   cursor: 'pointer', 
-                  fontSize: '0.875rem' 
+                  fontSize: isMobile ? '0.8rem' : '0.875rem',
+                  width: isMobile ? '100%' : 'auto'
                 }}
               >
                 ← Changer de Spécialité
@@ -1142,13 +1227,14 @@ const PatientDashboard = () => {
                 onClick={() => setSearchStep(2)} 
                 style={{ 
                   marginBottom: '1rem', 
-                  padding: '0.5rem 1rem', 
+                  padding: isMobile ? '0.4rem 0.8rem' : '0.5rem 1rem', 
                   borderRadius: '8px', 
                   border: '1px solid #D1D5DB', 
                   backgroundColor: '#F3F4F6', 
                   color: '#4B5563', 
                   cursor: 'pointer', 
-                  fontSize: '0.875rem' 
+                  fontSize: isMobile ? '0.8rem' : '0.875rem',
+                  width: isMobile ? '100%' : 'auto'
                 }}
               >
                 ← Changer de Médecin
@@ -1168,7 +1254,7 @@ const PatientDashboard = () => {
                         onClick={() => handleReserveAppointment(slot._id)}
                         className="slot-button"
                         style={{
-                          padding: '1rem',
+                          padding: isMobile ? '0.8rem' : '1rem',
                           borderRadius: '8px',
                           border: '1px solid #3B82F6',
                           backgroundColor: '#EBF4FF',
@@ -1177,6 +1263,7 @@ const PatientDashboard = () => {
                           cursor: 'pointer',
                           textAlign: 'center',
                           transition: 'background-color 0.2s ease',
+                          fontSize: isMobile ? '0.8rem' : '0.9rem'
                         }}
                       >
                         {formatDate(slot.date)}
@@ -1194,46 +1281,44 @@ const PatientDashboard = () => {
         </>
       )}
     </div>
-  ), [isSearching, searchStep, specialties, doctors, availableSlots, selectedSpecialty, selectedDoctor, isSearchLoading, startNewAppointmentSearch, cancelSearch, handleSpecialtySelect, handleDoctorSelect, handleReserveAppointment, getDoctorName, formatDate]);
+  ), [isSearching, searchStep, specialties, doctors, availableSlots, selectedSpecialty, selectedDoctor, isSearchLoading, startNewAppointmentSearch, cancelSearch, handleSpecialtySelect, handleDoctorSelect, handleReserveAppointment, getDoctorName, formatDate, isMobile]);
 
   // Rendu des onglets standards
   const renderMessagingTab = useCallback(() => (
-    <div className="tab-content">
+    <div className="tab-content" style={{ padding: isMobile ? '1rem' : '2rem' }}>
       <PatientMessaging />
     </div>
-  ), []);
+  ), [isMobile]);
 
-  // PATCH 5: Passage de la prop setActiveTab à PatientCalling
   const renderTeleconsultationTab = useCallback(() => (
-    <div className="tab-content">
+    <div className="tab-content" style={{ padding: isMobile ? '0.5rem' : '2rem' }}>
       <PatientCalling setActiveTab={setActiveTab} />
     </div>
-  ), [setActiveTab]);
+  ), [setActiveTab, isMobile]);
 
   const renderConferenceTab = useCallback(() => (
-    <div className="tab-content">
+    <div className="tab-content" style={{ padding: isMobile ? '1rem' : '2rem' }}>
       <CommunicationRoom user={user} />
     </div>
-  ), [user]);
+  ), [user, isMobile]);
 
   const renderPrescriptionsTab = useCallback(() => (
-    <div className="tab-content">
+    <div className="tab-content" style={{ padding: isMobile ? '1rem' : '2rem' }}>
       <PatientPrescriptions />
     </div>
-  ), []);
+  ), [isMobile]);
 
   const renderDocumentsTab = useCallback(() => (
-    <div className="tab-content">
+    <div className="tab-content" style={{ padding: isMobile ? '1rem' : '2rem' }}>
       <PatientDocuments />
     </div>
-  ), []);
+  ), [isMobile]);
 
-  // NOUVEAU : Rendu du dossier médical complet
   const renderMedicalRecordTab = useCallback(() => (
-    <div className="tab-content">
+    <div className="tab-content" style={{ padding: isMobile ? '1rem' : '2rem' }}>
       <PatientMedicalDossier user={user} />
     </div>
-  ), [user]);
+  ), [user, isMobile]);
 
   // Sélection du contenu à afficher
   const renderTabContent = useCallback(() => {
@@ -1298,59 +1383,501 @@ const PatientDashboard = () => {
       <style>{`
         @import url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css');
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-        .dashboard-container { min-height: 100vh; background-color: #F9FAFB; font-family: 'Inter', sans-serif; }
-        .dashboard-header { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white; padding: 1rem 0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
-        .header-content { max-width: 1200px; margin: 0 auto; padding: 0 1rem; display: flex; justify-content: space-between; align-items: center; }
-        .logo { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; font-weight: 700; }
-        .user-menu { display: flex; align-items: center; gap: 1rem; }
-        .avatar { width: 40px; height: 40px; border-radius: 50%; background-color: white; color: #3B82F6; display: flex; align-items: center; justify-content: center; font-weight: 600; } 
-        .logout-btn { background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.3); color: white; padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; transition: all 0.3s ease; } 
-        .logout-btn:hover { background: rgba(255, 255, 255, 0.3); }
-        .dashboard-main { max-width: 1200px; margin: 0 auto; padding: 2rem 1rem; } 
-        .welcome-section { background: linear-gradient(135deg, #EBF4FF 0%, #ECFDF5 100%); padding: 2rem; border-radius: 12px; margin-bottom: 2rem; text-align: center; } 
-        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; } 
-        .stat-card { background: white; padding: 1.5rem; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); display: flex; align-items: center; gap: 1rem; transition: transform 0.3s ease; } 
-        .stat-card:hover { transform: translateY(-2px); }
-        .tab-navigation { display: flex; gap: 0.5rem; margin-bottom: 2rem; border-bottom: 1px solid #E5E7EB; overflow-x: auto; padding-bottom: 2px; }
-        .tab-button { flex-shrink: 0; padding: 1rem 1.5rem; background: none; border: none; cursor: pointer; font-weight: 500; color: #6B7280; border-bottom: 2px solid transparent; transition: all 0.3s ease; display: flex; align-items: center; gap: 0.5rem; } 
-        .tab-button.active { color: #3B82F6; border-bottom-color: #3B82F6; } 
-        .tab-content { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); } 
-        .search-container { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); margin-bottom: 2rem; }
-        .search-steps { display: flex; justify-content: space-between; margin-bottom: 2rem; position: relative; padding: 0 1rem; } 
-        .search-steps::before { content: ''; position: absolute; top: 20px; left: 1rem; right: 1rem; height: 2px; background: #E5E7EB; z-index: 1; } 
-        .step { display: flex; flex-direction: column; align-items: center; position: relative; z-index: 2; } 
-        .step-number { width: 40px; height: 40px; border-radius: 50%; background: #E5E7EB; color: #6B7280; display: flex; align-items: center; justify-content: center; font-weight: 600; margin-bottom: 0.5rem; } 
-        .step.active .step-number { background: #3B82F6; color: white; } 
-        .step-label { font-size: 0.875rem; color: #6B7280; } 
-        .step.active .step-label { color: #3B82F6; font-weight: 600; } 
-        .specialty-grid, .doctors-grid, .slots-grid { display: grid; gap: 1rem; margin-top: 1rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-        .specialty-card, .doctor-card { padding: 1.5rem; border-radius: 12px; border: 1px solid #E5E7EB; background-color: #F9FAFB; color: #1E293B; font-weight: 600; cursor: pointer; transition: all 0.2s ease; text-align: center; }
-        .specialty-card:hover, .doctor-card:hover { border-color: #3B82F6; background-color: #EBF4FF; color: #3B82F6; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
-        .slots-grid button:hover { background-color: #C3DAFF !important; }
-        .appointments-list { display: flex; flex-direction: column; gap: 1rem; }
-        .appointment-card { background: white; border: 1px solid #E5E7EB; border-radius: 8px; padding: 1.5rem; display: flex; justify-content: space-between; align-items: center; transition: all 0.3s ease; } 
-        .appointment-card:hover { box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
-        .appointment-info { flex: 1; }
-        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.6); display: flex; justify-content: center; align-items: center; z-index: 1000; } 
-        .modal-content { background: white; padding: 2rem; border-radius: 12px; max-width: 450px; width: 90%; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); text-align: center; } 
-        .modal-actions { margin-top: 1.5rem; display: flex; justify-content: center; gap: 1rem; } 
-        .btn-secondary { padding: 0.75rem 1.5rem; border-radius: 8px; background-color: #E5E7EB; border: none; color: #374151; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
-        .btn-danger { padding: 0.75rem 1.5rem; border-radius: 8px; border: none; background-color: #EF4444; color: white; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
-        .btn-danger-outline:disabled { border-color: #FCA5A5 !important; color: #FCA5A5 !important; cursor: not-allowed !important; }
+        
+        .dashboard-container { 
+          min-height: 100vh; 
+          background-color: #F9FAFB; 
+          font-family: 'Inter', sans-serif;
+          overflow-x: hidden;
+        }
+        
+        .dashboard-header { 
+          background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); 
+          color: white; 
+          padding: 1rem 0; 
+          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
+        }
+        
+        .header-content { 
+          max-width: 1200px; 
+          margin: 0 auto; 
+          padding: 0 1rem; 
+          display: flex; 
+          justify-content: space-between; 
+          align-items: center; 
+        }
+        
+        .logo { 
+          display: flex; 
+          align-items: center; 
+          gap: 0.5rem; 
+          font-size: 1.25rem; 
+          font-weight: 700; 
+        }
+        
+        .logo i {
+          font-size: 1.5rem;
+        }
+        
+        @media (max-width: 480px) {
+          .logo {
+            font-size: 1rem;
+          }
+          .logo i {
+            font-size: 1.2rem;
+          }
+        }
+        
+        .user-menu { 
+          display: flex; 
+          align-items: center; 
+          gap: 1rem; 
+        }
+        
+        .avatar { 
+          width: 40px; 
+          height: 40px; 
+          border-radius: 50%; 
+          background-color: white; 
+          color: #3B82F6; 
+          display: flex; 
+          align-items: center; 
+          justify-content: center; 
+          font-weight: 600; 
+        } 
+        
+        @media (max-width: 480px) {
+          .avatar {
+            width: 35px;
+            height: 35px;
+            font-size: 0.9rem;
+          }
+        }
+        
+        .logout-btn { 
+          background: rgba(255, 255, 255, 0.2); 
+          border: 1px solid rgba(255, 255, 255, 0.3); 
+          color: white; 
+          padding: 0.5rem 1rem; 
+          border-radius: 8px; 
+          cursor: pointer; 
+          transition: all 0.3s ease; 
+        } 
+        
+        .logout-btn:hover { 
+          background: rgba(255, 255, 255, 0.3); 
+        }
+        
+        @media (max-width: 480px) {
+          .logout-btn {
+            padding: 0.4rem 0.8rem;
+            font-size: 0.8rem;
+          }
+        }
+        
+        .dashboard-main { 
+          max-width: 1200px; 
+          margin: 0 auto; 
+          padding: 2rem 1rem; 
+        } 
+        
+        @media (max-width: 768px) {
+          .dashboard-main {
+            padding: 1rem 0.5rem;
+          }
+        }
+        
+        .welcome-section { 
+          background: linear-gradient(135deg, #EBF4FF 0%, #ECFDF5 100%); 
+          padding: 2rem; 
+          border-radius: 12px; 
+          margin-bottom: 2rem; 
+          text-align: center; 
+        } 
+        
+        @media (max-width: 768px) {
+          .welcome-section {
+            padding: 1.5rem 1rem;
+          }
+        }
+        
+        .stats-grid { 
+          display: grid; 
+          grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); 
+          gap: 1.5rem; 
+          margin-bottom: 2rem; 
+        } 
+        
+        @media (max-width: 640px) {
+          .stats-grid {
+            grid-template-columns: repeat(2, 1fr);
+            gap: 0.75rem;
+          }
+        }
+        
+        @media (max-width: 380px) {
+          .stats-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+        
+        .stat-card { 
+          background: white; 
+          padding: 1.5rem; 
+          border-radius: 12px; 
+          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
+          display: flex; 
+          align-items: center; 
+          gap: 1rem; 
+          transition: transform 0.3s ease; 
+        } 
+        
+        .stat-card:hover { 
+          transform: translateY(-2px); 
+        }
+        
+        @media (max-width: 640px) {
+          .stat-card {
+            padding: 1rem;
+            gap: 0.5rem;
+          }
+        }
+        
+        .tab-navigation { 
+          display: flex; 
+          gap: 0.5rem; 
+          margin-bottom: 2rem; 
+          border-bottom: 1px solid #E5E7EB; 
+          overflow-x: auto; 
+          padding-bottom: 2px; 
+          -webkit-overflow-scrolling: touch;
+          scrollbar-width: thin;
+        }
+        
+        .tab-navigation::-webkit-scrollbar {
+          height: 3px;
+        }
+        
+        .tab-navigation::-webkit-scrollbar-thumb {
+          background-color: #3B82F6;
+          border-radius: 3px;
+        }
+        
+        .tab-button { 
+          flex-shrink: 0; 
+          padding: 1rem 1.5rem; 
+          background: none; 
+          border: none; 
+          cursor: pointer; 
+          font-weight: 500; 
+          color: #6B7280; 
+          border-bottom: 2px solid transparent; 
+          transition: all 0.3s ease; 
+          display: flex; 
+          align-items: center; 
+          gap: 0.5rem; 
+        } 
+        
+        .tab-button.active { 
+          color: #3B82F6; 
+          border-bottom-color: #3B82F6; 
+        } 
+        
+        @media (max-width: 768px) {
+          .tab-button {
+            padding: 0.75rem 1rem;
+            font-size: 0.8rem;
+            gap: 0.3rem;
+          }
+        }
+        
+        @media (max-width: 480px) {
+          .tab-button {
+            padding: 0.6rem 0.8rem;
+            font-size: 0.75rem;
+          }
+        }
+        
+        .tab-content { 
+          background: white; 
+          border-radius: 12px; 
+          padding: 2rem; 
+          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
+        } 
+        
+        @media (max-width: 768px) {
+          .tab-content {
+            padding: 1.5rem;
+          }
+        }
+        
+        @media (max-width: 480px) {
+          .tab-content {
+            padding: 1rem;
+          }
+        }
+        
+        .search-container { 
+          background: white; 
+          border-radius: 12px; 
+          padding: 2rem; 
+          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
+          margin-bottom: 2rem; 
+        }
+        
+        @media (max-width: 768px) {
+          .search-container {
+            padding: 1.5rem;
+          }
+        }
+        
+        .search-steps { 
+          display: flex; 
+          justify-content: space-between; 
+          margin-bottom: 2rem; 
+          position: relative; 
+          padding: 0 1rem; 
+        } 
+        
+        .search-steps::before { 
+          content: ''; 
+          position: absolute; 
+          top: 20px; 
+          left: 1rem; 
+          right: 1rem; 
+          height: 2px; 
+          background: #E5E7EB; 
+          z-index: 1; 
+        } 
+        
+        .step { 
+          display: flex; 
+          flex-direction: column; 
+          align-items: center; 
+          position: relative; 
+          z-index: 2; 
+        } 
+        
+        .step-number { 
+          width: 40px; 
+          height: 40px; 
+          border-radius: 50%; 
+          background: #E5E7EB; 
+          color: #6B7280; 
+          display: flex; 
+          align-items: center; 
+          justify-content: center; 
+          font-weight: 600; 
+          margin-bottom: 0.5rem; 
+        } 
+        
+        .step.active .step-number { 
+          background: #3B82F6; 
+          color: white; 
+        } 
+        
+        .step-label { 
+          font-size: 0.875rem; 
+          color: #6B7280; 
+        } 
+        
+        .step.active .step-label { 
+          color: #3B82F6; 
+          font-weight: 600; 
+        } 
+        
+        @media (max-width: 480px) {
+          .step-number {
+            width: 35px;
+            height: 35px;
+            font-size: 0.9rem;
+          }
+          .search-steps::before {
+            top: 17px;
+          }
+          .step-label {
+            font-size: 0.7rem;
+          }
+        }
+        
+        .specialty-grid, .doctors-grid, .slots-grid { 
+          display: grid; 
+          gap: 1rem; 
+          margin-top: 1rem; 
+          grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); 
+        }
+        
+        @media (max-width: 480px) {
+          .specialty-grid, .doctors-grid, .slots-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+        
+        .specialty-card, .doctor-card { 
+          padding: 1.5rem; 
+          border-radius: 12px; 
+          border: 1px solid #E5E7EB; 
+          background-color: #F9FAFB; 
+          color: #1E293B; 
+          font-weight: 600; 
+          cursor: pointer; 
+          transition: all 0.2s ease; 
+          text-align: center; 
+        }
+        
+        .specialty-card:hover, .doctor-card:hover { 
+          border-color: #3B82F6; 
+          background-color: #EBF4FF; 
+          color: #3B82F6; 
+          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); 
+        }
+        
+        @media (max-width: 768px) {
+          .specialty-card, .doctor-card {
+            padding: 1rem;
+          }
+        }
+        
+        .slots-grid button:hover { 
+          background-color: #C3DAFF !important; 
+        }
+        
+        .appointments-list { 
+          display: flex; 
+          flex-direction: column; 
+          gap: 1rem; 
+        }
+        
+        .appointment-card { 
+          background: white; 
+          border: 1px solid #E5E7EB; 
+          border-radius: 8px; 
+          padding: 1.5rem; 
+          display: flex; 
+          justify-content: space-between; 
+          align-items: center; 
+          transition: all 0.3s ease; 
+        } 
+        
+        .appointment-card:hover { 
+          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
+        }
+        
+        .appointment-info { 
+          flex: 1; 
+        }
+        
+        @media (max-width: 640px) {
+          .appointment-card {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 1rem;
+            padding: 1rem;
+          }
+          .action-buttons {
+            width: 100%;
+            display: flex;
+            justify-content: flex-end;
+          }
+        }
+        
+        .modal-overlay { 
+          position: fixed; 
+          top: 0; 
+          left: 0; 
+          right: 0; 
+          bottom: 0; 
+          background: rgba(0, 0, 0, 0.6); 
+          display: flex; 
+          justify-content: center; 
+          align-items: center; 
+          z-index: 1000; 
+        } 
+        
+        .modal-content { 
+          background: white; 
+          padding: 2rem; 
+          border-radius: 12px; 
+          max-width: 450px; 
+          width: 90%; 
+          box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); 
+          text-align: center; 
+        } 
+        
+        @media (max-width: 480px) {
+          .modal-content {
+            padding: 1.5rem;
+            width: 95%;
+          }
+        }
+        
+        .modal-actions { 
+          margin-top: 1.5rem; 
+          display: flex; 
+          justify-content: center; 
+          gap: 1rem; 
+        } 
+        
+        @media (max-width: 480px) {
+          .modal-actions {
+            flex-direction: column;
+            gap: 0.5rem;
+          }
+          .modal-actions button {
+            width: 100%;
+          }
+        }
+        
+        .btn-secondary { 
+          padding: 0.75rem 1.5rem; 
+          border-radius: 8px; 
+          background-color: #E5E7EB; 
+          border: none; 
+          color: #374151; 
+          font-weight: 600; 
+          cursor: pointer; 
+          transition: background-color 0.2s; 
+        }
+        
+        .btn-secondary:hover {
+          background-color: #D1D5DB;
+        }
+        
+        .btn-danger { 
+          padding: 0.75rem 1.5rem; 
+          border-radius: 8px; 
+          border: none; 
+          background-color: #EF4444; 
+          color: white; 
+          font-weight: 600; 
+          cursor: pointer; 
+          transition: background-color 0.2s; 
+        }
+        
+        .btn-danger:hover {
+          background-color: #DC2626;
+        }
+        
+        .btn-danger-outline:disabled { 
+          border-color: #FCA5A5 !important; 
+          color: #FCA5A5 !important; 
+          cursor: not-allowed !important; 
+        }
       `}</style>
       
       <div className="dashboard-container">
         <header className="dashboard-header">
           <div className="header-content">
             <div className="logo">
-              <i className="fas fa-heartbeat"></i> Karangue Santé
+              <i className="fas fa-heartbeat"></i> 
+              {isMobile ? 'Karangue' : 'Karangue Santé'}
             </div>
             <div className="user-menu">
               <div className="avatar">
                 {user?.firstname?.[0]}{user?.lastname?.[0]}
               </div>
               <button onClick={handleLogout} className="logout-btn">
-                Déconnexion <i className="fas fa-sign-out-alt"></i>
+                {isMobile ? <i className="fas fa-sign-out-alt"></i> : 'Déconnexion'}
               </button>
             </div>
           </div>
@@ -1364,25 +1891,25 @@ const PatientDashboard = () => {
               className={`tab-button ${activeTab === 'dashboard' ? 'active' : ''}`}
               onClick={() => setActiveTab('dashboard')}
             >
-              <i className="fas fa-home"></i> Tableau de bord
+              <i className="fas fa-home"></i> {isMobile ? '' : 'Tableau de bord'}
             </button>
             <button 
               className={`tab-button ${activeTab === 'search' ? 'active' : ''}`}
               onClick={() => setActiveTab('search')}
             >
-              <i className="fas fa-search"></i> Prendre Rendez-vous
+              <i className="fas fa-search"></i> {isMobile ? '' : 'Prendre Rendez-vous'}
             </button>
             <button 
               className={`tab-button ${activeTab === 'profile-card' ? 'active' : ''}`}
               onClick={() => setActiveTab('profile-card')}
             >
-              <i className="fas fa-file-alt"></i> Ma Fiche Patient
+              <i className="fas fa-file-alt"></i> {isMobile ? '' : 'Ma Fiche Patient'}
             </button>
             <button 
               className={`tab-button ${activeTab === 'medical-record' ? 'active' : ''}`}
               onClick={() => setActiveTab('medical-record')}
             >
-              <i className="fas fa-notes-medical"></i> Dossier Médical
+              <i className="fas fa-notes-medical"></i> {isMobile ? '' : 'Dossier Médical'}
             </button>
             <button 
               className={`tab-button ${activeTab === 'profile' ? 'active' : ''}`}
@@ -1391,19 +1918,19 @@ const PatientDashboard = () => {
                 setProfileMessage('');
               }}
             >
-              <i className="fas fa-user-edit"></i> Modifier Profil
+              <i className="fas fa-user-edit"></i> {isMobile ? '' : 'Modifier Profil'}
             </button>
             <button 
               className={`tab-button ${activeTab === 'messaging' ? 'active' : ''}`}
               onClick={() => setActiveTab('messaging')}
             >
-              <i className="fas fa-comments"></i> Messagerie
+              <i className="fas fa-comments"></i> {isMobile ? '' : 'Messagerie'}
             </button>
             <button 
               className={`tab-button ${activeTab === 'teleconsultation' ? 'active' : ''}`}
               onClick={() => setActiveTab('teleconsultation')}
             >
-              <i className="fas fa-video"></i> Téléconsultation
+              <i className="fas fa-video"></i> {isMobile ? '' : 'Téléconsultation'}
             </button>
             <button 
               className={`tab-button ${activeTab === 'conference' ? 'active' : ''}`}
@@ -1414,19 +1941,19 @@ const PatientDashboard = () => {
                 borderRadius: activeTab === 'conference' ? '8px' : '0',
               }}
             >
-              <span role="img" aria-label="conférence">📹</span> Conférence
+              <span role="img" aria-label="conférence">📹</span> {isMobile ? '' : 'Conférence'}
             </button>
             <button 
               className={`tab-button ${activeTab === 'prescriptions' ? 'active' : ''}`}
               onClick={() => setActiveTab('prescriptions')}
             >
-              <i className="fas fa-file-prescription"></i> Ordonnances
+              <i className="fas fa-file-prescription"></i> {isMobile ? '' : 'Ordonnances'}
             </button>
             <button 
               className={`tab-button ${activeTab === 'documents' ? 'active' : ''}`}
               onClick={() => setActiveTab('documents')}
             >
-              <i className="fas fa-folder-open"></i> Documents
+              <i className="fas fa-folder-open"></i> {isMobile ? '' : 'Documents'}
             </button>
           </div>
           
@@ -1462,7 +1989,7 @@ const PatientDashboard = () => {
                   className="btn-danger"
                   onClick={() => handleCancelAppointment(cancelModal.appointment._id)}
                 >
-                  <i className="fas fa-times"></i> Confirmer l'annulation
+                  <i className="fas fa-times"></i> Confirmer
                 </button>
               </div>
             </div>

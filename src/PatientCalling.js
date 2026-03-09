@@ -284,8 +284,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
   // ─────────────────────────────────────────────────────────────────────────
   // RENDER — seule section modifiable pour le design
   // ─────────────────────────────────────────────────────────────────────────
-  // RENDER — seule section modifiable pour le design
-  // ─────────────────────────────────────────────────────────────────────────
   return (
     <>
       <style>{`
@@ -410,7 +408,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
         .pc-ctrl.off          { background:#6B7280; color:white; }
         .pc-ctrl.end          { background:#EF4444; color:white; width:56px; height:56px; font-size:1.2rem; }
         .pc-ctrl.panel-active { background:#3B82F6; color:white; }
-        .pc-ctrl-wrap { position:relative; }
+        .pc-ctrl-wrap { position:relative; display:flex; align-items:center; justify-content:center; }
         .pc-unread { position:absolute; top:-4px; right:-4px; background:#EF4444; color:white;
           border-radius:50%; width:17px; height:17px; font-size:.62rem;
           display:flex; align-items:center; justify-content:center; font-weight:700; }
@@ -438,7 +436,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
         /* Messages */
         .pc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem;
           display:flex; flex-direction:column; gap:.5rem; }
-        .pc-msg { max-width:86%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem; }
+        .pc-msg { max-width:86%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem;
+          word-break:break-word; }
         .pc-msg.mine   { align-self:flex-end; background:#3B82F6; color:white; border-bottom-right-radius:3px; }
         .pc-msg.theirs { align-self:flex-start; background:rgba(255,255,255,.1); color:white; border-bottom-left-radius:3px; }
         .pc-msg-sender { font-size:.65rem; opacity:.65; margin-bottom:.2rem; font-weight:600; }
@@ -477,10 +476,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
         /* ════════════════════════════════════════════════════
            RESPONSIVE — Mobile first
-           Stratégie : sur mobile la vidéo prend toute la hauteur
-           disponible, le panel s'ouvre en side-panel à droite
-           mais réduit (260px fixe, pas en %), la miniature
-           locale est compacte
            ════════════════════════════════════════════════════ */
 
         /* ── Tablette (≤ 1024px) ── */
@@ -492,48 +487,109 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
         /* ── Mobile (≤ 768px) ── */
         @media (max-width: 768px) {
-
           .pc-video-wrap {
             height: calc(100svh - 120px);
             border-radius: 10px;
             margin-top: .5rem;
           }
 
-          /* Panel : 68% MAIS jamais plus que le conteneur */
+          /* Panel : largeur fixe de 260px */
           .pc-panel {
-            width: 68%;
-            max-width: calc(100% - 4px);  /* garde 4px de vidéo visible à gauche */
-            overflow: hidden;
+            width: 260px !important;
+            max-width: 80%;
+            right: 0;
+            left: auto;
           }
 
           /* Miniature compacte, coin bas-gauche */
           .pc-video-local {
-            width: 80px; height: 60px;
-            bottom: 88px; right: auto; left: 10px;
+            width: 80px;
+            height: 60px;
+            bottom: 88px;
+            right: auto;
+            left: 10px;
             border-width: 2px;
           }
 
-          .pc-controls { padding: .6rem .9rem; gap: .45rem; bottom: 14px; }
-          .pc-ctrl     { width: 42px; height: 42px; font-size: 1rem; }
-          .pc-ctrl.end { width: 48px; height: 48px; }
+          /* Badge de messages non lus */
+          .pc-unread {
+            width: 18px;
+            height: 18px;
+            font-size: 0.7rem;
+            top: -5px;
+            right: -5px;
+          }
 
-          .pc-grid    { grid-template-columns: 1fr; }
-          .pc-summary { margin: .5rem; padding: 1.25rem; }
+          .pc-controls {
+            padding: .6rem .9rem;
+            gap: .45rem;
+            bottom: 14px;
+          }
+          
+          .pc-ctrl {
+            width: 42px;
+            height: 42px;
+            font-size: 1rem;
+          }
+          
+          .pc-ctrl.end {
+            width: 48px;
+            height: 48px;
+          }
+
+          .pc-grid {
+            grid-template-columns: 1fr;
+          }
+          
+          .pc-summary {
+            margin: .5rem;
+            padding: 1.25rem;
+          }
         }
 
         /* ── Petit mobile (≤ 480px) ── */
         @media (max-width: 480px) {
-          .pc-video-wrap { height: calc(100svh - 100px); border-radius: 8px; }
-          .pc-panel      { width: 72%; }
-
-          .pc-video-local {
-            width: 68px; height: 51px;
-            bottom: 80px; left: 8px;
+          .pc-video-wrap {
+            height: calc(100svh - 100px);
+            border-radius: 8px;
+          }
+          
+          /* Panel encore plus compact */
+          .pc-panel {
+            width: 220px !important;
+            max-width: 75%;
           }
 
-          .pc-controls { padding: .5rem .7rem; gap: .4rem; bottom: 10px; }
-          .pc-ctrl     { width: 38px; height: 38px; font-size: .88rem; }
-          .pc-ctrl.end { width: 44px; height: 44px; }
+          .pc-video-local {
+            width: 68px;
+            height: 51px;
+            bottom: 80px;
+            left: 8px;
+          }
+
+          .pc-controls {
+            padding: .5rem .7rem;
+            gap: .4rem;
+            bottom: 10px;
+          }
+          
+          .pc-ctrl {
+            width: 38px;
+            height: 38px;
+            font-size: .88rem;
+          }
+          
+          .pc-ctrl.end {
+            width: 44px;
+            height: 44px;
+          }
+          
+          /* Badge encore plus petit */
+          .pc-unread {
+            width: 16px;
+            height: 16px;
+            font-size: 0.6rem;
+          }
         }
       `}</style>
 

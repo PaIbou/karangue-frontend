@@ -1,12 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-// Lien vers la police "Inter" et Font Awesome
-// Ces liens sont commentés car ils sont généralement ajoutés dans le fichier index.html
-// pour une meilleure performance.
-// <link rel="preconnect" href="https://fonts.googleapis.com">
-// <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-// <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-// <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" xintegrity="sha512-iecdLpvm5f7+kK1j/lJ/O/s2DkI4e8F5oQe0XmB5pYq+l7G1gT5+1nE4r9z5yC+s4A5+8l5pZ" crossorigin="anonymous" referrerpolicy="no-referrer" />
 
 const LandingPage = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -63,6 +56,8 @@ const LandingPage = () => {
 
     html {
       scroll-behavior: smooth;
+      overflow-x: hidden;
+      width: 100%;
     }
 
     body {
@@ -70,12 +65,22 @@ const LandingPage = () => {
       background-color: var(--gray-50);
       color: var(--gray-800);
       line-height: 1.6;
+      overflow-x: hidden;
+      width: 100%;
     }
 
     .container {
+      width: 100%;
       max-width: 1200px;
       margin: 0 auto;
       padding: 0 1rem;
+    }
+
+    /* Pour les très petits écrans */
+    @media (max-width: 480px) {
+      .container {
+        padding: 0 0.75rem;
+      }
     }
 
     .fade-in {
@@ -99,6 +104,10 @@ const LandingPage = () => {
       transition: all 0.3s ease;
       display: inline-block;
       text-align: center;
+      border: none;
+      cursor: pointer;
+      width: auto;
+      min-width: 160px;
     }
 
     .btn-primary:hover {
@@ -118,6 +127,8 @@ const LandingPage = () => {
       display: inline-block;
       text-align: center;
       background-color: var(--white);
+      width: auto;
+      min-width: 160px;
     }
 
     .btn-secondary:hover {
@@ -147,6 +158,7 @@ const LandingPage = () => {
       color: var(--primary);
     }
 
+    /* Header */
     .header {
       background-color: var(--dark);
       color: var(--white);
@@ -154,6 +166,7 @@ const LandingPage = () => {
       position: sticky;
       top: 0;
       z-index: 1000;
+      width: 100%;
     }
 
     .header-content {
@@ -161,6 +174,7 @@ const LandingPage = () => {
       justify-content: space-between;
       align-items: center;
       padding: 1rem 0;
+      flex-wrap: wrap;
     }
 
     .logo {
@@ -177,6 +191,17 @@ const LandingPage = () => {
     .logo h1 {
       font-size: 1.25rem;
       font-weight: 700;
+    }
+
+    /* Version très petit écran */
+    @media (max-width: 380px) {
+      .logo h1 {
+        font-size: 1rem;
+      }
+      
+      .logo i {
+        font-size: 1.25rem;
+      }
     }
 
     .desktop-nav {
@@ -220,6 +245,7 @@ const LandingPage = () => {
       background-color: var(--dark);
       padding: 1rem 0;
       border-top: 1px solid var(--gray-800);
+      width: 100%;
     }
 
     .mobile-menu a {
@@ -241,6 +267,8 @@ const LandingPage = () => {
       margin-top: 0.5rem;
       text-align: center;
       transition: background-color 0.3s ease;
+      display: inline-block;
+      width: 100%;
     }
 
     .btn-login-mobile:hover {
@@ -258,27 +286,33 @@ const LandingPage = () => {
       }
     }
 
+    /* Hero Section - OPTIMISÉ RESPONSIVE */
     .hero {
       background: linear-gradient(135deg, #EBF4FF 0%, #ECFDF5 100%);
-      padding: 5rem 0;
+      padding: 3rem 0;
+      width: 100%;
     }
 
     .hero-content {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 2.5rem;
+      gap: 2rem;
+    }
+
+    .hero-text {
+      width: 100%;
     }
 
     .hero-text h2 {
-      font-size: 2.5rem;
+      font-size: 2rem;
       font-weight: 700;
       margin-bottom: 1rem;
       line-height: 1.2;
     }
 
     .hero-text p {
-      font-size: 1.125rem;
+      font-size: 1rem;
       margin-bottom: 1.5rem;
       color: var(--gray-600);
     }
@@ -287,26 +321,38 @@ const LandingPage = () => {
       display: flex;
       flex-direction: column;
       gap: 0.75rem;
+      width: 100%;
+    }
+
+    .hero-buttons a {
+      width: 100%;
+    }
+
+    .hero-image {
+      width: 100%;
     }
 
     .hero-image img {
       width: 100%;
+      height: auto;
+      max-height: 400px;
+      object-fit: cover;
       border-radius: var(--border-radius-xl);
       box-shadow: var(--shadow-xl);
     }
 
-    @media (min-width: 768px) {
-      .hero-content {
-        flex-direction: row;
+    /* Tablette */
+    @media (min-width: 640px) {
+      .hero {
+        padding: 4rem 0;
       }
       
-      .hero-text,
-      .hero-image {
-        flex: 1;
+      .hero-text h2 {
+        font-size: 2.2rem;
       }
       
-      .hero-text {
-        margin-bottom: 0;
+      .hero-text p {
+        font-size: 1.1rem;
       }
       
       .hero-buttons {
@@ -315,31 +361,72 @@ const LandingPage = () => {
       }
     }
 
+    /* Desktop */
+    @media (min-width: 768px) {
+      .hero {
+        padding: 5rem 0;
+      }
+      
+      .hero-content {
+        flex-direction: row;
+        gap: 2.5rem;
+      }
+      
+      .hero-text,
+      .hero-image {
+        flex: 1;
+      }
+      
+      .hero-text h2 {
+        font-size: 2.5rem;
+      }
+      
+      .hero-text p {
+        font-size: 1.125rem;
+      }
+      
+      .hero-buttons a {
+        width: auto;
+      }
+    }
+
+    /* Grand écran */
+    @media (min-width: 1024px) {
+      .hero-text h2 {
+        font-size: 3rem;
+      }
+    }
+
+    /* Features Section - OPTIMISÉ RESPONSIVE */
     .features {
-      padding: 4rem 0;
+      padding: 3rem 0;
       background-color: var(--white);
+      width: 100%;
     }
 
     .features h2 {
-      font-size: 1.875rem;
+      font-size: 1.75rem;
       font-weight: 700;
       text-align: center;
-      margin-bottom: 3rem;
+      margin-bottom: 2rem;
+      line-height: 1.3;
+      padding: 0 0.5rem;
     }
 
     .features-grid {
       display: grid;
-      gap: 2rem;
+      gap: 1.5rem;
       grid-template-columns: 1fr;
     }
 
     .feature-card {
       background-color: var(--light);
-      padding: 2rem;
+      padding: 1.5rem;
       border-radius: var(--border-radius-xl);
       box-shadow: var(--shadow-md);
       transition: all 0.3s ease;
       text-align: left;
+      width: 100%;
     }
 
     .feature-card:hover {
@@ -349,36 +436,90 @@ const LandingPage = () => {
 
     .feature-icon {
       color: var(--primary);
-      font-size: 2.5rem;
+      font-size: 2rem;
       margin-bottom: 1rem;
     }
 
     .feature-card h3 {
-      font-size: 1.25rem;
+      font-size: 1.1rem;
       font-weight: 600;
-      margin-bottom: 0.75rem;
+      margin-bottom: 0.5rem;
     }
 
     .feature-card p {
       color: var(--gray-600);
+      font-size: 0.9rem;
     }
 
-    @media (min-width: 768px) {
-      .features-grid {
-        grid-template-columns: repeat(3, 1fr);
+    @media (min-width: 480px) {
+      .features {
+        padding: 3.5rem 0;
+      }
+      
+      .feature-card {
+        padding: 1.75rem;
+      }
+      
+      .feature-icon {
+        font-size: 2.2rem;
+      }
+      
+      .feature-card h3 {
+        font-size: 1.15rem;
       }
     }
 
+    @media (min-width: 640px) {
+      .features h2 {
+        font-size: 1.875rem;
+        margin-bottom: 2.5rem;
+      }
+      
+      .features-grid {
+        gap: 2rem;
+      }
+    }
+
+    @media (min-width: 768px) {
+      .features {
+        padding: 4rem 0;
+      }
+      
+      .features-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      
+      .feature-card {
+        padding: 2rem;
+      }
+      
+      .feature-icon {
+        font-size: 2.5rem;
+      }
+      
+      .feature-card h3 {
+        font-size: 1.25rem;
+      }
+      
+      .feature-card p {
+        font-size: 1rem;
+      }
+    }
+
+    /* How it works Section - OPTIMISÉ RESPONSIVE */
     .how-it-works {
-      padding: 4rem 0;
+      padding: 3rem 0;
       background-color: var(--gray-50);
+      width: 100%;
     }
 
     .how-it-works h2 {
-      font-size: 1.875rem;
+      font-size: 1.75rem;
       font-weight: 700;
       text-align: center;
-      margin-bottom: 3rem;
+      margin-bottom: 2rem;
+      line-height: 1.3;
+      padding: 0 0.5rem;
     }
 
     .steps-grid {
@@ -389,63 +530,173 @@ const LandingPage = () => {
 
     .step {
       text-align: center;
+      width: 100%;
     }
 
     .step-number {
       background-color: var(--primary);
       color: var(--white);
-      width: 3rem;
-      height: 3rem;
+      width: 2.5rem;
+      height: 2.5rem;
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
-      margin: 0 auto 1rem;
-      font-size: 1.25rem;
+      margin: 0 auto 0.75rem;
+      font-size: 1.1rem;
       font-weight: 700;
     }
 
     .step h3 {
       font-weight: 600;
       margin-bottom: 0.5rem;
+      font-size: 1.1rem;
     }
 
     .step p {
       color: var(--gray-600);
-      font-size: 0.875rem;
+      font-size: 0.85rem;
+      max-width: 250px;
+      margin: 0 auto;
+    }
+
+    @media (min-width: 480px) {
+      .step-number {
+        width: 2.75rem;
+        height: 2.75rem;
+        font-size: 1.15rem;
+      }
+      
+      .step h3 {
+        font-size: 1.15rem;
+      }
+      
+      .step p {
+        font-size: 0.9rem;
+      }
+    }
+
+    @media (min-width: 640px) {
+      .how-it-works h2 {
+        font-size: 1.875rem;
+        margin-bottom: 2.5rem;
+      }
+      
+      .steps-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 2.5rem;
+      }
     }
 
     @media (min-width: 768px) {
+      .how-it-works {
+        padding: 4rem 0;
+      }
+      
+      .step-number {
+        width: 3rem;
+        height: 3rem;
+        font-size: 1.25rem;
+      }
+      
+      .step h3 {
+        font-size: 1.2rem;
+      }
+      
+      .step p {
+        font-size: 0.95rem;
+      }
+    }
+
+    @media (min-width: 1024px) {
       .steps-grid {
         grid-template-columns: repeat(4, 1fr);
       }
     }
 
+    /* CTA Section - OPTIMISÉ RESPONSIVE */
     .cta {
-      padding: 4rem 0;
+      padding: 3rem 0;
       background-color: var(--primary);
       color: var(--white);
       text-align: center;
+      width: 100%;
     }
 
     .cta h2 {
-      font-size: 1.875rem;
+      font-size: 1.75rem;
       font-weight: 700;
-      margin-bottom: 1.5rem;
+      margin-bottom: 1rem;
+      line-height: 1.3;
+      padding: 0 0.5rem;
     }
 
     .cta p {
-      font-size: 1.25rem;
-      margin-bottom: 2rem;
-      max-width: 42rem;
+      font-size: 1rem;
+      margin-bottom: 1.5rem;
+      max-width: 90%;
       margin-left: auto;
       margin-right: auto;
+      padding: 0 0.5rem;
     }
 
+    .btn-cta {
+      display: inline-block;
+      width: auto;
+      min-width: 200px;
+    }
+
+    @media (min-width: 480px) {
+      .cta {
+        padding: 3.5rem 0;
+      }
+      
+      .cta h2 {
+        font-size: 2rem;
+      }
+      
+      .cta p {
+        font-size: 1.1rem;
+        max-width: 80%;
+      }
+    }
+
+    @media (min-width: 640px) {
+      .cta p {
+        max-width: 600px;
+      }
+    }
+
+    @media (min-width: 768px) {
+      .cta {
+        padding: 4rem 0;
+      }
+      
+      .cta h2 {
+        font-size: 2.25rem;
+      }
+      
+      .cta p {
+        font-size: 1.2rem;
+      }
+    }
+
+    @media (min-width: 1024px) {
+      .cta h2 {
+        font-size: 2.5rem;
+      }
+      
+      .cta p {
+        font-size: 1.25rem;
+      }
+    }
+
+    /* Footer - OPTIMISÉ RESPONSIVE */
     .footer {
       background-color: var(--dark);
       color: var(--white);
-      padding: 3rem 0;
+      padding: 2rem 0 1rem;
+      width: 100%;
     }
 
     .footer-grid {
@@ -455,9 +706,9 @@ const LandingPage = () => {
     }
 
     .footer-brand h3 {
-      font-size: 1.25rem;
+      font-size: 1.2rem;
       font-weight: 700;
-      margin-bottom: 1rem;
+      margin-bottom: 0.75rem;
       display: flex;
       align-items: center;
       gap: 0.5rem;
@@ -465,28 +716,33 @@ const LandingPage = () => {
 
     .footer-brand i {
       color: var(--primary);
+      font-size: 1.3rem;
     }
 
     .footer-brand p {
       color: var(--gray-400);
+      font-size: 0.9rem;
+      max-width: 300px;
     }
 
     .footer-column h4 {
       font-weight: 600;
-      margin-bottom: 1rem;
+      margin-bottom: 0.75rem;
+      font-size: 1rem;
     }
 
     .footer-column ul {
       list-style: none;
       display: flex;
       flex-direction: column;
-      gap: 0.5rem;
+      gap: 0.4rem;
     }
 
     .footer-column a {
       color: var(--gray-400);
       text-decoration: none;
       transition: color 0.3s ease;
+      font-size: 0.9rem;
     }
 
     .footer-column a:hover {
@@ -498,39 +754,95 @@ const LandingPage = () => {
       align-items: center;
       gap: 0.5rem;
       color: var(--gray-400);
+      font-size: 0.9rem;
+      word-break: break-word;
     }
 
     .footer-bottom {
       border-top: 1px solid var(--gray-800);
       margin-top: 2rem;
-      padding-top: 2rem;
+      padding-top: 1.5rem;
       text-align: center;
       color: var(--gray-400);
+      font-size: 0.8rem;
+    }
+
+    @media (min-width: 480px) {
+      .footer {
+        padding: 2.5rem 0 1rem;
+      }
+      
+      .footer-brand h3 {
+        font-size: 1.3rem;
+      }
+      
+      .footer-column h4 {
+        font-size: 1.05rem;
+      }
+    }
+
+    @media (min-width: 640px) {
+      .footer-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 2rem;
+      }
+      
+      .footer-bottom {
+        font-size: 0.85rem;
+      }
     }
 
     @media (min-width: 768px) {
+      .footer {
+        padding: 3rem 0 1.5rem;
+      }
+      
       .footer-grid {
         grid-template-columns: repeat(4, 1fr);
       }
+      
+      .footer-brand p {
+        font-size: 0.95rem;
+      }
+      
+      .footer-bottom {
+        font-size: 0.9rem;
+      }
     }
 
-    @media (max-width: 767px) {
+    /* Ajustements pour très petits écrans */
+    @media (max-width: 380px) {
       .hero-text h2 {
-        font-size: 2rem;
+        font-size: 1.75rem;
       }
       
-      .container {
-        padding: 0 1rem;
+      .hero-text p {
+        font-size: 0.95rem;
       }
       
-      .hero {
-        padding: 3rem 0;
+      .features h2,
+      .how-it-works h2 {
+        font-size: 1.5rem;
       }
       
-      .features,
-      .how-it-works,
-      .cta {
-        padding: 3rem 0;
+      .feature-card {
+        padding: 1.25rem;
+      }
+      
+      .feature-card h3 {
+        font-size: 1rem;
+      }
+      
+      .step h3 {
+        font-size: 1rem;
+      }
+      
+      .cta h2 {
+        font-size: 1.5rem;
+      }
+      
+      .cta p {
+        font-size: 0.95rem;
       }
     }
   `;
@@ -553,14 +865,14 @@ const LandingPage = () => {
                 <Link to="/login" className="btn-login">Connexion</Link>
               </nav>
               <button className="mobile-menu-button" onClick={toggleMobileMenu}>
-                <i className="fas fa-bars"></i>
+                <i className={`fas ${isMobileMenuOpen ? 'fa-times' : 'fa-bars'}`}></i>
               </button>
             </div>
             {isMobileMenuOpen && (
               <div className="mobile-menu">
-                <a href="#features">Fonctionnalités</a>
-                <a href="#contact">Contact</a>
-                <Link to="/login" className="btn-login-mobile">Connexion</Link>
+                <a href="#features" onClick={toggleMobileMenu}>Fonctionnalités</a>
+                <a href="#contact" onClick={toggleMobileMenu}>Contact</a>
+                <Link to="/login" className="btn-login-mobile" onClick={toggleMobileMenu}>Connexion</Link>
               </div>
             )}
           </div>
@@ -579,7 +891,7 @@ const LandingPage = () => {
                 </div>
               </div>
               <div className="hero-image fade-in">
-                <img src="https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=1740&auto=format&fit=crop" alt="Télémédecine" />
+                <img src="https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=1740&auto=format&fit=crop" alt="Télémédecine" loading="lazy" />
               </div>
             </div>
           </div>
@@ -649,7 +961,7 @@ const LandingPage = () => {
           <div className="container">
             <h2>Prêt à essayer ?</h2>
             <p>Rejoignez la révolution de la santé digitale dès aujourd'hui</p>
-            <a href="#" className="btn-cta">Commencer maintenant</a>
+            <Link to="/register" className="btn-cta">Commencer maintenant</Link>
           </div>
         </section>
 
@@ -670,7 +982,7 @@ const LandingPage = () => {
                   <li><a href="#">Accueil</a></li>
                   <li><a href="#features">Fonctionnalités</a></li>
                   <li><a href="#how-it-works">Comment ça marche</a></li>
-                  <li><a href="#">Connexion</a></li>
+                  <li><Link to="/login">Connexion</Link></li>
                 </ul>
               </div>
               <div className="footer-column">

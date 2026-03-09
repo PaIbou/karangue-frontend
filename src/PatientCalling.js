@@ -419,7 +419,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
         .pc-panel { position:absolute; right:0; top:0; bottom:0; width:290px;
           background:rgba(12,12,22,.96); backdrop-filter:blur(16px);
           border-left:1px solid rgba(255,255,255,.1); z-index:15;
-          display:flex; flex-direction:column;
+          display:flex; flex-direction:column; overflow:hidden;
           animation:pcSlideIn .25s ease; }
         @keyframes pcSlideIn {
           from { transform:translateX(100%); opacity:0; }
@@ -445,12 +445,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
         /* Pied de chat */
         .pc-chat-footer { display:flex; gap:.5rem; padding:.7rem;
-          border-top:1px solid rgba(255,255,255,.1); flex-shrink:0; }
-        .pc-chat-input { flex:1; background:rgba(255,255,255,.1);
+          border-top:1px solid rgba(255,255,255,.1); flex-shrink:0;
+          width:100%; box-sizing:border-box; }
+        .pc-chat-input { flex:1; min-width:0; background:rgba(255,255,255,.1);
           border:1px solid rgba(255,255,255,.2); border-radius:8px;
           padding:.45rem .7rem; color:white; font-size:.78rem; outline:none; }
         .pc-chat-input::placeholder { color:rgba(255,255,255,.35); }
-        .pc-chat-send { background:#3B82F6; border:none; border-radius:8px;
+        .pc-chat-send { flex-shrink:0; background:#3B82F6; border:none; border-radius:8px;
           padding:.45rem .7rem; color:white; cursor:pointer; font-size:.82rem; transition:opacity .2s; }
         .pc-chat-send:hover { opacity:.85; }
 
@@ -498,8 +499,12 @@ const PatientCalling = ({ setActiveTab = null }) => {
             margin-top: .5rem;
           }
 
-          /* Panel en % du conteneur — jamais plus large que celui-ci */
-          .pc-panel { width: 68%; }
+          /* Panel : 68% MAIS jamais plus que le conteneur */
+          .pc-panel {
+            width: 68%;
+            max-width: calc(100% - 4px);  /* garde 4px de vidéo visible à gauche */
+            overflow: hidden;
+          }
 
           /* Miniature compacte, coin bas-gauche */
           .pc-video-local {

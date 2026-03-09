@@ -1,6 +1,10 @@
-// PatientCalling.js - Version mobile optimisée
-// ⚠️ RÈGLE ABSOLUE : Ne jamais toucher à la section LOGIQUE (avant le return).
-// Seul le JSX du return peut être modifié pour le design.
+// PatientCalling.js
+// ⚠️  RÈGLE ABSOLUE : Ne jamais toucher à la section LOGIQUE (avant le return).
+//     Seul le JSX du return peut être modifié pour le design.
+//     Les 3 lignes critiques dans startCall sont intentionnelles :
+//       1. pc.onicecandidate = ... (réécrit après createPeerConnection)
+//       2. await new Promise(resolve => setTimeout(resolve, 2000))  ← délai ICE obligatoire
+//       3. offer: pc.localDescription  (pas la variable offer)
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
@@ -280,6 +284,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
   // ─────────────────────────────────────────────────────────────────────────
   // RENDER — seule section modifiable pour le design
   // ─────────────────────────────────────────────────────────────────────────
+  // RENDER — seule section modifiable pour le design
+  // ─────────────────────────────────────────────────────────────────────────
   return (
     <>
       <style>{`
@@ -363,13 +369,186 @@ const PatientCalling = ({ setActiveTab = null }) => {
           font-size:.82rem; font-weight:600; transition:all .2s; }
         .pc-btn-cancel:hover { background:rgba(239,68,68,.35); }
 
-        /* Animation pour le panel */
-        @keyframes slideIn {
-          from { transform: translateX(100%); opacity: 0; }
-          to { transform: translateX(0); opacity: 1; }
+        /* ════════════════════════════════════════════════════
+           VIDÉO — identique à DoctorCalling (position:relative,
+           height:600px, panel position:absolute à droite)
+           ════════════════════════════════════════════════════ */
+        .pc-video-wrap {
+          position: relative;
+          background: #0a0a0f;
+          border-radius: 16px;
+          overflow: hidden;
+          height: 600px;
+          margin-top: 1rem;
         }
-        .animate-slideIn {
-          animation: slideIn 0.25s ease-out;
+        .pc-video-remote { width:100%; height:100%; object-fit:cover; background:#111827; display:block; }
+        .pc-video-local  { position:absolute; bottom:100px; right:20px; z-index:10;
+          width:190px; height:140px; border-radius:10px; object-fit:cover;
+          border:3px solid rgba(255,255,255,.8); box-shadow:0 4px 16px rgba(0,0,0,.4);
+          background:#1F2937; transform:scaleX(-1); display:block; }
+
+        /* Barre statut haut gauche */
+        .pc-status-bar { position:absolute; top:16px; left:16px; z-index:20;
+          display:flex; align-items:center; gap:.45rem; }
+        .pc-pill { background:rgba(0,0,0,.75); color:white; padding:.5rem .9rem;
+          border-radius:50px; font-weight:600; font-size:.8rem;
+          backdrop-filter:blur(10px); display:flex; align-items:center; gap:.4rem;
+          border:1px solid rgba(255,255,255,.12); }
+        .pc-dot { width:9px; height:9px; border-radius:50%; background:#10B981; flex-shrink:0; }
+        .pc-timer-val { background:rgba(255,255,255,.15); padding:.15rem .5rem;
+          border-radius:20px; font-variant-numeric:tabular-nums; }
+
+        /* Contrôles — identique DoctorCalling */
+        .pc-controls { position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
+          display:flex; gap:.75rem; background:rgba(0,0,0,.8); padding:.85rem 1.5rem;
+          border-radius:50px; backdrop-filter:blur(12px); z-index:20; align-items:center; }
+        .pc-ctrl { width:48px; height:48px; border-radius:50%; border:none; cursor:pointer;
+          display:flex; align-items:center; justify-content:center;
+          font-size:1.1rem; transition:all .2s; }
+        .pc-ctrl:hover { transform:scale(1.1); }
+        .pc-ctrl.on           { background:#374151; color:white; }
+        .pc-ctrl.off          { background:#6B7280; color:white; }
+        .pc-ctrl.end          { background:#EF4444; color:white; width:56px; height:56px; font-size:1.2rem; }
+        .pc-ctrl.panel-active { background:#3B82F6; color:white; }
+        .pc-ctrl-wrap { position:relative; }
+        .pc-unread { position:absolute; top:-4px; right:-4px; background:#EF4444; color:white;
+          border-radius:50%; width:17px; height:17px; font-size:.62rem;
+          display:flex; align-items:center; justify-content:center; font-weight:700; }
+
+        /* Panel latéral — position:absolute collé à droite, identique DoctorCalling */
+        .pc-panel { position:absolute; right:0; top:0; bottom:0; width:290px;
+          background:rgba(12,12,22,.96); backdrop-filter:blur(16px);
+          border-left:1px solid rgba(255,255,255,.1); z-index:15;
+          display:flex; flex-direction:column;
+          animation:pcSlideIn .25s ease; }
+        @keyframes pcSlideIn {
+          from { transform:translateX(100%); opacity:0; }
+          to   { transform:translateX(0);    opacity:1; }
+        }
+
+        /* En-tête panel — onglet unique Chat */
+        .pc-panel-hdr { display:flex; justify-content:space-between; align-items:center;
+          padding:.7rem .75rem; border-bottom:1px solid rgba(255,255,255,.1); flex-shrink:0; }
+        .pc-panel-title { color:white; font-weight:600; font-size:.82rem;
+          display:flex; align-items:center; gap:.45rem; }
+        .pc-panel-close { background:none; border:none; color:rgba(255,255,255,.4);
+          cursor:pointer; padding:.2rem .5rem; font-size:1rem; transition:color .2s; }
+        .pc-panel-close:hover { color:white; }
+
+        /* Messages */
+        .pc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem;
+          display:flex; flex-direction:column; gap:.5rem; }
+        .pc-msg { max-width:86%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem; }
+        .pc-msg.mine   { align-self:flex-end; background:#3B82F6; color:white; border-bottom-right-radius:3px; }
+        .pc-msg.theirs { align-self:flex-start; background:rgba(255,255,255,.1); color:white; border-bottom-left-radius:3px; }
+        .pc-msg-sender { font-size:.65rem; opacity:.65; margin-bottom:.2rem; font-weight:600; }
+
+        /* Pied de chat */
+        .pc-chat-footer { display:flex; gap:.5rem; padding:.7rem;
+          border-top:1px solid rgba(255,255,255,.1); flex-shrink:0; }
+        .pc-chat-input { flex:1; background:rgba(255,255,255,.1);
+          border:1px solid rgba(255,255,255,.2); border-radius:8px;
+          padding:.45rem .7rem; color:white; font-size:.78rem; outline:none; }
+        .pc-chat-input::placeholder { color:rgba(255,255,255,.35); }
+        .pc-chat-send { background:#3B82F6; border:none; border-radius:8px;
+          padding:.45rem .7rem; color:white; cursor:pointer; font-size:.82rem; transition:opacity .2s; }
+        .pc-chat-send:hover { opacity:.85; }
+
+        /* Résumé */
+        .pc-summary { background:white; border-radius:16px; padding:2rem;
+          max-width:520px; margin:2rem auto; box-shadow:0 8px 32px rgba(0,0,0,.1); }
+        .pc-sum-head { text-align:center; margin-bottom:1.5rem; }
+        .pc-sum-icon { font-size:3rem; margin-bottom:.5rem; }
+        .pc-sum-h3   { margin:0; font-size:1.2rem; font-weight:700; color:#111827; }
+        .pc-sum-sub  { margin:.3rem 0 0; font-size:.85rem; color:#6B7280; }
+        .pc-sum-grid { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1.25rem; }
+        .pc-sum-card { background:#F8FAFC; border-radius:10px; padding:1rem; text-align:center; }
+        .pc-sum-card .lbl { font-size:.72rem; color:#6B7280; font-weight:600; text-transform:uppercase; }
+        .pc-sum-card .val { font-size:1.15rem; font-weight:700; color:#111827; margin-top:.25rem; }
+        .pc-sum-info { background:#F0F9FF; border-radius:10px; padding:.875rem 1rem;
+          margin-bottom:1.25rem; font-size:.82rem; color:#0C4A6E; }
+        .pc-sum-actions { display:flex; gap:.75rem; justify-content:center; flex-wrap:wrap; }
+        .pc-sum-btn { padding:.65rem 1.2rem; border-radius:10px; border:none; cursor:pointer;
+          font-weight:600; font-size:.875rem; transition:all .2s; }
+        .pc-sum-btn.primary   { background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white; }
+        .pc-sum-btn.secondary { background:#F3F4F6; color:#374151; }
+        .pc-sum-btn:hover { transform:translateY(-1px); box-shadow:0 4px 12px rgba(0,0,0,.1); }
+
+        /* ════════════════════════════════════════════════════
+           RESPONSIVE — Mobile first
+           Stratégie : sur mobile la vidéo prend toute la hauteur
+           disponible, le panel s'ouvre en side-panel à droite
+           mais réduit (260px fixe, pas en %), la miniature
+           locale est compacte
+           ════════════════════════════════════════════════════ */
+
+        /* ── Tablette (≤ 1024px) ── */
+        @media (max-width: 1024px) {
+          .pc-video-wrap  { height: 480px; }
+          .pc-panel       { width: 260px; }
+          .pc-video-local { width: 150px; height: 112px; }
+        }
+
+        /* ── Mobile (≤ 768px) ── */
+        @media (max-width: 768px) {
+
+          /* Vidéo : hauteur dynamique, prend tout l'espace visible */
+          .pc-video-wrap {
+            height: calc(100svh - 120px);   /* 120px = navbar parent estimée */
+            border-radius: 10px;
+            margin-top: .5rem;
+          }
+
+          /* Panel : largeur FIXE 260px (pas en %) — reste compact
+             quelle que soit la largeur du conteneur parent */
+          .pc-panel {
+            width: 260px;
+          }
+
+          /* Miniature locale : compacte, coin bas-gauche pour
+             ne pas couvrir le panel qui est à droite */
+          .pc-video-local {
+            width: 90px;
+            height: 67px;          /* ratio 4:3 compact */
+            bottom: 90px;
+            right: auto;
+            left: 12px;            /* ← déplacé à gauche */
+            border-width: 2px;
+          }
+
+          /* Contrôles : un peu plus petits */
+          .pc-controls {
+            padding: .65rem 1rem;
+            gap: .5rem;
+            bottom: 14px;
+          }
+          .pc-ctrl      { width: 42px; height: 42px; font-size: 1rem; }
+          .pc-ctrl.end  { width: 50px; height: 50px; }
+
+          /* Grille RDV : 1 colonne */
+          .pc-grid { grid-template-columns: 1fr; }
+
+          /* Résumé */
+          .pc-summary { margin: .5rem; padding: 1.25rem; }
+          .pc-sum-grid { grid-template-columns: 1fr 1fr; }
+        }
+
+        /* ── Petit mobile (≤ 480px) ── */
+        @media (max-width: 480px) {
+          .pc-video-wrap  { height: calc(100svh - 100px); border-radius: 8px; }
+
+          /* Panel encore plus compact sur très petit écran */
+          .pc-panel { width: 220px; }
+
+          .pc-video-local {
+            width: 72px;
+            height: 54px;
+            bottom: 82px;
+          }
+
+          .pc-controls  { padding: .5rem .75rem; gap: .4rem; bottom: 10px; }
+          .pc-ctrl      { width: 38px; height: 38px; font-size: .9rem; }
+          .pc-ctrl.end  { width: 44px; height: 44px; }
         }
       `}</style>
 
@@ -498,177 +677,93 @@ const PatientCalling = ({ setActiveTab = null }) => {
           </div>
         )}
 
-        {/* ══ CONNECTED — écran vidéo OPTIMISÉ MOBILE ══ */}
+        {/* ══ CONNECTED — écran vidéo identique à DoctorCalling ══ */}
         {callStatus === 'connected' && (
-          <div className="relative bg-[#0a0a0f] rounded-2xl overflow-hidden 
-                          h-[calc(100vh-120px)] sm:h-[600px] lg:h-[650px]
-                          w-full max-w-7xl mx-auto mt-4">
-            
-            {/* Vidéo distante */}
-            <video 
-              ref={remoteVideoRef} 
-              autoPlay 
-              playsInline 
-              className="w-full h-full object-cover bg-gray-900 block"
-            />
-            
-            {/* Vidéo locale - PLUS PETITE sur mobile */}
-            <video 
-              ref={localVideoRef}  
-              autoPlay 
-              playsInline 
-              muted  
-              className="absolute bottom-20 right-2 z-10 
-                         w-16 h-24 sm:w-24 sm:h-32 md:w-32 md:h-40
-                         rounded-lg object-cover border-2 sm:border-4 border-white/80 
-                         shadow-xl bg-gray-700 scale-x-[-1] block"
-            />
+          <div className="pc-video-wrap">
 
-            {/* Status bar - plus compacte sur mobile */}
-            <div className="absolute top-2 left-2 z-20">
-              <div className="bg-black/75 text-white px-2 py-1 sm:px-4 sm:py-2 
-                              rounded-full font-semibold text-[0.65rem] sm:text-sm
-                              backdrop-blur border border-white/10
-                              flex items-center gap-1 sm:gap-2">
-                <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 bg-green-500 rounded-full animate-pulse"></span>
-                <span className="hidden xs:inline">En consultation</span>
-                <span className="inline xs:hidden">📞</span>
-                <span className="bg-white/20 px-1 py-0.5 sm:px-2 sm:py-0.5 
-                                 rounded-full font-mono text-[0.6rem] sm:text-xs">
-                  {formatDuration(callDuration)}
-                </span>
+            <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
+            <video ref={localVideoRef}  autoPlay playsInline muted  className="pc-video-local" />
+
+            {/* Statut haut gauche */}
+            <div className="pc-status-bar">
+              <div className="pc-pill">
+                <div className="pc-dot"></div>
+                <span>En consultation</span>
+                <span className="pc-timer-val">{formatDuration(callDuration)}</span>
               </div>
             </div>
 
-            {/* PANEL LATÉRAL - Plein écran sur mobile */}
+            {/* Panel latéral — apparaît quand panel !== null */}
             {panel !== null && (
-              <div className="absolute inset-0 z-30
-                              bg-[#0c0c16] backdrop-blur
-                              animate-slideIn
-                              flex flex-col">
-                
-                {/* En-tête du panel */}
-                <div className="flex justify-between items-center 
-                                px-4 py-3 border-b border-white/10">
-                  <span className="text-white font-semibold text-base flex items-center gap-2">
-                    <i className="fas fa-comments"></i> 
-                    Chat
+              <div className="pc-panel">
+                <div className="pc-panel-hdr">
+                  <span className="pc-panel-title">
+                    <i className="fas fa-comments"></i> Chat
                   </span>
-                  <button 
-                    className="text-white/60 hover:text-white bg-none border-0 
-                               cursor-pointer p-2 text-xl"
-                    onClick={() => setPanel(null)}
-                  >
-                    ✕
-                  </button>
+                  <button className="pc-panel-close" onClick={() => setPanel(null)}>✕</button>
                 </div>
-
-                {/* Messages */}
-                <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                <div className="pc-chat-msgs">
                   {chatMessages.length === 0 && (
-                    <p className="text-white/30 text-sm text-center mt-8">
-                      Aucun message
+                    <p style={{ color:'rgba(255,255,255,.3)', fontSize:'.78rem', textAlign:'center', marginTop:'2rem' }}>
+                      Aucun message. Le chat est peer-to-peer.
                     </p>
                   )}
                   {chatMessages.map((msg, i) => (
-                    <div 
-                      key={i} 
-                      className={`max-w-[85%] p-2.5 rounded-lg text-sm
-                        ${msg.sender === 'patient' 
-                          ? 'ml-auto bg-blue-600 text-white rounded-br-none' 
-                          : 'mr-auto bg-white/10 text-white rounded-bl-none'
-                        }`}
-                    >
-                      {msg.sender !== 'patient' && 
-                        <div className="text-[0.65rem] opacity-70 mb-1 font-semibold">
-                          {msg.senderLabel}
-                        </div>
-                      }
+                    <div key={i} className={`pc-msg ${msg.sender === 'patient' ? 'mine' : 'theirs'}`}>
+                      {msg.sender !== 'patient' && <div className="pc-msg-sender">{msg.senderLabel}</div>}
                       {msg.text}
                     </div>
                   ))}
                   <div ref={chatEndRef} />
                 </div>
-
-                {/* Input */}
-                <div className="p-3 border-t border-white/10 flex gap-2 bg-[#0c0c16]">
+                <div className="pc-chat-footer">
                   <input
-                    className="flex-1 bg-white/15 border border-white/20 
-                               rounded-xl px-4 py-3 text-white text-base
-                               placeholder-white/40 outline-none"
+                    className="pc-chat-input"
                     value={chatInput}
                     onChange={e => setChatInput(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && sendChat()}
                     placeholder="Écrire un message..."
                   />
-                  <button 
-                    className="bg-blue-600 border-0 rounded-xl px-5 py-3 
-                               text-white cursor-pointer text-base hover:opacity-90"
-                    onClick={sendChat}
-                  >
+                  <button className="pc-chat-send" onClick={sendChat}>
                     <i className="fas fa-paper-plane"></i>
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Contrôles - repositionnés pour mobile */}
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20
-                            flex gap-2 sm:gap-3 
-                            bg-black/80 backdrop-blur 
-                            px-3 py-2 sm:px-5 sm:py-3 
-                            rounded-full shadow-lg">
-              
+            {/* Contrôles */}
+            <div className="pc-controls">
               <button
-                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full border-0 
-                           flex items-center justify-center text-sm sm:text-base
-                           transition-transform active:scale-95 hover:scale-110
-                           ${isVideoEnabled ? 'bg-gray-700 text-white' : 'bg-gray-500 text-white'}`}
+                className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`}
                 onClick={toggleVideo}
+                title={isVideoEnabled ? 'Couper caméra' : 'Activer caméra'}
               >
                 <i className={`fas fa-video${!isVideoEnabled ? '-slash' : ''}`}></i>
               </button>
 
               <button
-                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full border-0 
-                           flex items-center justify-center text-sm sm:text-base
-                           transition-transform active:scale-95 hover:scale-110
-                           ${isAudioEnabled ? 'bg-gray-700 text-white' : 'bg-gray-500 text-white'}`}
+                className={`pc-ctrl ${isAudioEnabled ? 'on' : 'off'}`}
                 onClick={toggleAudio}
+                title={isAudioEnabled ? 'Couper micro' : 'Activer micro'}
               >
                 <i className={`fas fa-microphone${!isAudioEnabled ? '-slash' : ''}`}></i>
               </button>
 
-              <div className="relative">
+              <div className="pc-ctrl-wrap">
                 <button
-                  className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full border-0 
-                             flex items-center justify-center text-sm sm:text-base
-                             transition-transform active:scale-95 hover:scale-110
-                             ${panel === 'chat' ? 'bg-blue-600 text-white' : 'bg-gray-700 text-white'}`}
+                  className={`pc-ctrl ${panel === 'chat' ? 'panel-active' : 'on'}`}
                   onClick={() => openPanel('chat')}
+                  title="Chat"
                 >
                   <i className="fas fa-comments"></i>
                 </button>
-                {unread > 0 && (
-                  <span className="absolute -top-1 -right-1 
-                                 bg-red-500 text-white 
-                                 w-4 h-4 sm:w-5 sm:h-5 
-                                 rounded-full 
-                                 flex items-center justify-center 
-                                 text-[0.6rem] sm:text-xs 
-                                 font-bold">
-                    {unread}
-                  </span>
-                )}
+                {unread > 0 && <span className="pc-unread">{unread}</span>}
               </div>
 
               <button
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full border-0 
-                           bg-red-500 text-white 
-                           flex items-center justify-center 
-                           text-base sm:text-lg
-                           transition-transform active:scale-95 hover:scale-110"
+                className="pc-ctrl end"
                 onClick={() => _finishCall('patient')}
+                title="Terminer"
               >
                 <i className="fas fa-phone-slash"></i>
               </button>
@@ -679,72 +774,40 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
         {/* ══ ENDED — résumé post-consultation ══ */}
         {callStatus === 'ended' && callSummary && (
-          <div className="bg-white rounded-2xl p-4 sm:p-6 md:p-8
-                          max-w-[90%] sm:max-w-[520px] 
-                          mx-auto my-8 shadow-xl">
-            <div className="text-center mb-4 sm:mb-6">
-              <div className="text-4xl sm:text-5xl mb-2">✅</div>
-              <h3 className="text-lg sm:text-xl font-bold text-gray-900 m-0">
-                Consultation terminée
-              </h3>
+          <div className="pc-summary">
+            <div className="pc-sum-head">
+              <div className="pc-sum-icon">✅</div>
+              <h3 className="pc-sum-h3">Consultation terminée</h3>
               {callSummary.doctor && (
-                <p className="text-xs sm:text-sm text-gray-500 mt-1">
-                  avec Dr. {callSummary.doctor.firstname} {callSummary.doctor.lastname}
-                </p>
+                <p className="pc-sum-sub">avec Dr. {callSummary.doctor.firstname} {callSummary.doctor.lastname}</p>
               )}
             </div>
-            
-            <div className="grid grid-cols-2 gap-3 sm:gap-4 mb-4">
-              <div className="bg-gray-50 rounded-xl p-3 sm:p-4 text-center">
-                <div className="text-xs font-semibold text-gray-500 uppercase">Durée</div>
-                <div className="text-base sm:text-lg font-bold text-gray-900 mt-1">
-                  {formatDuration(callSummary.duration)}
-                </div>
+            <div className="pc-sum-grid">
+              <div className="pc-sum-card">
+                <div className="lbl">Durée</div>
+                <div className="val">{formatDuration(callSummary.duration)}</div>
               </div>
-              <div className="bg-gray-50 rounded-xl p-3 sm:p-4 text-center">
-                <div className="text-xs font-semibold text-gray-500 uppercase">Spécialité</div>
-                <div className="text-xs sm:text-sm font-bold text-gray-900 mt-1">
-                  {callSummary.doctor?.speciality || '—'}
-                </div>
+              <div className="pc-sum-card">
+                <div className="lbl">Spécialité</div>
+                <div className="val" style={{ fontSize:'.85rem' }}>{callSummary.doctor?.speciality || '—'}</div>
               </div>
             </div>
-            
-            <div className="bg-blue-50 rounded-xl p-3 sm:p-4 mb-4 text-xs sm:text-sm text-blue-800">
-              <i className="fas fa-info-circle mr-2"></i>
+            <div className="pc-sum-info">
+              <i className="fas fa-info-circle" style={{ marginRight:'.5rem' }}></i>
               Votre médecin peut vous envoyer une ordonnance dans votre espace documents.
             </div>
-            
-            <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 justify-center">
+            <div className="pc-sum-actions">
               {setActiveTab && (
-                <>
-                  <button 
-                    className="px-4 py-2 sm:px-5 sm:py-2.5 bg-blue-600 text-white 
-                               rounded-xl font-semibold text-sm
-                               hover:shadow-lg transition-all active:scale-95"
-                    onClick={() => { reset(); setActiveTab('dashboard'); }}
-                  >
-                    <i className="fas fa-home mr-2"></i>
-                    Tableau de bord
-                  </button>
-                  <button 
-                    className="px-4 py-2 sm:px-5 sm:py-2.5 bg-gray-100 text-gray-700 
-                               rounded-xl font-semibold text-sm
-                               hover:shadow-lg transition-all active:scale-95"
-                    onClick={() => { reset(); setActiveTab('documents'); }}
-                  >
-                    <i className="fas fa-folder-open mr-2"></i>
-                    Mes documents
-                  </button>
-                </>
+                <button className="pc-sum-btn primary" onClick={() => { reset(); setActiveTab('dashboard'); }}>
+                  <i className="fas fa-home"></i> Tableau de bord
+                </button>
               )}
-              <button 
-                className="px-4 py-2 sm:px-5 sm:py-2.5 bg-gray-100 text-gray-700 
-                           rounded-xl font-semibold text-sm
-                           hover:shadow-lg transition-all active:scale-95"
-                onClick={reset}
-              >
-                Fermer
-              </button>
+              {setActiveTab && (
+                <button className="pc-sum-btn secondary" onClick={() => { reset(); setActiveTab('documents'); }}>
+                  <i className="fas fa-folder-open"></i> Mes documents
+                </button>
+              )}
+              <button className="pc-sum-btn secondary" onClick={reset}>Fermer</button>
             </div>
           </div>
         )}

@@ -1,4 +1,4 @@
-// PatientMessaging.js — Interface de messagerie patient, version professionnelle v3 (Responsive)
+// PatientMessaging.js — Interface de messagerie patient, version professionnelle v3
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -9,14 +9,6 @@ const API_BASE = `${API_BASE_URL}/messages`;
 const POLLING_INTERVAL = 5000;
 const TYPING_TIMEOUT = 2500;
 const MAX_ATTACHMENT_SIZE_MB = 10;
-
-// Breakpoints pour le responsive
-const BREAKPOINTS = {
-  mobile: 480,
-  tablet: 768,
-  desktop: 1024,
-  large: 1280
-};
 
 // ─── Utilitaires ───────────────────────────────────────────────────────────────
 const getToken = () => localStorage.getItem('token');
@@ -133,7 +125,6 @@ const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName }) => {
       className={`pm-msg-row ${isOwn ? 'pm-msg-row--own' : 'pm-msg-row--other'}`}
       onMouseEnter={() => setShowActions(true)}
       onMouseLeave={() => { setShowActions(false); setShowTimestamp(false); }}
-      onClick={() => setShowTimestamp(p => !p)} // Amélioré pour mobile : clic pour voir l'horodatage
     >
       {!isOwn && (
         <div className="pm-msg-avatar" title={doctorName}>
@@ -188,7 +179,7 @@ const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName }) => {
             </div>
           )}
 
-          <div className="pm-msg-meta">
+          <div className="pm-msg-meta" onClick={() => setShowTimestamp(p => !p)}>
             {message._isOptimistic && <span className="pm-msg-sending">⏳</span>}
             {!message._isOptimistic && (
               <span className="pm-msg-time" title={formatFullTime(message.createdAt)}>
@@ -304,6 +295,7 @@ const PatientMessaging = () => {
   // État conversations
   const [conversations, setConversations] = useState([]);
   const [selectedConv, setSelectedConv] = useState(null);
+  const [messages, setMessages] = useState([]);
 
   // État UI
   const [isLoadingConvs, setIsLoadingConvs] = useState(true);
@@ -311,9 +303,8 @@ const PatientMessaging = () => {
   const [isSending, setIsSending] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('pm_theme') || 'light');
   const [searchTerm, setSearchTerm] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= BREAKPOINTS.tablet);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
 
   // État message
   const [newMessage, setNewMessage] = useState('');
@@ -335,26 +326,6 @@ const PatientMessaging = () => {
   const currentUserIdRef = useRef(getCurrentUserId());
 
   const { playSentSound, playReceivedSound, playErrorSound, toggleMute, isMuted } = useNotificationSound();
-
-  // ── Gestion responsive ───────────────────────────────────────────────────────
-  useEffect(() => {
-    const handleResize = () => {
-      const width = window.innerWidth;
-      setWindowWidth(width);
-      
-      // Fermer automatiquement la sidebar sur mobile quand un chat est sélectionné
-      if (width < BREAKPOINTS.tablet && selectedConv) {
-        setSidebarOpen(false);
-      } else if (width >= BREAKPOINTS.tablet && !sidebarOpen) {
-        setSidebarOpen(true);
-      }
-    };
-
-    window.addEventListener('resize', handleResize);
-    handleResize(); // Appel initial
-
-    return () => window.removeEventListener('resize', handleResize);
-  }, [selectedConv, sidebarOpen]);
 
   // ── Toasts ──────────────────────────────────────────────────────────────────
   const addToast = useCallback((msg, type = 'info', duration = 3500) => {
@@ -383,8 +354,8 @@ const PatientMessaging = () => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, windowWidth < BREAKPOINTS.mobile ? 80 : 140)}px`;
-  }, [newMessage, windowWidth]);
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [newMessage]);
 
   // ── API: Conversations ──────────────────────────────────────────────────────
   const fetchConversations = useCallback(async (silent = false) => {
@@ -408,8 +379,6 @@ const PatientMessaging = () => {
   }, [addToast]);
 
   // ── API: Messages ───────────────────────────────────────────────────────────
-  const [messages, setMessages] = useState([]);
-
   const fetchMessages = useCallback(async (doctorId, silent = false) => {
     if (!doctorId) return;
     try {
@@ -478,12 +447,8 @@ const PatientMessaging = () => {
     setNewMessage('');
     setAttachments([]);
     fetchMessages(doctorId, false);
-    
-    // Sur mobile, fermer la sidebar après sélection
-    if (windowWidth < BREAKPOINTS.tablet) {
-      setSidebarOpen(false);
-    }
-  }, [fetchMessages, addToast, windowWidth]);
+    if (window.innerWidth < 768) setSidebarOpen(false);
+  }, [fetchMessages, addToast]);
 
   // ── Envoi message ────────────────────────────────────────────────────────────
   const handleSend = useCallback(async (e) => {
@@ -711,7 +676,6 @@ const PatientMessaging = () => {
           border-right: 1px solid var(--pm-border);
           flex-shrink: 0;
           transition: width 0.25s ease, transform 0.25s ease;
-          z-index: 100;
         }
         .pm-sidebar--collapsed { width: 0; min-width: 0; overflow: hidden; }
 
@@ -742,6 +706,7 @@ const PatientMessaging = () => {
           font-size: 1.2rem;
         }
 
+        .pm-sidebar-title-text {}
         .pm-sidebar-title-text h3 {
           font-size: 0.98rem;
           font-weight: 700;
@@ -1536,136 +1501,19 @@ const PatientMessaging = () => {
         }
         .pm-connection-bar--error { background: #fee2e2; color: #b91c1c; }
 
-        /* ===== BOUTON RETOUR MOBILE ===== */
-        .pm-mobile-back { display: none; }
-
-        /* ===== RESPONSIVE BREAKPOINTS ===== */
-        @media (max-width: 1280px) {
-          .pm-root { height: 90vh; }
-          .pm-sidebar { width: 300px; }
-          .pm-msg-column { max-width: 75%; }
-        }
-
-        @media (max-width: 1024px) {
-          .pm-root { border-radius: 0; }
-          .pm-sidebar { width: 280px; }
-          .pm-msg-column { max-width: 80%; }
-          .pm-doctor-avatar { width: 40px; height: 40px; }
-          .pm-chat-header { padding: 10px 16px; }
-          .pm-messages-wrap { padding: 12px 16px; }
-        }
-
+        /* ===== Responsive ===== */
         @media (max-width: 768px) {
-          .pm-root { height: 100vh; min-height: auto; border-radius: 0; }
-          
           .pm-sidebar {
             position: absolute;
-            top: 0;
-            left: 0;
-            width: 85%;
+            top: 0; left: 0;
             height: 100%;
-            z-index: 1000;
-            box-shadow: 2px 0 30px rgba(0,0,0,0.3);
-            transform: translateX(0);
+            z-index: 100;
+            box-shadow: 2px 0 20px rgba(0,0,0,0.2);
           }
-          
-          .pm-sidebar--collapsed {
-            transform: translateX(-100%);
-            width: 85%;
-          }
-          
-          .pm-chat-header { padding: 12px; }
+          .pm-sidebar--collapsed { width: 0; transform: translateX(-100%); }
           .pm-mobile-back { display: flex !important; }
-          .pm-msg-column { max-width: 85%; }
-          
-          .pm-input-area { padding: 8px 12px; }
-          .pm-input-btn { width: 32px; height: 32px; font-size: 1rem; }
-          .pm-send-btn { width: 38px; height: 38px; font-size: 1rem; }
-          .pm-textarea { font-size: 0.85rem; padding: 8px 12px; }
-          
-          .pm-emoji-row { padding: 6px 12px; }
-          .pm-emoji-btn { width: 28px; height: 28px; font-size: 1rem; }
-          
-          .pm-reply-bar { padding: 6px 12px; }
-          .pm-attach-bar { padding: 6px 12px; }
-          .pm-attach-chip { padding: 3px 8px; font-size: 0.75rem; }
-          .pm-attach-chip-name { max-width: 70px; }
-          
-          .pm-empty { padding: 20px; }
-          .pm-empty-icon { width: 60px; height: 60px; font-size: 3rem; }
-          .pm-empty-hints { padding: 12px; }
         }
-
-        @media (max-width: 480px) {
-          .pm-sidebar { width: 90%; }
-          .pm-sidebar-header { padding: 12px 16px; }
-          .pm-patient-icon { width: 32px; height: 32px; font-size: 1rem; }
-          .pm-sidebar-title-text h3 { font-size: 0.85rem; }
-          .pm-sidebar-title-text p { font-size: 0.65rem; }
-          .pm-icon-btn { width: 30px; height: 30px; font-size: 0.9rem; }
-          
-          .pm-conv-item { padding: 10px 12px; gap: 8px; }
-          .pm-doctor-avatar { width: 36px; height: 36px; font-size: 0.75rem; }
-          .pm-conv-name { font-size: 0.8rem; }
-          .pm-conv-preview { font-size: 0.7rem; }
-          .pm-conv-time { font-size: 0.65rem; }
-          .pm-unread-badge { min-width: 16px; height: 16px; font-size: 0.6rem; }
-          
-          .pm-chat-header { padding: 8px 12px; gap: 8px; }
-          .pm-chat-header-name { font-size: 0.85rem; }
-          .pm-chat-header-sub { font-size: 0.7rem; }
-          .pm-chat-btn { width: 32px; height: 32px; font-size: 0.9rem; }
-          
-          .pm-messages-wrap { padding: 10px 12px; }
-          .pm-msg-column { max-width: 90%; }
-          .pm-msg-bubble { padding: 6px 10px 4px; font-size: 0.85rem; }
-          .pm-msg-text { font-size: 0.85rem; }
-          .pm-msg-time { font-size: 0.65rem; }
-          .pm-msg-attachment-img { max-width: 160px; max-height: 140px; }
-          .pm-msg-attachment { padding: 4px 8px; }
-          .pm-msg-attachment-icon { font-size: 1.1rem; }
-          .pm-msg-attachment-name { font-size: 0.75rem; }
-          
-          .pm-date-sep { margin: 6px 0; }
-          .pm-date-sep-label { font-size: 0.65rem; padding: 2px 8px; }
-          
-          .pm-typing-bubble { padding: 6px 10px; }
-          .pm-typing-label { font-size: 0.7rem; }
-          
-          .pm-input-area { padding: 6px 8px; gap: 4px; }
-          .pm-input-btn { width: 28px; height: 28px; font-size: 0.9rem; }
-          .pm-send-btn { width: 34px; height: 34px; font-size: 0.9rem; }
-          .pm-textarea { min-height: 34px; padding: 6px 10px; font-size: 0.8rem; }
-          
-          .pm-emoji-row { gap: 4px; padding: 4px 8px; }
-          .pm-emoji-btn { width: 26px; height: 26px; font-size: 0.9rem; }
-          
-          .pm-toasts { top: 10px; right: 10px; }
-          .pm-toast { padding: 8px 12px; font-size: 0.75rem; max-width: 240px; }
-          
-          .pm-empty { padding: 15px; }
-          .pm-empty-title { font-size: 1rem; }
-          .pm-empty-sub { font-size: 0.8rem; }
-          .pm-hint { font-size: 0.75rem; }
-        }
-
-        /* ===== Orientation paysage sur mobile ===== */
-        @media (max-width: 768px) and (orientation: landscape) {
-          .pm-sidebar { width: 70%; }
-          .pm-msg-column { max-width: 75%; }
-          .pm-messages-wrap { padding: 8px 12px; }
-          .pm-footer { max-height: 120px; }
-          .pm-textarea { max-height: 60px; }
-        }
-
-        /* ===== Améliorations tactiles ===== */
-        @media (hover: none) and (pointer: coarse) {
-          .pm-conv-item:active { background: var(--pm-bg-selected); }
-          .pm-msg-action-btn { width: 32px; height: 32px; }
-          .pm-msg-action-btn:active { background: var(--pm-action-hover); }
-          .pm-chat-btn:active { background: var(--pm-action-hover); color: var(--pm-accent); }
-          .pm-input-btn:active { background: var(--pm-bg-hover); }
-        }
+        .pm-mobile-back { display: none; }
       `}</style>
 
       {/* ── Toasts ── */}
@@ -1794,8 +1642,8 @@ const PatientMessaging = () => {
                   <button
                     className="pm-mobile-back pm-chat-btn"
                     onClick={() => setSidebarOpen(true)}
-                    title="Retour à la liste"
-                    aria-label="Retour à la liste des médecins"
+                    title="Retour"
+                    style={{ marginRight: 4 }}
                   >
                     ←
                   </button>
@@ -1927,7 +1775,7 @@ const PatientMessaging = () => {
                       <textarea
                         ref={textareaRef}
                         className="pm-textarea"
-                        placeholder={windowWidth < BREAKPOINTS.mobile ? "Votre message..." : "Écrivez à votre médecin..."}
+                        placeholder="Écrivez à votre médecin..."
                         value={newMessage}
                         onChange={e => { setNewMessage(e.target.value); handleTyping(); }}
                         onKeyDown={handleKeyDown}

@@ -48,10 +48,22 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const [chatMessages,  setChatMessages]  = useState([]);
   const [chatInput,     setChatInput]     = useState('');
   const [unread,        setUnread]        = useState(0);
+  const [isMobile,      setIsMobile]      = useState(false);
   const chatEndRef      = useRef(null);
   const timeoutRef      = useRef(null);
   const progressRef     = useRef(null);
   const candidateCountRef = useRef(0);
+
+  // Détection de la taille d'écran
+  useEffect(() => {
+    const checkMobile = () => {
+      setIsMobile(window.innerWidth <= 768);
+    };
+    
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
 
   // ─── CORRECTION VIDÉO : ne pas modifier ───────────────────────────────────
   useEffect(() => {
@@ -281,6 +293,44 @@ const PatientCalling = ({ setActiveTab = null }) => {
     return diff >= -10 && diff <= 10;
   };
 
+  // Styles pour mobile avec !important via inline
+  const getPanelStyle = () => {
+    if (isMobile) {
+      return {
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        right: 0,
+        left: 'auto',
+        width: '260px',
+        maxWidth: '80vw',
+        background: 'rgba(12,12,22,.96)',
+        backdropFilter: 'blur(16px)',
+        borderLeft: '1px solid rgba(255,255,255,.1)',
+        zIndex: 30,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden'
+      };
+    }
+    return {};
+  };
+
+  const getLocalVideoStyle = () => {
+    if (isMobile) {
+      return {
+        width: '80px',
+        height: '60px',
+        bottom: '88px',
+        right: 'auto',
+        left: '10px',
+        borderWidth: '2px',
+        zIndex: 25
+      };
+    }
+    return {};
+  };
+
   // ─────────────────────────────────────────────────────────────────────────
   // RENDER — seule section modifiable pour le design
   // ─────────────────────────────────────────────────────────────────────────
@@ -474,10 +524,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
         .pc-sum-btn.secondary { background:#F3F4F6; color:#374151; }
         .pc-sum-btn:hover { transform:translateY(-1px); box-shadow:0 4px 12px rgba(0,0,0,.1); }
 
-        /* ════════════════════════════════════════════════════
-           RESPONSIVE — Mobile first
-           ════════════════════════════════════════════════════ */
-
         /* ── Tablette (≤ 1024px) ── */
         @media (max-width: 1024px) {
           .pc-video-wrap  { height: 480px; }
@@ -493,31 +539,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
             margin-top: .5rem;
           }
 
-          /* Panel : largeur fixe de 260px */
-          .pc-panel {
-            width: 260px !important;
-            max-width: 80%;
-            right: 0;
-            left: auto;
+          .pc-grid {
+            grid-template-columns: 1fr;
           }
-
-          /* Miniature compacte, coin bas-gauche */
-          .pc-video-local {
-            width: 80px;
-            height: 60px;
-            bottom: 88px;
-            right: auto;
-            left: 10px;
-            border-width: 2px;
-          }
-
-          /* Badge de messages non lus */
-          .pc-unread {
-            width: 18px;
-            height: 18px;
-            font-size: 0.7rem;
-            top: -5px;
-            right: -5px;
+          
+          .pc-summary {
+            margin: .5rem;
+            padding: 1.25rem;
           }
 
           .pc-controls {
@@ -536,15 +564,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
             width: 48px;
             height: 48px;
           }
-
-          .pc-grid {
-            grid-template-columns: 1fr;
-          }
-          
-          .pc-summary {
-            margin: .5rem;
-            padding: 1.25rem;
-          }
         }
 
         /* ── Petit mobile (≤ 480px) ── */
@@ -554,19 +573,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
             border-radius: 8px;
           }
           
-          /* Panel encore plus compact */
-          .pc-panel {
-            width: 220px !important;
-            max-width: 75%;
-          }
-
-          .pc-video-local {
-            width: 68px;
-            height: 51px;
-            bottom: 80px;
-            left: 8px;
-          }
-
           .pc-controls {
             padding: .5rem .7rem;
             gap: .4rem;
@@ -582,13 +588,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
           .pc-ctrl.end {
             width: 44px;
             height: 44px;
-          }
-          
-          /* Badge encore plus petit */
-          .pc-unread {
-            width: 16px;
-            height: 16px;
-            font-size: 0.6rem;
           }
         }
       `}</style>
@@ -723,7 +722,14 @@ const PatientCalling = ({ setActiveTab = null }) => {
           <div className="pc-video-wrap">
 
             <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
-            <video ref={localVideoRef}  autoPlay playsInline muted  className="pc-video-local" />
+            <video 
+              ref={localVideoRef}  
+              autoPlay 
+              playsInline 
+              muted  
+              className="pc-video-local" 
+              style={getLocalVideoStyle()}
+            />
 
             {/* Statut haut gauche */}
             <div className="pc-status-bar">
@@ -736,7 +742,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
             {/* Panel latéral — apparaît quand panel !== null */}
             {panel !== null && (
-              <div className="pc-panel">
+              <div 
+                className="pc-panel" 
+                style={getPanelStyle()}
+              >
                 <div className="pc-panel-hdr">
                   <span className="pc-panel-title">
                     <i className="fas fa-comments"></i> Chat

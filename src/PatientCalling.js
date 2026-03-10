@@ -15,7 +15,7 @@ api.interceptors.request.use(cfg => {
 
 const CALL_TIMEOUT_SEC = 60;
 
-const PatientCalling = ({ setActiveTab = null, onCallStatusChange = null }) => {
+const PatientCalling = ({ setActiveTab = null }) => {
   const hook = useWebRTCCall();
   const {
     callStatus, setCallStatus,
@@ -101,12 +101,6 @@ const PatientCalling = ({ setActiveTab = null, onCallStatusChange = null }) => {
   }, []);
 
   // ─── CORRECTION VIDÉO ───────────────────────────────────
-  // Notifie le Dashboard quand l'appel devient actif/inactif
-  // pour masquer/afficher la navbar et les tabs (PC + Mobile)
-  useEffect(() => {
-    if (onCallStatusChange) onCallStatusChange(callStatus);
-  }, [callStatus, onCallStatusChange]);
-
   useEffect(() => {
     if (callStatus === 'connected') {
       if (localStreamRef.current && localVideoRef.current) {
@@ -664,26 +658,37 @@ const PatientCalling = ({ setActiveTab = null, onCallStatusChange = null }) => {
            VIDÉO — STYLE WHATSAPP WEB (ÉPURÉ ET PROFESSIONNEL)
            ════════════════════════════════════════════════════ */
         
-        /* ══════════════════════════════════════════════════════════
-           VIDÉO — PLEIN ÉCRAN PC + MOBILE (comme WhatsApp)
-           position:fixed sur TOUS les écrans = sort du flux,
-           couvre tout l'écran, navbar/tabs cachés par le Dashboard
-           ══════════════════════════════════════════════════════════ */
-
-        /* Partagé PC + Mobile */
-        .pc-video-wrap {
-          position: fixed !important;
-          top: 0 !important;
-          left: 0 !important;
-          right: 0 !important;
-          bottom: 0 !important;
-          width: 100vw !important;
-          height: 100vh !important;
-          background: #0a0a0f;
-          border-radius: 0 !important;
-          overflow: hidden;
-          margin: 0 !important;
-          z-index: 9999 !important;
+        /* --- MODE DESKTOP (WhatsApp Web style) --- */
+        @media (min-width: 769px) {
+          .pc-video-wrap {
+            position: relative;
+            background: #0a0a0f;
+            border-radius: 16px;
+            overflow: hidden;
+            height: 550px; /* Hauteur fixe élégante comme WhatsApp Web */
+            width: 100%;
+            margin-top: 0;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            border: 1px solid rgba(255,255,255,0.05);
+          }
+        }
+        
+        /* --- MODE MOBILE (inchangé) --- */
+        @media (max-width: 768px) {
+          .pc-video-wrap {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            min-height: unset !important;
+            max-height: unset !important;
+            border-radius: 0 !important;
+            margin: 0 !important;
+            z-index: 99999 !important;
+          }
         }
         
         /* Vidéo distante */
@@ -821,6 +826,11 @@ const PatientCalling = ({ setActiveTab = null, onCallStatusChange = null }) => {
             padding: 0.7rem 1.5rem;
             gap: 0.8rem;
             bottom: 30px;
+            z-index: 30; /* au-dessus du tiroir chat z-index:25 */
+          }
+          /* Quand le chat est ouvert, remonter les boutons au-dessus du tiroir */
+          .pc-video-wrap:has(.pc-panel) .pc-controls {
+            bottom: calc(55vh + 16px);
           }
         }
         
@@ -906,6 +916,7 @@ const PatientCalling = ({ setActiveTab = null, onCallStatusChange = null }) => {
         }
 
         /* Panel latéral */
+        /* ── Panel chat — Desktop : panneau latéral droite ── */
         .pc-panel { 
           position:absolute; 
           right:0; 
@@ -921,18 +932,41 @@ const PatientCalling = ({ setActiveTab = null, onCallStatusChange = null }) => {
           animation:pcSlideIn .25s ease; 
           box-shadow: -4px 0 20px rgba(0,0,0,0.3);
         }
-        
-        /* Mobile : panel plus large */
-        @media (max-width: 768px) {
-          .pc-panel {
-            width: 85%;
-            max-width: 320px;
-          }
-        }
-        
         @keyframes pcSlideIn {
           from { transform:translateX(100%); opacity:0; }
           to   { transform:translateX(0);    opacity:1; }
+        }
+
+        /* ── Panel chat — Mobile : tiroir du bas comme WhatsApp ── */
+        @media (max-width: 768px) {
+          .pc-panel {
+            top: auto !important;         /* annule top:0 */
+            right: 0 !important;
+            left: 0 !important;
+            bottom: 0 !important;
+            width: 100% !important;
+            height: 55vh;                 /* occupe 55% de l'écran depuis le bas */
+            border-left: none;
+            border-top: 1px solid rgba(255,255,255,.15);
+            border-radius: 20px 20px 0 0;
+            animation: pcSlideUp .3s ease;
+            box-shadow: 0 -4px 30px rgba(0,0,0,0.5);
+          }
+          @keyframes pcSlideUp {
+            from { transform: translateY(100%); opacity: 0; }
+            to   { transform: translateY(0);    opacity: 1; }
+          }
+          /* Poignée visuelle en haut du tiroir */
+          .pc-panel::before {
+            content: '';
+            display: block;
+            width: 40px;
+            height: 4px;
+            background: rgba(255,255,255,.3);
+            border-radius: 2px;
+            margin: 10px auto 0;
+            flex-shrink: 0;
+          }
         }
 
         /* En-tête panel */

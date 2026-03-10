@@ -49,6 +49,11 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const [chatInput,     setChatInput]     = useState('');
   const [unread,        setUnread]        = useState(0);
   const chatEndRef      = useRef(null);
+
+  // ✅ Drag & drop self view
+  const selfViewRef     = useRef(null);
+  const dragState       = useRef({ dragging: false, startX: 0, startY: 0, origRight: 0, origBottom: 0 });
+  const [selfPos, setSelfPos] = useState({ right: 20, bottom: 100 });
   const timeoutRef      = useRef(null);
   const progressRef     = useRef(null);
   const candidateCountRef = useRef(0);
@@ -284,6 +289,43 @@ const PatientCalling = ({ setActiveTab = null }) => {
   // ─────────────────────────────────────────────────────────────────────────
   // RENDER — seule section modifiable pour le design
   // ─────────────────────────────────────────────────────────────────────────
+  // ✅ Drag & drop handlers (pointer events — fonctionne touch + mouse)
+  const onSelfPointerDown = useCallback((e) => {
+    e.preventDefault();
+    const el = selfViewRef.current;
+    if (!el) return;
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('dragging');
+    dragState.current = {
+      dragging: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      origRight: selfPos.right,
+      origBottom: selfPos.bottom,
+    };
+  }, [selfPos]);
+
+  const onSelfPointerMove = useCallback((e) => {
+    if (!dragState.current.dragging) return;
+    const { startX, startY, origRight, origBottom } = dragState.current;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    const wrap = selfViewRef.current?.parentElement;
+    if (!wrap) return;
+    const elW = selfViewRef.current.offsetWidth;
+    const elH = selfViewRef.current.offsetHeight;
+    const wW = wrap.offsetWidth;
+    const wH = wrap.offsetHeight;
+    const newRight  = Math.min(wW - elW - 4, Math.max(4, origRight  - dx));
+    const newBottom = Math.min(wH - elH - 4, Math.max(4, origBottom - dy));
+    setSelfPos({ right: newRight, bottom: newBottom });
+  }, []);
+
+  const onSelfPointerUp = useCallback(() => {
+    dragState.current.dragging = false;
+    selfViewRef.current?.classList.remove('dragging');
+  }, []);
+
   // RENDER — seule section modifiable pour le design
   // ─────────────────────────────────────────────────────────────────────────
   return (
@@ -381,11 +423,48 @@ const PatientCalling = ({ setActiveTab = null }) => {
           height: 600px;
           margin-top: 1rem;
         }
-        .pc-video-remote { width:100%; height:100%; object-fit:cover; background:#111827; display:block; }
-        .pc-video-local  { position:absolute; bottom:100px; right:20px; z-index:10;
-          width:190px; height:140px; border-radius:10px; object-fit:cover;
-          border:3px solid rgba(255,255,255,.8); box-shadow:0 4px 16px rgba(0,0,0,.4);
-          background:#1F2937; transform:scaleX(-1); display:block; }
+        /* Vidéo distante — plein écran du container */
+        .pc-video-remote {
+          width: 100%; height: 100%;
+          object-fit: cover;
+          background: #111827;
+          display: block;
+        }
+        /* Self view flottante — style Google Meet */
+        .pc-video-local {
+          position: absolute;
+          bottom: 100px; right: 20px;
+          z-index: 10;
+          width: 160px; height: 112px;
+          border-radius: 12px;
+          object-fit: cover;
+          border: 2px solid rgba(255,255,255,.7);
+          box-shadow: 0 4px 20px rgba(0,0,0,.5);
+          background: #1F2937;
+          /* ✅ FIX 3 — Mirror : la caméra locale s'affiche en miroir,
+             la caméra distante reste normale */
+          transform: scaleX(-1);
+          display: block;
+          /* ✅ FIX 2 — Drag & drop : curseur indique que c'est déplaçable */
+          cursor: grab;
+          transition: box-shadow .15s, border-color .15s;
+          user-select: none;
+        }
+        .pc-video-local:active { cursor: grabbing; }
+        .pc-video-local.dragging {
+          box-shadow: 0 8px 32px rgba(0,0,0,.7);
+          border-color: rgba(255,255,255,1);
+          opacity: .92;
+        }
+        /* ✅ FIX 1 — Taille réduite sur mobile (comme Google Meet) */
+        @media (max-width: 768px) {
+          .pc-video-wrap { height: 100svh; border-radius: 0; margin-top: 0; }
+          .pc-video-local {
+            width: 100px; height: 72px;
+            bottom: 90px; right: 12px;
+            border-radius: 8px;
+          }
+        }
 
         /* Barre statut haut gauche */
         .pc-status-bar { position:absolute; top:16px; left:16px; z-index:20;
@@ -605,7 +684,15 @@ const PatientCalling = ({ setActiveTab = null }) => {
           <div className="pc-video-wrap">
 
             <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
-            <video ref={localVideoRef}  autoPlay playsInline muted  className="pc-video-local" />
+            <video
+              ref={(el) => { localVideoRef.current = el; selfViewRef.current = el; }}
+              autoPlay playsInline muted
+              className="pc-video-local"
+              style={{ right: selfPos.right, bottom: selfPos.bottom }}
+              onPointerDown={onSelfPointerDown}
+              onPointerMove={onSelfPointerMove}
+              onPointerUp={onSelfPointerUp}
+            />
 
             {/* Statut haut gauche */}
             <div className="pc-status-bar">

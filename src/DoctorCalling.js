@@ -52,6 +52,11 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   const [unread,       setUnread]       = useState(0);
   const chatEndRef = useRef(null);
 
+  // ✅ Drag & drop self view
+  const selfViewRef  = useRef(null);
+  const dragState    = useRef({ dragging: false, startX: 0, startY: 0, origRight: 0, origBottom: 0 });
+  const [selfPos, setSelfPos] = useState({ right: 20, bottom: 100 });
+
   // Milestones durée
   const milestonesFiredRef = useRef(new Set());
 
@@ -402,6 +407,39 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   }, [setCallStatus]);
 
   // ─────────────────────────────────────────────────────────────────────────
+  // ✅ Drag & drop handlers
+  const onSelfPointerDown = useCallback((e) => {
+    e.preventDefault();
+    const el = selfViewRef.current;
+    if (!el) return;
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('dragging');
+    dragState.current = {
+      dragging: true,
+      startX: e.clientX, startY: e.clientY,
+      origRight: selfPos.right, origBottom: selfPos.bottom,
+    };
+  }, [selfPos]);
+
+  const onSelfPointerMove = useCallback((e) => {
+    if (!dragState.current.dragging) return;
+    const { startX, startY, origRight, origBottom } = dragState.current;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    const wrap = selfViewRef.current?.parentElement;
+    if (!wrap) return;
+    const elW = selfViewRef.current.offsetWidth;
+    const elH = selfViewRef.current.offsetHeight;
+    const newRight  = Math.min(wrap.offsetWidth  - elW - 4, Math.max(4, origRight  - dx));
+    const newBottom = Math.min(wrap.offsetHeight - elH - 4, Math.max(4, origBottom - dy));
+    setSelfPos({ right: newRight, bottom: newBottom });
+  }, []);
+
+  const onSelfPointerUp = useCallback(() => {
+    dragState.current.dragging = false;
+    selfViewRef.current?.classList.remove('dragging');
+  }, []);
+
   // RENDER
   // ─────────────────────────────────────────────────────────────────────────
   const qColor = QUALITY_COLOR[networkQuality] || '#10B981';
@@ -458,10 +496,34 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
         .dc-video-wrapper { position:relative; background:#0a0a0f; border-radius:16px;
           overflow:hidden; height:600px; margin-top:1rem; }
         .dc-remote-video { width:100%; height:100%; object-fit:cover; background:#111827; }
-        .dc-local-video  { position:absolute; bottom:100px; right:20px;
-          width:190px; height:140px; border-radius:10px; object-fit:cover;
-          border:3px solid rgba(255,255,255,.8); box-shadow:0 4px 16px rgba(0,0,0,.4);
-          background:#1F2937; z-index:10; transform:scaleX(-1); }
+        /* Self view flottante — style Google Meet */
+        .dc-local-video {
+          position: absolute;
+          bottom: 100px; right: 20px;
+          width: 160px; height: 112px;
+          border-radius: 12px;
+          object-fit: cover;
+          border: 2px solid rgba(255,255,255,.7);
+          box-shadow: 0 4px 20px rgba(0,0,0,.5);
+          background: #1F2937;
+          z-index: 10;
+          /* ✅ Mirror caméra locale */
+          transform: scaleX(-1);
+          cursor: grab;
+          transition: box-shadow .15s, border-color .15s;
+          user-select: none;
+        }
+        .dc-local-video:active { cursor: grabbing; }
+        .dc-local-video.dragging {
+          box-shadow: 0 8px 32px rgba(0,0,0,.7);
+          border-color: rgba(255,255,255,1);
+          opacity: .92;
+        }
+        /* Mobile — taille réduite */
+        @media (max-width: 768px) {
+          .dc-video-wrapper { height: 100svh; border-radius: 0; margin-top: 0; }
+          .dc-local-video { width: 100px; height: 72px; bottom: 90px; right: 12px; border-radius: 8px; }
+        }
 
         .dc-status-bar { position:absolute; top:16px; left:16px; z-index:20;
           display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
@@ -660,7 +722,15 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
             )}
 
             <video ref={remoteVideoRef} autoPlay playsInline className="dc-remote-video" />
-            <video ref={localVideoRef}  autoPlay playsInline muted className="dc-local-video" />
+            <video
+              ref={(el) => { localVideoRef.current = el; selfViewRef.current = el; }}
+              autoPlay playsInline muted
+              className="dc-local-video"
+              style={{ right: selfPos.right, bottom: selfPos.bottom }}
+              onPointerDown={onSelfPointerDown}
+              onPointerMove={onSelfPointerMove}
+              onPointerUp={onSelfPointerUp}
+            />
 
             {/* Barre statut haut gauche */}
             {callStatus === 'connected' && (

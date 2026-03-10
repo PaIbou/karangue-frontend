@@ -11,41 +11,6 @@ import PatientMedicalDossier from './PatientMedicalDossier';
 import CommunicationRoom from './communication/CommunicationRoom';
 import { useNotificationSound } from './useNotificationSound';
 
-// Hook personnalisé pour la détection d'écran
-const useWindowSize = () => {
-  const [windowSize, setWindowSize] = useState({
-    width: window.innerWidth,
-    height: window.innerHeight,
-    isMobile: window.innerWidth <= 768,
-    isDesktop: window.innerWidth > 1024,
-    isTablet: window.innerWidth > 768 && window.innerWidth <= 1024
-  });
-
-  useEffect(() => {
-    let timeoutId;
-    const handleResize = () => {
-      clearTimeout(timeoutId);
-      timeoutId = setTimeout(() => {
-        setWindowSize({
-          width: window.innerWidth,
-          height: window.innerHeight,
-          isMobile: window.innerWidth <= 768,
-          isDesktop: window.innerWidth > 1024,
-          isTablet: window.innerWidth > 768 && window.innerWidth <= 1024
-        });
-      }, 100);
-    };
-
-    window.addEventListener('resize', handleResize);
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      clearTimeout(timeoutId);
-    };
-  }, []);
-
-  return windowSize;
-};
-
 // Configuration Axios centralisée avec timeout
 const api = axios.create({
   baseURL: `${API_BASE_URL}`,
@@ -66,7 +31,6 @@ api.interceptors.request.use((config) => {
 
 const PatientDashboard = () => {
   const navigate = useNavigate();
-  const windowSize = useWindowSize();
   
   // État avec persistance dans localStorage pour l'onglet actif
   const [activeTab, setActiveTab] = useState(() => {
@@ -452,18 +416,6 @@ const PatientDashboard = () => {
 
     return { futureAppointments, pastAppointments, nextAppointment };
   }, [appointments]);
-
-  // Classe conditionnelle pour le main (optimisation mobile/desktop)
-  const mainClass = useMemo(() => {
-    const baseClass = 'dashboard-main';
-    if (activeTab === 'teleconsultation' && windowSize.isMobile) {
-      return `${baseClass} teleconsult-mobile`;
-    }
-    if (activeTab === 'teleconsultation' && windowSize.isDesktop) {
-      return `${baseClass} teleconsult-desktop`;
-    }
-    return baseClass;
-  }, [activeTab, windowSize.isMobile, windowSize.isDesktop]);
 
   // Rendu de la fiche patient
   const renderPatientCardTab = useCallback(() => (
@@ -1251,9 +1203,17 @@ const PatientDashboard = () => {
     </div>
   ), []);
 
-  // Rendu de l'onglet téléconsultation avec optimisation mobile/desktop
+  // MODIFICATION 1: Rendu de l'onglet téléconsultation avec optimisation mobile
   const renderTeleconsultationTab = useCallback(() => {
-    return <PatientCalling setActiveTab={setActiveTab} />;
+    const isMobile = window.innerWidth <= 768;
+    if (isMobile) {
+      return <PatientCalling setActiveTab={setActiveTab} />;
+    }
+    return (
+      <div style={{ background: 'transparent', borderRadius: '12px', overflow: 'hidden' }}>
+        <PatientCalling setActiveTab={setActiveTab} />
+      </div>
+    );
   }, [setActiveTab]);
 
   const renderConferenceTab = useCallback(() => (
@@ -1274,7 +1234,7 @@ const PatientDashboard = () => {
     </div>
   ), []);
 
-  // Rendu du dossier médical complet
+  // NOUVEAU : Rendu du dossier médical complet
   const renderMedicalRecordTab = useCallback(() => (
     <div className="tab-content">
       <PatientMedicalDossier user={user} />
@@ -1344,384 +1304,49 @@ const PatientDashboard = () => {
       <style>{`
         @import url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css');
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .dashboard-container { min-height: 100vh; background-color: #F9FAFB; font-family: 'Inter', sans-serif; }
+        .dashboard-header { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white; padding: 1rem 0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
+        .header-content { max-width: 1200px; margin: 0 auto; padding: 0 1rem; display: flex; justify-content: space-between; align-items: center; }
+        .logo { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; font-weight: 700; }
+        .user-menu { display: flex; align-items: center; gap: 1rem; }
+        .avatar { width: 40px; height: 40px; border-radius: 50%; background-color: white; color: #3B82F6; display: flex; align-items: center; justify-content: center; font-weight: 600; } 
+        .logout-btn { background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.3); color: white; padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; transition: all 0.3s ease; } 
+        .logout-btn:hover { background: rgba(255, 255, 255, 0.3); }
         
-        .dashboard-container { 
-          min-height: 100vh; 
-          background-color: #F9FAFB; 
-          font-family: 'Inter', sans-serif; 
-        }
+        // MODIFICATION 2: Règle CSS avec ajout de la classe teleconsult-mobile
+        .dashboard-main { max-width: 1200px; margin: 0 auto; padding: 2rem 1rem; }
+        .dashboard-main.teleconsult-mobile { padding: 0 !important; }
         
-        .dashboard-header { 
-          background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); 
-          color: white; 
-          padding: 1rem 0; 
-          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
-        }
-        
-        .header-content { 
-          max-width: 1400px; 
-          margin: 0 auto; 
-          padding: 0 2rem; 
-          display: flex; 
-          justify-content: space-between; 
-          align-items: center; 
-        }
-        
-        .logo { 
-          display: flex; 
-          align-items: center; 
-          gap: 0.5rem; 
-          font-size: 1.25rem; 
-          font-weight: 700; 
-        }
-        
-        .user-menu { 
-          display: flex; 
-          align-items: center; 
-          gap: 1rem; 
-        }
-        
-        .avatar { 
-          width: 40px; 
-          height: 40px; 
-          border-radius: 50%; 
-          background-color: white; 
-          color: #3B82F6; 
-          display: flex; 
-          align-items: center; 
-          justify-content: center; 
-          font-weight: 600; 
-        } 
-        
-        .logout-btn { 
-          background: rgba(255, 255, 255, 0.2); 
-          border: 1px solid rgba(255, 255, 255, 0.3); 
-          color: white; 
-          padding: 0.5rem 1rem; 
-          border-radius: 8px; 
-          cursor: pointer; 
-          transition: all 0.3s ease; 
-        } 
-        
-        .logout-btn:hover { 
-          background: rgba(255, 255, 255, 0.3); 
-        }
-        
-        /* MODIFICATION: Classes main avec conditions */
-        .dashboard-main { 
-          max-width: 1400px; 
-          margin: 0 auto; 
-          padding: 2rem 2rem; 
-          transition: padding 0.3s ease;
-        }
-        
-        .dashboard-main.teleconsult-mobile { 
-          padding: 0 !important; 
-        }
-        
-        .dashboard-main.teleconsult-desktop { 
-          max-width: 1600px !important;
-          padding: 2rem 2rem !important;
-        }
-        
-        /* Styles Desktop améliorés */
-        @media (min-width: 1024px) {
-          .dashboard-main {
-            padding: 2.5rem 2.5rem !important;
-          }
-          
-          .stats-grid {
-            grid-template-columns: repeat(4, 1fr) !important;
-            gap: 2rem !important;
-          }
-          
-          .stat-card {
-            padding: 2rem !important;
-          }
-          
-          .tab-navigation {
-            gap: 1rem !important;
-          }
-          
-          .tab-button {
-            padding: 1.25rem 2rem !important;
-            font-size: 1rem !important;
-          }
-          
-          .tab-content {
-            padding: 2.5rem !important;
-          }
-        }
-        
-        @media (min-width: 1600px) {
-          .dashboard-main {
-            max-width: 1600px !important;
-          }
-        }
-        
-        .welcome-section { 
-          background: linear-gradient(135deg, #EBF4FF 0%, #ECFDF5 100%); 
-          padding: 2rem; 
-          border-radius: 12px; 
-          margin-bottom: 2rem; 
-          text-align: center; 
-        } 
-        
-        .stats-grid { 
-          display: grid; 
-          grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); 
-          gap: 1.5rem; 
-          margin-bottom: 2rem; 
-        } 
-        
-        .stat-card { 
-          background: white; 
-          padding: 1.5rem; 
-          border-radius: 12px; 
-          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
-          display: flex; 
-          align-items: center; 
-          gap: 1rem; 
-          transition: transform 0.3s ease; 
-        } 
-        
-        .stat-card:hover { 
-          transform: translateY(-2px); 
-        }
-        
-        .tab-navigation { 
-          display: flex; 
-          gap: 0.5rem; 
-          margin-bottom: 2rem; 
-          border-bottom: 1px solid #E5E7EB; 
-          overflow-x: auto; 
-          padding-bottom: 2px; 
-        }
-        
-        .tab-button { 
-          flex-shrink: 0; 
-          padding: 1rem 1.5rem; 
-          background: none; 
-          border: none; 
-          cursor: pointer; 
-          font-weight: 500; 
-          color: #6B7280; 
-          border-bottom: 2px solid transparent; 
-          transition: all 0.3s ease; 
-          display: flex; 
-          align-items: center; 
-          gap: 0.5rem; 
-        } 
-        
-        .tab-button.active { 
-          color: #3B82F6; 
-          border-bottom-color: #3B82F6; 
-        } 
-        
-        .tab-content { 
-          background: white; 
-          border-radius: 12px; 
-          padding: 2rem; 
-          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
-        } 
-        
-        .search-container { 
-          background: white; 
-          border-radius: 12px; 
-          padding: 2rem; 
-          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
-          margin-bottom: 2rem; 
-        }
-        
-        .search-steps { 
-          display: flex; 
-          justify-content: space-between; 
-          margin-bottom: 2rem; 
-          position: relative; 
-          padding: 0 1rem; 
-        } 
-        
-        .search-steps::before { 
-          content: ''; 
-          position: absolute; 
-          top: 20px; 
-          left: 1rem; 
-          right: 1rem; 
-          height: 2px; 
-          background: #E5E7EB; 
-          z-index: 1; 
-        } 
-        
-        .step { 
-          display: flex; 
-          flex-direction: column; 
-          align-items: center; 
-          position: relative; 
-          z-index: 2; 
-        } 
-        
-        .step-number { 
-          width: 40px; 
-          height: 40px; 
-          border-radius: 50%; 
-          background: #E5E7EB; 
-          color: #6B7280; 
-          display: flex; 
-          align-items: center; 
-          justify-content: center; 
-          font-weight: 600; 
-          margin-bottom: 0.5rem; 
-        } 
-        
-        .step.active .step-number { 
-          background: #3B82F6; 
-          color: white; 
-        } 
-        
-        .step-label { 
-          font-size: 0.875rem; 
-          color: #6B7280; 
-        } 
-        
-        .step.active .step-label { 
-          color: #3B82F6; 
-          font-weight: 600; 
-        } 
-        
-        .specialty-grid, .doctors-grid, .slots-grid { 
-          display: grid; 
-          gap: 1rem; 
-          margin-top: 1rem; 
-          grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); 
-        }
-        
-        @media (min-width: 1024px) {
-          .specialty-grid, .doctors-grid, .slots-grid {
-            gap: 1.5rem !important;
-          }
-        }
-        
-        .specialty-card, .doctor-card { 
-          padding: 1.5rem; 
-          border-radius: 12px; 
-          border: 1px solid #E5E7EB; 
-          background-color: #F9FAFB; 
-          color: #1E293B; 
-          font-weight: 600; 
-          cursor: pointer; 
-          transition: all 0.2s ease; 
-          text-align: center; 
-        }
-        
-        .specialty-card:hover, .doctor-card:hover { 
-          border-color: #3B82F6; 
-          background-color: #EBF4FF; 
-          color: #3B82F6; 
-          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); 
-        }
-        
-        .slots-grid button:hover { 
-          background-color: #C3DAFF !important; 
-        }
-        
-        .appointments-list { 
-          display: flex; 
-          flex-direction: column; 
-          gap: 1rem; 
-        }
-        
-        .appointment-card { 
-          background: white; 
-          border: 1px solid #E5E7EB; 
-          border-radius: 12px; 
-          padding: 1.5rem; 
-          display: flex; 
-          justify-content: space-between; 
-          align-items: center; 
-          transition: all 0.3s ease; 
-        } 
-        
-        @media (min-width: 1024px) {
-          .appointment-card {
-            padding: 2rem !important;
-          }
-        }
-        
-        .appointment-card:hover { 
-          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
-          transform: translateY(-2px);
-        }
-        
-        .appointment-info { 
-          flex: 1; 
-        }
-        
-        .modal-overlay { 
-          position: fixed; 
-          top: 0; 
-          left: 0; 
-          right: 0; 
-          bottom: 0; 
-          background: rgba(0, 0, 0, 0.6); 
-          display: flex; 
-          justify-content: center; 
-          align-items: center; 
-          z-index: 1000; 
-        } 
-        
-        .modal-content { 
-          background: white; 
-          padding: 2.5rem; 
-          border-radius: 20px; 
-          max-width: 500px; 
-          width: 90%; 
-          box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2); 
-          text-align: center; 
-        } 
-        
-        .modal-actions { 
-          margin-top: 2rem; 
-          display: flex; 
-          justify-content: center; 
-          gap: 1.5rem; 
-        } 
-        
-        .btn-secondary { 
-          padding: 0.75rem 1.5rem; 
-          border-radius: 8px; 
-          background-color: #E5E7EB; 
-          border: none; 
-          color: #374151; 
-          font-weight: 600; 
-          cursor: pointer; 
-          transition: all 0.2s; 
-        }
-        
-        .btn-secondary:hover {
-          background-color: #D1D5DB;
-        }
-        
-        .btn-danger { 
-          padding: 0.75rem 1.5rem; 
-          border-radius: 8px; 
-          border: none; 
-          background: linear-gradient(135deg, #EF4444, #DC2626);
-          color: white; 
-          font-weight: 600; 
-          cursor: pointer; 
-          transition: all 0.2s; 
-        }
-        
-        .btn-danger:hover {
-          transform: translateY(-2px);
-          box-shadow: 0 8px 20px rgba(239,68,68,0.3);
-        }
-        
-        .btn-danger-outline:disabled { 
-          border-color: #FCA5A5 !important; 
-          color: #FCA5A5 !important; 
-          cursor: not-allowed !important; 
-        }
+        .welcome-section { background: linear-gradient(135deg, #EBF4FF 0%, #ECFDF5 100%); padding: 2rem; border-radius: 12px; margin-bottom: 2rem; text-align: center; } 
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; } 
+        .stat-card { background: white; padding: 1.5rem; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); display: flex; align-items: center; gap: 1rem; transition: transform 0.3s ease; } 
+        .stat-card:hover { transform: translateY(-2px); }
+        .tab-navigation { display: flex; gap: 0.5rem; margin-bottom: 2rem; border-bottom: 1px solid #E5E7EB; overflow-x: auto; padding-bottom: 2px; }
+        .tab-button { flex-shrink: 0; padding: 1rem 1.5rem; background: none; border: none; cursor: pointer; font-weight: 500; color: #6B7280; border-bottom: 2px solid transparent; transition: all 0.3s ease; display: flex; align-items: center; gap: 0.5rem; } 
+        .tab-button.active { color: #3B82F6; border-bottom-color: #3B82F6; } 
+        .tab-content { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); } 
+        .search-container { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); margin-bottom: 2rem; }
+        .search-steps { display: flex; justify-content: space-between; margin-bottom: 2rem; position: relative; padding: 0 1rem; } 
+        .search-steps::before { content: ''; position: absolute; top: 20px; left: 1rem; right: 1rem; height: 2px; background: #E5E7EB; z-index: 1; } 
+        .step { display: flex; flex-direction: column; align-items: center; position: relative; z-index: 2; } 
+        .step-number { width: 40px; height: 40px; border-radius: 50%; background: #E5E7EB; color: #6B7280; display: flex; align-items: center; justify-content: center; font-weight: 600; margin-bottom: 0.5rem; } 
+        .step.active .step-number { background: #3B82F6; color: white; } 
+        .step-label { font-size: 0.875rem; color: #6B7280; } 
+        .step.active .step-label { color: #3B82F6; font-weight: 600; } 
+        .specialty-grid, .doctors-grid, .slots-grid { display: grid; gap: 1rem; margin-top: 1rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+        .specialty-card, .doctor-card { padding: 1.5rem; border-radius: 12px; border: 1px solid #E5E7EB; background-color: #F9FAFB; color: #1E293B; font-weight: 600; cursor: pointer; transition: all 0.2s ease; text-align: center; }
+        .specialty-card:hover, .doctor-card:hover { border-color: #3B82F6; background-color: #EBF4FF; color: #3B82F6; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
+        .slots-grid button:hover { background-color: #C3DAFF !important; }
+        .appointments-list { display: flex; flex-direction: column; gap: 1rem; }
+        .appointment-card { background: white; border: 1px solid #E5E7EB; border-radius: 8px; padding: 1.5rem; display: flex; justify-content: space-between; align-items: center; transition: all 0.3s ease; } 
+        .appointment-card:hover { box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
+        .appointment-info { flex: 1; }
+        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.6); display: flex; justify-content: center; align-items: center; z-index: 1000; } 
+        .modal-content { background: white; padding: 2rem; border-radius: 12px; max-width: 450px; width: 90%; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); text-align: center; } 
+        .modal-actions { margin-top: 1.5rem; display: flex; justify-content: center; gap: 1rem; } 
+        .btn-secondary { padding: 0.75rem 1.5rem; border-radius: 8px; background-color: #E5E7EB; border: none; color: #374151; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
+        .btn-danger { padding: 0.75rem 1.5rem; border-radius: 8px; border: none; background-color: #EF4444; color: white; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
+        .btn-danger-outline:disabled { border-color: #FCA5A5 !important; color: #FCA5A5 !important; cursor: not-allowed !important; }
       `}</style>
       
       <div className="dashboard-container">
@@ -1741,8 +1366,8 @@ const PatientDashboard = () => {
           </div>
         </header>
 
-        {/* Main avec classe conditionnelle optimisée */}
-        <main className={mainClass}>
+        {/* MODIFICATION 3: Mise à jour de la className du main */}
+        <main className={`dashboard-main ${activeTab === 'teleconsultation' && window.innerWidth <= 768 ? 'teleconsult-mobile' : ''}`}>
           
           {/* Navigation par onglets */}
           <div className="tab-navigation">
@@ -1794,6 +1419,11 @@ const PatientDashboard = () => {
             <button 
               className={`tab-button ${activeTab === 'conference' ? 'active' : ''}`}
               onClick={() => setActiveTab('conference')}
+              style={{
+                backgroundColor: activeTab === 'conference' ? '#3B82F6' : 'transparent',
+                color: activeTab === 'conference' ? 'white' : '#6B7280',
+                borderRadius: activeTab === 'conference' ? '8px' : '0',
+              }}
             >
               <span role="img" aria-label="conférence">📹</span> Conférence
             </button>
@@ -1820,15 +1450,15 @@ const PatientDashboard = () => {
         {cancelModal.isOpen && cancelModal.appointment && (
           <div className="modal-overlay">
             <div className="modal-content">
-              <h3 style={{ marginBottom: '1rem', color: '#1E293B', fontSize: '1.3rem' }}>
+              <h3 style={{ marginBottom: '1rem', color: '#1E293B' }}>
                 Confirmer l'annulation
               </h3>
-              <p style={{ color: '#6B7280', fontSize: '1rem', lineHeight: '1.6' }}>
+              <p style={{ color: '#6B7280' }}>
                 Êtes-vous sûr de vouloir annuler votre rendez-vous du{' '}
                 <strong>{formatDate(cancelModal.appointment?.date)}</strong> avec{' '}
                 <strong>Dr. {cancelModal.appointment?.doctor?.firstname} {cancelModal.appointment?.doctor?.lastname}</strong> ?
               </p>
-              <p style={{ color: '#EF4444', marginTop: '1.5rem', fontSize: '0.9rem' }}>
+              <p style={{ color: '#EF4444', marginTop: '1rem', fontSize: '0.875rem' }}>
                 <i className="fas fa-exclamation-triangle"></i> Cette action est irréversible.
               </p>
               

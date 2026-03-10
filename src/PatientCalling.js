@@ -1,4 +1,4 @@
-// PatientCalling.js - VERSION AVEC NOTIFICATION D'ÉTAT D'APPEL
+// PatientCalling.js - VERSION FINALE OPTIMISÉE
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -53,7 +53,7 @@ const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
     if (window.innerWidth <= 768) {
       return { right: 12, bottom: window.innerHeight > window.innerWidth ? 100 : 60 };
     } else {
-      return { right: 24, bottom: 140 };
+      return { right: 24, bottom: 120 };
     }
   });
   
@@ -85,7 +85,7 @@ const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
         } else {
           return { 
             right: 24, 
-            bottom: 140 
+            bottom: 120 
           };
         }
       });
@@ -654,7 +654,7 @@ const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
         }
 
         /* ════════════════════════════════════════════════════
-           VIDÉO — STYLE WHATSAPP WEB
+           VIDÉO — STYLE WHATSAPP WEB FINAL
            ════════════════════════════════════════════════════ */
         
         /* --- MODE DESKTOP --- */
@@ -662,13 +662,14 @@ const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
           .pc-video-wrap {
             position: relative;
             background: #0a0a0f;
-            border-radius: 16px;
+            border-radius: 20px;
             overflow: hidden;
-            height: 550px;
+            height: 480px; /* Hauteur réduite comme WhatsApp Web */
             width: 100%;
-            margin-top: 0;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
-            border: 1px solid rgba(255,255,255,0.05);
+            max-width: 900px;
+            margin: 0 auto; /* Centré */
+            box-shadow: 0 8px 30px rgba(0,0,0,0.2);
+            border: 1px solid rgba(255,255,255,0.1);
           }
         }
         
@@ -705,14 +706,14 @@ const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
         .pc-video-local {
           position: absolute;
           z-index: 10;
-          border-radius: 12px;
+          border-radius: 16px;
           object-fit: cover;
-          border: 2px solid rgba(255,255,255,.7);
-          box-shadow: 0 4px 20px rgba(0,0,0,.5);
+          border: 3px solid rgba(255,255,255,0.9);
+          box-shadow: 0 8px 30px rgba(0,0,0,0.5);
           background: #1F2937;
           transform: scaleX(-1);
           cursor: grab;
-          transition: box-shadow .15s, border-color .15s;
+          transition: all 0.2s ease;
           user-select: none;
           touch-action: none;
         }
@@ -722,18 +723,19 @@ const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
         }
         
         .pc-video-local.dragging {
-          box-shadow: 0 8px 32px rgba(0,0,0,.7);
-          border-color: white;
-          opacity: .9;
+          box-shadow: 0 12px 40px rgba(0,0,0,0.8);
+          border-color: #3B82F6;
+          opacity: 0.95;
         }
         
-        /* Desktop : self-view */
+        /* Desktop : self-view plus grande */
         @media (min-width: 769px) {
           .pc-video-local {
-            width: 200px;
-            height: 140px;
-            border-radius: 16px;
+            width: 220px;
+            height: 150px;
+            border-radius: 20px;
             border-width: 3px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.6);
           }
         }
         
@@ -742,7 +744,7 @@ const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
           .pc-video-local {
             width: 100px;
             height: 140px;
-            border-radius: 10px;
+            border-radius: 12px;
           }
         }
         
@@ -751,11 +753,11 @@ const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
           .pc-video-local {
             width: 120px;
             height: 68px;
-            border-radius: 8px;
+            border-radius: 10px;
           }
         }
 
-        /* Barre statut */
+        /* Barre statut - plus discrète */
         .pc-status-bar { 
           position:absolute; 
           top:20px; 
@@ -766,55 +768,62 @@ const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
           gap:.45rem; 
         }
         .pc-pill { 
-          background:rgba(0,0,0,.75); 
+          background:rgba(0,0,0,0.6); 
           color:white; 
-          padding:.6rem 1rem;
-          border-radius:50px; 
-          font-weight:600; 
-          font-size:.85rem;
-          backdrop-filter:blur(10px); 
+          padding:.5rem 1rem;
+          border-radius:40px; 
+          font-weight:500; 
+          font-size:.8rem;
+          backdrop-filter:blur(8px); 
           display:flex; 
           align-items:center; 
           gap:.5rem;
-          border:1px solid rgba(255,255,255,.12); 
-          box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+          border:1px solid rgba(255,255,255,0.1); 
+          box-shadow: 0 2px 10px rgba(0,0,0,0.2);
         }
         .pc-dot { 
-          width:10px; 
-          height:10px; 
+          width:8px; 
+          height:8px; 
           border-radius:50%; 
           background:#10B981; 
           flex-shrink:0; 
+          animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+          0% { opacity: 1; }
+          50% { opacity: 0.5; }
+          100% { opacity: 1; }
         }
         .pc-timer-val { 
-          background:rgba(255,255,255,.15); 
-          padding:.2rem .6rem;
+          background:rgba(255,255,255,0.15); 
+          padding:.15rem .5rem;
           border-radius:20px; 
           font-variant-numeric:tabular-nums; 
         }
 
-        /* Contrôles */
+        /* Contrôles - style WhatsApp Web */
         .pc-controls { 
           position:absolute; 
-          bottom:30px; 
+          bottom:20px; 
           left:50%; 
           transform:translateX(-50%);
           display:flex; 
-          gap:1rem; 
-          background:rgba(32, 44, 51, 0.9);
-          padding:0.8rem 1.8rem;
-          border-radius:60px; 
+          gap:0.8rem; 
+          background:rgba(32, 44, 51, 0.85);
+          padding:0.6rem 1.5rem;
+          border-radius:50px; 
           backdrop-filter:blur(12px); 
           z-index:20; 
           align-items:center;
-          box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+          box-shadow: 0 4px 20px rgba(0,0,0,0.4);
           border: 1px solid rgba(255,255,255,0.1);
         }
         
         @media (min-width: 769px) {
           .pc-controls {
-            gap: 1.2rem;
-            padding: 0.7rem 2rem;
+            gap: 1rem;
+            padding: 0.6rem 1.8rem;
+            bottom: 20px;
           }
         }
         
@@ -827,24 +836,23 @@ const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
         }
         
         .pc-ctrl { 
-          width:44px; 
-          height:44px; 
+          width:40px; 
+          height:40px; 
           border-radius:50%; 
           border:none; 
           cursor:pointer;
           display:flex; 
           align-items:center; 
           justify-content:center;
-          font-size:1.1rem; 
-          transition:all .2s; 
-          background: rgba(255,255,255,0.15);
+          font-size:1rem; 
+          transition:all 0.2s; 
+          background: rgba(255,255,255,0.2);
           color: white;
-          backdrop-filter: blur(5px);
         }
         
         .pc-ctrl:hover { 
           transform:scale(1.1); 
-          background: rgba(255,255,255,0.25);
+          background: rgba(255,255,255,0.3);
         }
         
         .pc-ctrl.on { 
@@ -860,22 +868,22 @@ const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
         .pc-ctrl.end { 
           background: #EF4444; 
           color:white; 
-          width:52px; 
-          height:52px; 
-          font-size:1.3rem; 
+          width:48px; 
+          height:48px; 
+          font-size:1.2rem; 
         }
         
         @media (min-width: 769px) {
           .pc-ctrl.end {
-            width: 52px;
-            height: 52px;
+            width: 48px;
+            height: 48px;
           }
         }
         
         @media (max-width: 768px) {
           .pc-ctrl.end {
-            width: 60px;
-            height: 60px;
+            width: 56px;
+            height: 56px;
           }
         }
         

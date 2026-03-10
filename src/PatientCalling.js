@@ -15,7 +15,7 @@ api.interceptors.request.use(cfg => {
 
 const CALL_TIMEOUT_SEC = 60;
 
-const PatientCalling = ({ setActiveTab = null }) => {
+const PatientCalling = ({ setActiveTab = null, onCallStatusChange = null }) => {
   const hook = useWebRTCCall();
   const {
     callStatus, setCallStatus,
@@ -101,6 +101,12 @@ const PatientCalling = ({ setActiveTab = null }) => {
   }, []);
 
   // ─── CORRECTION VIDÉO ───────────────────────────────────
+  // Notifie le Dashboard quand l'appel devient actif/inactif
+  // pour masquer/afficher la navbar et les tabs (PC + Mobile)
+  useEffect(() => {
+    if (onCallStatusChange) onCallStatusChange(callStatus);
+  }, [callStatus, onCallStatusChange]);
+
   useEffect(() => {
     if (callStatus === 'connected') {
       if (localStreamRef.current && localVideoRef.current) {
@@ -658,37 +664,26 @@ const PatientCalling = ({ setActiveTab = null }) => {
            VIDÉO — STYLE WHATSAPP WEB (ÉPURÉ ET PROFESSIONNEL)
            ════════════════════════════════════════════════════ */
         
-        /* --- MODE DESKTOP (WhatsApp Web style) --- */
-        @media (min-width: 769px) {
-          .pc-video-wrap {
-            position: relative;
-            background: #0a0a0f;
-            border-radius: 16px;
-            overflow: hidden;
-            height: 550px; /* Hauteur fixe élégante comme WhatsApp Web */
-            width: 100%;
-            margin-top: 0;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
-            border: 1px solid rgba(255,255,255,0.05);
-          }
-        }
-        
-        /* --- MODE MOBILE (inchangé) --- */
-        @media (max-width: 768px) {
-          .pc-video-wrap {
-            position: fixed !important;
-            top: 0 !important;
-            left: 0 !important;
-            right: 0 !important;
-            bottom: 0 !important;
-            width: 100% !important;
-            height: 100% !important;
-            min-height: unset !important;
-            max-height: unset !important;
-            border-radius: 0 !important;
-            margin: 0 !important;
-            z-index: 99999 !important;
-          }
+        /* ══════════════════════════════════════════════════════════
+           VIDÉO — PLEIN ÉCRAN PC + MOBILE (comme WhatsApp)
+           position:fixed sur TOUS les écrans = sort du flux,
+           couvre tout l'écran, navbar/tabs cachés par le Dashboard
+           ══════════════════════════════════════════════════════════ */
+
+        /* Partagé PC + Mobile */
+        .pc-video-wrap {
+          position: fixed !important;
+          top: 0 !important;
+          left: 0 !important;
+          right: 0 !important;
+          bottom: 0 !important;
+          width: 100vw !important;
+          height: 100vh !important;
+          background: #0a0a0f;
+          border-radius: 0 !important;
+          overflow: hidden;
+          margin: 0 !important;
+          z-index: 9999 !important;
         }
         
         /* Vidéo distante */

@@ -37,26 +37,13 @@ const PatientDashboard = () => {
     return localStorage.getItem('patientActiveTab') || 'dashboard';
   });
   
-  // ── Détecte si la vidéo est en plein écran fixe sur mobile ──
-  // Quand callStatus passe à 'connected' dans PatientCalling,
-  // le .pc-video-wrap devient position:fixed z-index:99999.
-  // On cache alors le header + tabs du dashboard pour qu'ils
-  // n'apparaissent pas PAR-DESSUS la vidéo.
+  // ── Masque navbar + tabs quand l'appel vidéo est actif (PC + Mobile) ──
+  // PatientCalling appelle onCallStatusChange(status) à chaque changement.
+  // On masque seulement quand status === 'connected' (pas idle, calling, ended).
   const [callActive, setCallActive] = useState(false);
-  useEffect(() => {
-    if (activeTab !== 'teleconsultation') {
-      setCallActive(false);
-      return;
-    }
-    const check = () => {
-      const wrap = document.querySelector('.pc-video-wrap');
-      setCallActive(!!wrap);
-    };
-    check();
-    const obs = new MutationObserver(check);
-    obs.observe(document.body, { childList: true, subtree: true });
-    return () => obs.disconnect();
-  }, [activeTab]);
+  const handleCallStatusChange = useCallback((status) => {
+    setCallActive(status === 'connected');
+  }, []);
 
   const [user, setUser] = useState(null);
   const [appointments, setAppointments] = useState([]);
@@ -1224,18 +1211,10 @@ const PatientDashboard = () => {
     </div>
   ), []);
 
-  // MODIFICATION 1: Rendu de l'onglet téléconsultation avec optimisation mobile
+  // Rendu de l'onglet téléconsultation
   const renderTeleconsultationTab = useCallback(() => {
-    const isMobile = window.innerWidth <= 768;
-    if (isMobile) {
-      return <PatientCalling setActiveTab={setActiveTab} />;
-    }
-    return (
-      <div style={{ background: 'transparent', borderRadius: '12px', overflow: 'hidden' }}>
-        <PatientCalling setActiveTab={setActiveTab} />
-      </div>
-    );
-  }, [setActiveTab]);
+    return <PatientCalling setActiveTab={setActiveTab} onCallStatusChange={handleCallStatusChange} />;
+  }, [setActiveTab, handleCallStatusChange]);
 
   const renderConferenceTab = useCallback(() => (
     <div className="tab-content">

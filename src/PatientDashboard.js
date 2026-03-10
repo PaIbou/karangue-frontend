@@ -37,6 +37,27 @@ const PatientDashboard = () => {
     return localStorage.getItem('patientActiveTab') || 'dashboard';
   });
   
+  // ── Détecte si la vidéo est en plein écran fixe sur mobile ──
+  // Quand callStatus passe à 'connected' dans PatientCalling,
+  // le .pc-video-wrap devient position:fixed z-index:99999.
+  // On cache alors le header + tabs du dashboard pour qu'ils
+  // n'apparaissent pas PAR-DESSUS la vidéo.
+  const [callActive, setCallActive] = useState(false);
+  useEffect(() => {
+    if (activeTab !== 'teleconsultation') {
+      setCallActive(false);
+      return;
+    }
+    const check = () => {
+      const wrap = document.querySelector('.pc-video-wrap');
+      setCallActive(!!wrap);
+    };
+    check();
+    const obs = new MutationObserver(check);
+    obs.observe(document.body, { childList: true, subtree: true });
+    return () => obs.disconnect();
+  }, [activeTab]);
+
   const [user, setUser] = useState(null);
   const [appointments, setAppointments] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -1306,6 +1327,15 @@ const PatientDashboard = () => {
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
         .dashboard-container { min-height: 100vh; background-color: #F9FAFB; font-family: 'Inter', sans-serif; }
         .dashboard-header { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white; padding: 1rem 0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
+
+        /* ── Masquer header + tabs pendant l'appel vidéo sur mobile ──
+           La vidéo est en position:fixed z-index:99999.
+           Sans ce CSS, le header reste visible PAR-DESSUS la vidéo. */
+        @media (max-width: 768px) {
+          .call-active .dashboard-header   { display: none !important; }
+          .call-active .tab-navigation     { display: none !important; }
+          .call-active .dashboard-main     { padding: 0 !important; margin: 0 !important; }
+        }
         .header-content { max-width: 1200px; margin: 0 auto; padding: 0 1rem; display: flex; justify-content: space-between; align-items: center; }
         .logo { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; font-weight: 700; }
         .user-menu { display: flex; align-items: center; gap: 1rem; }
@@ -1349,7 +1379,7 @@ const PatientDashboard = () => {
         .btn-danger-outline:disabled { border-color: #FCA5A5 !important; color: #FCA5A5 !important; cursor: not-allowed !important; }
       `}</style>
       
-      <div className="dashboard-container">
+      <div className={`dashboard-container${callActive ? ' call-active' : ''}`}>
         <header className="dashboard-header">
           <div className="header-content">
             <div className="logo">

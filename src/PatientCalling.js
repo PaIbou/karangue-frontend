@@ -414,62 +414,95 @@ const PatientCalling = ({ setActiveTab = null }) => {
           font-size:.82rem; font-weight:600; transition:all .2s; }
         .pc-btn-cancel:hover { background:rgba(239,68,68,.35); }
 
-        /* ════════════════════════════════════════════════════
-           VIDÉO — identique à DoctorCalling (position:relative,
-           height:600px, panel position:absolute à droite)
-           ════════════════════════════════════════════════════ */
+        /* ══════════════════════════════════════════════════════════
+           VIDÉO — DESKTOP : bloc dans le flux (comme WhatsApp Web)
+                   MOBILE  : position fixed = plein écran total
+                             (comme WhatsApp mobile)
+           ══════════════════════════════════════════════════════════ */
+
+        /* ── DESKTOP (PC / tablette large) ──
+           La vidéo s'affiche en bloc dans la page,
+           grande hauteur, coins arrondis, style propre.       */
         .pc-video-wrap {
           position: relative;
           background: #0a0a0f;
           border-radius: 16px;
           overflow: hidden;
-          height: 600px;
-          margin-top: 1rem;
+          height: 82vh;          /* occupe 82% de la hauteur viewport sur PC */
+          min-height: 500px;
+          max-height: 900px;
+          margin-top: 0;
+          width: 100%;
         }
+
+        /* ── MOBILE — La clé du succès ──
+           position:fixed sort du flux COMPLÈTEMENT.
+           La navbar, les onglets, le padding : tout est ignoré.
+           La vidéo prend l'intégralité de l'écran physique,
+           exactement comme WhatsApp mobile.                    */
         @media (max-width: 768px) {
-          .pc-root { padding: 0 !important; margin: 0 !important; }
-          .pc-video-wrap { height: 100svh; min-height: 100svh; border-radius: 0; margin: 0; }
+          .pc-video-wrap {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            min-height: unset !important;
+            max-height: unset !important;
+            border-radius: 0 !important;
+            margin: 0 !important;
+            z-index: 99999 !important;
+          }
         }
-        /* Vidéo distante — plein écran du container */
+
+        /* Vidéo distante — couvre tout le container sans déformer */
         .pc-video-remote {
-          width: 100%; height: 100%;
+          position: absolute;
+          top: 0; left: 0;
+          width: 100%;
+          height: 100%;
           object-fit: cover;
-          background: #111827;
+          background: #0a0a0f;
           display: block;
         }
-        /* Self view flottante — style Google Meet */
+
+        /* Self-view flottante — coin bas-droite, comme WhatsApp */
         .pc-video-local {
           position: absolute;
-          bottom: 100px; right: 20px;
+          bottom: 100px;
+          right: 20px;
           z-index: 10;
-          width: 160px; height: 112px;
+          width: 160px;
+          height: 112px;
           border-radius: 12px;
           object-fit: cover;
           border: 2px solid rgba(255,255,255,.7);
           box-shadow: 0 4px 20px rgba(0,0,0,.5);
           background: #1F2937;
-          /* ✅ FIX 3 — Mirror : la caméra locale s'affiche en miroir,
-             la caméra distante reste normale */
-          transform: scaleX(-1);
+          transform: scaleX(-1);   /* miroir pour la caméra locale */
           display: block;
-          /* ✅ FIX 2 — Drag & drop : curseur indique que c'est déplaçable */
           cursor: grab;
           transition: box-shadow .15s, border-color .15s;
           user-select: none;
+          touch-action: none;
         }
-        .pc-video-local:active { cursor: grabbing; }
+        .pc-video-local:active  { cursor: grabbing; }
         .pc-video-local.dragging {
           box-shadow: 0 8px 32px rgba(0,0,0,.7);
-          border-color: rgba(255,255,255,1);
-          opacity: .92;
+          border-color: white;
+          opacity: .9;
         }
-        /* ✅ FIX 1 — Taille réduite sur mobile (comme Google Meet) */
+
+        /* Taille self-view réduite sur mobile */
         @media (max-width: 768px) {
-          .pc-video-wrap { height: 100svh; border-radius: 0; margin-top: 0; }
           .pc-video-local {
-            width: 100px; height: 72px;
-            bottom: 90px; right: 12px;
-            border-radius: 8px;
+            width: 100px;
+            height: 140px;      /* portrait sur mobile comme WhatsApp */
+            bottom: 110px;
+            right: 14px;
+            border-radius: 10px;
           }
         }
 
@@ -696,11 +729,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
               autoPlay playsInline muted
               className="pc-video-local"
               style={{
-                right: selfPos.right,
+                right:  selfPos.right,
                 bottom: selfPos.bottom,
-                // Taille adaptée mobile/desktop directement en inline (contourne Safari iOS)
-                width:  isMobile ? '100px' : '160px',
-                height: isMobile ? '72px'  : '112px',
               }}
               onPointerDown={onSelfPointerDown}
               onPointerMove={onSelfPointerMove}

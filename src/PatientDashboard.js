@@ -1361,7 +1361,7 @@ const PatientDashboard = () => {
         .header-content { 
           max-width: 1400px; 
           margin: 0 auto; 
-          padding: 0 1rem; 
+          padding: 0 2rem; 
           display: flex; 
           justify-content: space-between; 
           align-items: center; 
@@ -1411,7 +1411,7 @@ const PatientDashboard = () => {
         .dashboard-main { 
           max-width: 1400px; 
           margin: 0 auto; 
-          padding: 2rem 1rem; 
+          padding: 2rem 2rem; 
           transition: padding 0.3s ease;
         }
         
@@ -1421,13 +1421,13 @@ const PatientDashboard = () => {
         
         .dashboard-main.teleconsult-desktop { 
           max-width: 1600px !important;
-          padding: 2rem !important;
+          padding: 2rem 2rem !important;
         }
         
         /* Styles Desktop améliorés */
         @media (min-width: 1024px) {
           .dashboard-main {
-            padding: 2.5rem 2rem !important;
+            padding: 2.5rem 2.5rem !important;
           }
           
           .stats-grid {
@@ -1633,7 +1633,7 @@ const PatientDashboard = () => {
         .appointment-card { 
           background: white; 
           border: 1px solid #E5E7EB; 
-          border-radius: 8px; 
+          border-radius: 12px; 
           padding: 1.5rem; 
           display: flex; 
           justify-content: space-between; 
@@ -1649,6 +1649,7 @@ const PatientDashboard = () => {
         
         .appointment-card:hover { 
           box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
+          transform: translateY(-2px);
         }
         
         .appointment-info { 
@@ -1670,19 +1671,19 @@ const PatientDashboard = () => {
         
         .modal-content { 
           background: white; 
-          padding: 2rem; 
-          border-radius: 12px; 
-          max-width: 450px; 
+          padding: 2.5rem; 
+          border-radius: 20px; 
+          max-width: 500px; 
           width: 90%; 
-          box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); 
+          box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2); 
           text-align: center; 
         } 
         
         .modal-actions { 
-          margin-top: 1.5rem; 
+          margin-top: 2rem; 
           display: flex; 
           justify-content: center; 
-          gap: 1rem; 
+          gap: 1.5rem; 
         } 
         
         .btn-secondary { 
@@ -1693,18 +1694,27 @@ const PatientDashboard = () => {
           color: #374151; 
           font-weight: 600; 
           cursor: pointer; 
-          transition: background-color 0.2s; 
+          transition: all 0.2s; 
+        }
+        
+        .btn-secondary:hover {
+          background-color: #D1D5DB;
         }
         
         .btn-danger { 
           padding: 0.75rem 1.5rem; 
           border-radius: 8px; 
           border: none; 
-          background-color: #EF4444; 
+          background: linear-gradient(135deg, #EF4444, #DC2626);
           color: white; 
           font-weight: 600; 
           cursor: pointer; 
-          transition: background-color 0.2s; 
+          transition: all 0.2s; 
+        }
+        
+        .btn-danger:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 8px 20px rgba(239,68,68,0.3);
         }
         
         .btn-danger-outline:disabled { 
@@ -1784,11 +1794,6 @@ const PatientDashboard = () => {
             <button 
               className={`tab-button ${activeTab === 'conference' ? 'active' : ''}`}
               onClick={() => setActiveTab('conference')}
-              style={{
-                backgroundColor: activeTab === 'conference' ? '#3B82F6' : 'transparent',
-                color: activeTab === 'conference' ? 'white' : '#6B7280',
-                borderRadius: activeTab === 'conference' ? '8px' : '0',
-              }}
             >
               <span role="img" aria-label="conférence">📹</span> Conférence
             </button>
@@ -1815,15 +1820,15 @@ const PatientDashboard = () => {
         {cancelModal.isOpen && cancelModal.appointment && (
           <div className="modal-overlay">
             <div className="modal-content">
-              <h3 style={{ marginBottom: '1rem', color: '#1E293B' }}>
+              <h3 style={{ marginBottom: '1rem', color: '#1E293B', fontSize: '1.3rem' }}>
                 Confirmer l'annulation
               </h3>
-              <p style={{ color: '#6B7280' }}>
+              <p style={{ color: '#6B7280', fontSize: '1rem', lineHeight: '1.6' }}>
                 Êtes-vous sûr de vouloir annuler votre rendez-vous du{' '}
                 <strong>{formatDate(cancelModal.appointment?.date)}</strong> avec{' '}
                 <strong>Dr. {cancelModal.appointment?.doctor?.firstname} {cancelModal.appointment?.doctor?.lastname}</strong> ?
               </p>
-              <p style={{ color: '#EF4444', marginTop: '1rem', fontSize: '0.875rem' }}>
+              <p style={{ color: '#EF4444', marginTop: '1.5rem', fontSize: '0.9rem' }}>
                 <i className="fas fa-exclamation-triangle"></i> Cette action est irréversible.
               </p>
               

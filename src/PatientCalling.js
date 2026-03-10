@@ -364,7 +364,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
     selfViewRef.current?.classList.remove('dragging');
   }, []);
 
-  // ─── Render pour desktop ─────────────────────────────────────────────────
+  // ─── Render pour desktop ultra-optimisé ─────────────────────────────────
   const renderDesktopLayout = useCallback(() => (
     <div className="pc-video-wrap desktop-enhanced">
       <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
@@ -375,8 +375,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
         style={{
           right: selfPos.right,
           bottom: selfPos.bottom,
-          width: windowSize.isDesktop ? '220px' : '160px',
-          height: windowSize.isDesktop ? '150px' : '112px',
+          width: '240px',
+          height: '160px',
         }}
         onPointerDown={onSelfPointerDown}
         onPointerMove={onSelfPointerMove}
@@ -436,7 +436,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
         </div>
       )}
 
-      {/* Contrôles avec libellés sur desktop */}
+      {/* Contrôles avec labels optimisés */}
       <div className="pc-controls">
         <button
           className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`}
@@ -444,7 +444,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           title={isVideoEnabled ? 'Couper caméra' : 'Activer caméra'}
         >
           <i className={`fas fa-video${!isVideoEnabled ? '-slash' : ''}`}></i>
-          {windowSize.isDesktop && <span className="ctrl-label">Caméra</span>}
+          <span className="ctrl-label">Caméra</span>
         </button>
 
         <button
@@ -453,7 +453,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           title={isAudioEnabled ? 'Couper micro' : 'Activer micro'}
         >
           <i className={`fas fa-microphone${!isAudioEnabled ? '-slash' : ''}`}></i>
-          {windowSize.isDesktop && <span className="ctrl-label">Micro</span>}
+          <span className="ctrl-label">Micro</span>
         </button>
 
         <div className="pc-ctrl-wrap">
@@ -463,7 +463,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
             title="Chat"
           >
             <i className="fas fa-comments"></i>
-            {windowSize.isDesktop && <span className="ctrl-label">Chat</span>}
+            <span className="ctrl-label">Chat</span>
           </button>
           {unread > 0 && <span className="pc-unread">{unread}</span>}
         </div>
@@ -474,7 +474,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           title="Terminer"
         >
           <i className="fas fa-phone-slash"></i>
-          {windowSize.isDesktop && <span className="ctrl-label">Raccrocher</span>}
+          <span className="ctrl-label">Raccrocher</span>
         </button>
       </div>
     </div>
@@ -607,7 +607,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
         .pc-btn-cancel:hover { background:rgba(239,68,68,.35); }
 
         /* ════════════════════════════════════════════════════
-           VIDÉO — Version Desktop Améliorée
+           VIDÉO — Version Desktop Ultra-Optimisée
            ════════════════════════════════════════════════════ */
         .pc-video-wrap {
           position: relative;
@@ -616,19 +616,20 @@ const PatientCalling = ({ setActiveTab = null }) => {
           overflow: hidden;
           height: 600px;
           margin-top: 1rem;
+          box-shadow: 0 20px 40px rgba(0,0,0,0.3);
         }
         
         /* Version Desktop améliorée */
         .pc-video-wrap.desktop-enhanced {
-          height: 700px !important;
-          border-radius: 24px !important;
-          box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+          height: 750px !important;
+          border-radius: 28px !important;
+          box-shadow: 0 30px 60px rgba(0,0,0,0.4);
         }
         
         @media (min-width: 1024px) {
           .pc-video-wrap {
-            height: 700px !important;
-            border-radius: 24px !important;
+            height: 750px !important;
+            border-radius: 28px !important;
           }
         }
         
@@ -645,38 +646,43 @@ const PatientCalling = ({ setActiveTab = null }) => {
           display: block;
         }
         
-        /* Self view flottante — style Google Meet amélioré desktop */
+        /* Self view flottante — style Picture-in-Picture amélioré */
         .pc-video-local {
           position: absolute;
           z-index: 10;
-          border-radius: 12px;
+          border-radius: 16px;
           object-fit: cover;
-          border: 2px solid rgba(255,255,255,.7);
-          box-shadow: 0 4px 20px rgba(0,0,0,.5);
+          border: 3px solid rgba(255,255,255,0.9);
+          box-shadow: 0 10px 30px rgba(0,0,0,0.5);
           background: #1F2937;
           transform: scaleX(-1);
           display: block;
           cursor: grab;
-          transition: box-shadow .15s, border-color .15s;
+          transition: all 0.2s ease;
           user-select: none;
         }
         
         @media (min-width: 1024px) {
           .pc-video-local {
-            width: 220px !important;
-            height: 150px !important;
+            width: 240px !important;
+            height: 160px !important;
             bottom: 140px !important;
             right: 30px !important;
             border-width: 3px !important;
-            border-radius: 16px !important;
+            border-radius: 20px !important;
           }
+        }
+        
+        .pc-video-local:hover {
+          transform: scaleX(-1) scale(1.02);
+          border-color: rgba(59,130,246,0.9);
         }
         
         .pc-video-local:active { cursor: grabbing; }
         .pc-video-local.dragging {
-          box-shadow: 0 8px 32px rgba(0,0,0,.7);
-          border-color: rgba(255,255,255,1);
-          opacity: .92;
+          box-shadow: 0 15px 40px rgba(0,0,0,0.8);
+          border-color: #3B82F6;
+          opacity: 0.95;
         }
         
         @media (max-width: 768px) {
@@ -685,136 +691,190 @@ const PatientCalling = ({ setActiveTab = null }) => {
             width: 100px; height: 72px;
             bottom: 90px; right: 12px;
             border-radius: 8px;
+            border-width: 2px;
           }
         }
 
         /* Barre statut améliorée desktop */
         .pc-status-bar { 
           position:absolute; 
-          top:16px; 
-          left:16px; 
+          top:20px; 
+          left:20px; 
           z-index:20;
           display:flex; 
           align-items:center; 
-          gap:.75rem;
+          gap:1rem;
           flex-wrap: wrap;
         }
         
         .pc-pill { 
           background:rgba(0,0,0,.75); 
           color:white; 
-          padding:.5rem .9rem;
+          padding:0.6rem 1.2rem;
           border-radius:50px; 
           font-weight:600; 
-          font-size:.8rem;
-          backdrop-filter:blur(10px); 
+          font-size:0.9rem;
+          backdrop-filter:blur(12px); 
           display:flex; 
           align-items:center; 
-          gap:.4rem;
-          border:1px solid rgba(255,255,255,.12); 
+          gap:0.6rem;
+          border:1px solid rgba(255,255,255,.15);
+          box-shadow: 0 4px 12px rgba(0,0,0,0.2);
         }
         
         .pc-pill.desktop-info {
-          background:rgba(59,130,246,.75);
+          background:rgba(59,130,246,0.85);
+          border-color: rgba(255,255,255,0.2);
         }
         
         @media (min-width: 1024px) {
           .pc-pill {
-            padding: 0.75rem 1.25rem !important;
+            padding: 0.75rem 1.5rem !important;
             font-size: 1rem !important;
           }
         }
         
-        .pc-dot { width:9px; height:9px; border-radius:50%; background:#10B981; flex-shrink:0; }
+        .pc-dot { 
+          width:10px; 
+          height:10px; 
+          border-radius:50%; 
+          background:#10B981; 
+          flex-shrink:0;
+          box-shadow: 0 0 10px rgba(16,185,129,0.5);
+        }
+        
         .pc-timer-val { 
           background:rgba(255,255,255,.15); 
-          padding:.15rem .5rem;
-          border-radius:20px; 
-          font-variant-numeric:tabular-nums; 
+          padding:0.2rem 0.6rem;
+          border-radius:30px; 
+          font-variant-numeric:tabular-nums;
+          font-weight:500;
         }
         
         @media (min-width: 1024px) {
           .pc-timer-val {
-            font-size: 1.1rem !important;
+            font-size: 1rem !important;
             padding: 0.25rem 0.75rem !important;
           }
         }
 
-        /* Contrôles — Version desktop améliorée */
+        /* Contrôles — Version desktop ultra-optimisée */
         .pc-controls { 
           position:absolute; 
-          bottom:20px; 
+          bottom:30px; 
           left:50%; 
           transform:translateX(-50%);
           display:flex; 
-          gap:.75rem; 
-          background:rgba(0,0,0,.8); 
-          padding:.85rem 1.5rem;
-          border-radius:50px; 
-          backdrop-filter:blur(12px); 
+          gap:1.25rem; 
+          background:rgba(0,0,0,.85); 
+          padding:1rem 2rem;
+          border-radius:60px; 
+          backdrop-filter:blur(16px); 
           z-index:20; 
-          align-items:center; 
+          align-items:center;
+          border:1px solid rgba(255,255,255,.1);
+          box-shadow: 0 10px 30px rgba(0,0,0,0.3);
         }
         
         @media (min-width: 1024px) {
           .pc-controls {
-            gap: 1.25rem !important;
-            padding: 1rem 2rem !important;
-            bottom: 30px !important;
+            gap: 1.5rem !important;
+            padding: 1.2rem 2.5rem !important;
+            bottom: 40px !important;
           }
         }
         
         .pc-ctrl { 
-          width:48px; 
-          height:48px; 
-          border-radius:50%; 
-          border:none; 
-          cursor:pointer;
-          display:flex; 
-          align-items:center; 
-          justify-content:center;
-          font-size:1.1rem; 
-          transition:all .2s;
+          min-width: 90px;
+          height: auto;
+          padding: 0.75rem 1rem;
+          border-radius: 40px;
+          border: none;
+          cursor: pointer;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 0.3rem;
+          font-size: 1.2rem;
+          transition: all 0.2s ease;
           position: relative;
+          background: #374151;
+          color: white;
         }
         
         @media (min-width: 1024px) {
           .pc-ctrl {
-            width: 56px !important;
-            height: 56px !important;
-            font-size: 1.3rem !important;
-            flex-direction: column;
-            gap: 0.2rem;
+            min-width: 100px !important;
+            padding: 0.9rem 1.2rem !important;
+            gap: 0.4rem !important;
           }
-          
-          .pc-ctrl.end {
-            width: 64px !important;
-            height: 64px !important;
-          }
+        }
+        
+        .pc-ctrl.on { 
+          background: #374151; 
+          color: white;
+          border: 1px solid rgba(255,255,255,0.2);
+        }
+        
+        .pc-ctrl.off { 
+          background: #6B7280; 
+          color: #E5E7EB;
+          opacity: 0.8;
+        }
+        
+        .pc-ctrl.end { 
+          background: linear-gradient(135deg, #EF4444, #DC2626);
+          color: white;
+          border: 1px solid rgba(255,255,255,0.3);
+          box-shadow: 0 4px 15px rgba(239,68,68,0.3);
+        }
+        
+        .pc-ctrl.panel-active { 
+          background: #3B82F6; 
+          color: white;
+          border: 1px solid rgba(255,255,255,0.3);
+        }
+        
+        .pc-ctrl:hover {
+          transform: scale(1.05);
+          box-shadow: 0 8px 20px rgba(0,0,0,0.3);
+        }
+        
+        .pc-ctrl.end:hover {
+          background: linear-gradient(135deg, #DC2626, #B91C1C);
+          box-shadow: 0 8px 25px rgba(239,68,68,0.5);
         }
         
         .ctrl-label {
-          display: none;
+          font-size: 0.7rem;
+          font-weight: 500;
+          letter-spacing: 0.3px;
+          opacity: 0.9;
+          text-transform: uppercase;
         }
         
-        @media (min-width: 1024px) {
-          .ctrl-label {
-            display: block;
-            font-size: 0.7rem;
-            font-weight: 400;
-            margin-top: 0.1rem;
-          }
+        .pc-ctrl-wrap { 
+          position:relative;
+          display: inline-block;
         }
         
-        .pc-ctrl:hover { transform:scale(1.1); }
-        .pc-ctrl.on           { background:#374151; color:white; }
-        .pc-ctrl.off          { background:#6B7280; color:white; }
-        .pc-ctrl.end          { background:#EF4444; color:white; }
-        .pc-ctrl.panel-active { background:#3B82F6; color:white; }
-        .pc-ctrl-wrap { position:relative; }
-        .pc-unread { position:absolute; top:-4px; right:-4px; background:#EF4444; color:white;
-          border-radius:50%; width:17px; height:17px; font-size:.62rem;
-          display:flex; align-items:center; justify-content:center; font-weight:700; }
+        .pc-unread { 
+          position:absolute; 
+          top:-6px; 
+          right:-6px; 
+          background:#EF4444; 
+          color:white;
+          border-radius:50%; 
+          width:20px; 
+          height:20px; 
+          font-size:0.7rem;
+          display:flex; 
+          align-items:center; 
+          justify-content:center; 
+          font-weight:700;
+          border: 2px solid rgba(0,0,0,0.3);
+        }
 
         /* Panel latéral — version desktop plus large */
         .pc-panel { 
@@ -822,19 +882,20 @@ const PatientCalling = ({ setActiveTab = null }) => {
           right:0; 
           top:0; 
           bottom:0; 
-          width:290px;
+          width:320px;
           background:rgba(12,12,22,.96); 
-          backdrop-filter:blur(16px);
-          border-left:1px solid rgba(255,255,255,.1); 
+          backdrop-filter:blur(20px);
+          border-left:1px solid rgba(255,255,255,.15); 
           z-index:15;
           display:flex; 
           flex-direction:column;
-          animation:pcSlideIn .25s ease; 
+          animation:pcSlideIn .25s ease;
+          box-shadow: -10px 0 30px rgba(0,0,0,0.3);
         }
         
         @media (min-width: 1024px) {
           .pc-panel {
-            width: 350px !important;
+            width: 380px !important;
           }
         }
         
@@ -848,120 +909,246 @@ const PatientCalling = ({ setActiveTab = null }) => {
           display:flex; 
           justify-content:space-between; 
           align-items:center;
-          padding:.7rem .75rem; 
+          padding:1rem 1.25rem; 
           border-bottom:1px solid rgba(255,255,255,.1); 
           flex-shrink:0; 
         }
+        
         .pc-panel-title { 
           color:white; 
           font-weight:600; 
-          font-size:.82rem;
+          font-size:0.9rem;
           display:flex; 
           align-items:center; 
-          gap:.45rem; 
+          gap:0.6rem; 
         }
+        
         .pc-panel-close { 
-          background:none; 
+          background:rgba(255,255,255,.1); 
           border:none; 
-          color:rgba(255,255,255,.4);
+          color:white;
           cursor:pointer; 
-          padding:.2rem .5rem; 
-          font-size:1rem; 
-          transition:color .2s; 
+          padding:0.25rem 0.6rem; 
+          border-radius:20px;
+          font-size:0.9rem; 
+          transition:all 0.2s; 
         }
-        .pc-panel-close:hover { color:white; }
+        
+        .pc-panel-close:hover { 
+          background:rgba(255,255,255,.2); 
+        }
 
         /* Messages */
         .pc-chat-msgs { 
           flex:1; 
           overflow-y:auto; 
-          padding:.75rem;
+          padding:1rem;
           display:flex; 
           flex-direction:column; 
-          gap:.5rem; 
+          gap:0.6rem; 
         }
         
         @media (min-width: 1024px) {
           .pc-chat-msgs {
-            padding: 1rem !important;
+            padding: 1.25rem !important;
+            gap: 0.75rem !important;
           }
         }
         
         .pc-msg { 
-          max-width:86%; 
-          padding:.5rem .7rem; 
-          border-radius:10px; 
-          font-size:.78rem; 
+          max-width:85%; 
+          padding:0.6rem 1rem; 
+          border-radius:12px; 
+          font-size:0.85rem; 
+          line-height:1.4;
         }
         
         @media (min-width: 1024px) {
           .pc-msg {
             max-width: 90% !important;
-            padding: 0.7rem 1rem !important;
-            font-size: 0.9rem !important;
+            padding: 0.8rem 1.2rem !important;
+            font-size: 0.95rem !important;
           }
         }
         
-        .pc-msg.mine   { align-self:flex-end; background:#3B82F6; color:white; border-bottom-right-radius:3px; }
-        .pc-msg.theirs { align-self:flex-start; background:rgba(255,255,255,.1); color:white; border-bottom-left-radius:3px; }
-        .pc-msg-sender { font-size:.65rem; opacity:.65; margin-bottom:.2rem; font-weight:600; }
+        .pc-msg.mine   { 
+          align-self:flex-end; 
+          background:#3B82F6; 
+          color:white; 
+          border-bottom-right-radius:4px; 
+        }
+        
+        .pc-msg.theirs { 
+          align-self:flex-start; 
+          background:rgba(255,255,255,.1); 
+          color:white; 
+          border-bottom-left-radius:4px; 
+        }
+        
+        .pc-msg-sender { 
+          font-size:0.7rem; 
+          opacity:0.7; 
+          margin-bottom:0.3rem; 
+          font-weight:600; 
+        }
 
         /* Pied de chat */
         .pc-chat-footer { 
           display:flex; 
-          gap:.5rem; 
-          padding:.7rem;
+          gap:0.75rem; 
+          padding:1rem;
           border-top:1px solid rgba(255,255,255,.1); 
           flex-shrink:0; 
+          background:rgba(0,0,0,0.2);
         }
+        
         .pc-chat-input { 
           flex:1; 
           background:rgba(255,255,255,.1);
-          border:1px solid rgba(255,255,255,.2); 
-          border-radius:8px;
-          padding:.45rem .7rem; 
+          border:1px solid rgba(255,255,255,.15); 
+          border-radius:30px;
+          padding:0.6rem 1.2rem; 
           color:white; 
-          font-size:.78rem; 
+          font-size:0.85rem; 
           outline:none; 
+          transition: all 0.2s;
         }
-        .pc-chat-input::placeholder { color:rgba(255,255,255,.35); }
+        
+        .pc-chat-input:focus {
+          border-color: #3B82F6;
+          background: rgba(255,255,255,.15);
+        }
+        
+        .pc-chat-input::placeholder { 
+          color:rgba(255,255,255,.4); 
+        }
+        
         .pc-chat-send { 
           background:#3B82F6; 
           border:none; 
-          border-radius:8px;
-          padding:.45rem .7rem; 
+          border-radius:30px;
+          padding:0.6rem 1.2rem; 
           color:white; 
           cursor:pointer; 
-          font-size:.82rem; 
-          transition:opacity .2s; 
+          font-size:0.85rem; 
+          font-weight:600;
+          transition:all 0.2s;
+          display: flex;
+          align-items: center;
+          gap: 0.3rem;
         }
-        .pc-chat-send:hover { opacity:.85; }
+        
+        .pc-chat-send:hover { 
+          background: #2563EB;
+          transform: scale(1.05);
+        }
 
         /* Résumé */
         .pc-summary { 
           background:white; 
-          border-radius:16px; 
-          padding:2rem;
-          max-width:520px; 
+          border-radius:20px; 
+          padding:2.5rem;
+          max-width:600px; 
           margin:2rem auto; 
-          box-shadow:0 8px 32px rgba(0,0,0,.1); 
+          box-shadow:0 20px 60px rgba(0,0,0,0.15); 
         }
-        .pc-sum-head { text-align:center; margin-bottom:1.5rem; }
-        .pc-sum-icon { font-size:3rem; margin-bottom:.5rem; }
-        .pc-sum-h3   { margin:0; font-size:1.2rem; font-weight:700; color:#111827; }
-        .pc-sum-sub  { margin:.3rem 0 0; font-size:.85rem; color:#6B7280; }
-        .pc-sum-grid { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1.25rem; }
-        .pc-sum-card { background:#F8FAFC; border-radius:10px; padding:1rem; text-align:center; }
-        .pc-sum-card .lbl { font-size:.72rem; color:#6B7280; font-weight:600; text-transform:uppercase; }
-        .pc-sum-card .val { font-size:1.15rem; font-weight:700; color:#111827; margin-top:.25rem; }
-        .pc-sum-info { background:#F0F9FF; border-radius:10px; padding:.875rem 1rem;
-          margin-bottom:1.25rem; font-size:.82rem; color:#0C4A6E; }
-        .pc-sum-actions { display:flex; gap:.75rem; justify-content:center; flex-wrap:wrap; }
-        .pc-sum-btn { padding:.65rem 1.2rem; border-radius:10px; border:none; cursor:pointer;
-          font-weight:600; font-size:.875rem; transition:all .2s; }
-        .pc-sum-btn.primary   { background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white; }
-        .pc-sum-btn.secondary { background:#F3F4F6; color:#374151; }
-        .pc-sum-btn:hover { transform:translateY(-1px); box-shadow:0 4px 12px rgba(0,0,0,.1); }
+        
+        .pc-sum-head { 
+          text-align:center; 
+          margin-bottom:2rem; 
+        }
+        
+        .pc-sum-icon { 
+          font-size:4rem; 
+          margin-bottom:1rem; 
+        }
+        
+        .pc-sum-h3   { 
+          margin:0; 
+          font-size:1.5rem; 
+          font-weight:700; 
+          color:#111827; 
+        }
+        
+        .pc-sum-sub  { 
+          margin:0.5rem 0 0; 
+          font-size:0.95rem; 
+          color:#6B7280; 
+        }
+        
+        .pc-sum-grid { 
+          display:grid; 
+          grid-template-columns:1fr 1fr; 
+          gap:1.5rem; 
+          margin-bottom:2rem; 
+        }
+        
+        .pc-sum-card { 
+          background:#F8FAFC; 
+          border-radius:16px; 
+          padding:1.5rem; 
+          text-align:center; 
+        }
+        
+        .pc-sum-card .lbl { 
+          font-size:0.8rem; 
+          color:#6B7280; 
+          font-weight:600; 
+          text-transform:uppercase; 
+          letter-spacing:0.5px;
+        }
+        
+        .pc-sum-card .val { 
+          font-size:1.3rem; 
+          font-weight:700; 
+          color:#111827; 
+          margin-top:0.5rem; 
+        }
+        
+        .pc-sum-info { 
+          background:#F0F9FF; 
+          border-radius:16px; 
+          padding:1.25rem 1.5rem;
+          margin-bottom:2rem; 
+          font-size:0.9rem; 
+          color:#0C4A6E;
+          border:1px solid #BAE6FD;
+        }
+        
+        .pc-sum-actions { 
+          display:flex; 
+          gap:1rem; 
+          justify-content:center; 
+          flex-wrap:wrap; 
+        }
+        
+        .pc-sum-btn { 
+          padding:0.8rem 1.5rem; 
+          border-radius:12px; 
+          border:none; 
+          cursor:pointer;
+          font-weight:600; 
+          font-size:0.95rem; 
+          transition:all 0.2s;
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+        }
+        
+        .pc-sum-btn.primary   { 
+          background:linear-gradient(135deg,#3B82F6,#1D4ED8); 
+          color:white; 
+        }
+        
+        .pc-sum-btn.secondary { 
+          background:#F3F4F6; 
+          color:#374151; 
+        }
+        
+        .pc-sum-btn:hover { 
+          transform:translateY(-2px); 
+          box-shadow:0 8px 20px rgba(0,0,0,0.1); 
+        }
       `}</style>
 
       <div className="pc-root">

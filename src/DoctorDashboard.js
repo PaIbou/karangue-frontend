@@ -1,4 +1,4 @@
-// DoctorDashboard.js - VERSION OPTIMISÉE PRODUCTION AVEC RESIZE OBSERVER
+// DoctorDashboard.js - VERSION OPTIMISÉE PRODUCTION
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -13,45 +13,10 @@ import DoctorCalendar from './DoctorCalendar';
 import PatientMedicalProfile from './patients/PatientMedicalProfile';
 import CommunicationRoom from './communication/CommunicationRoom';
 
-// Hook personnalisé pour détecter la taille de l'écran
-const useWindowSize = () => {
-  const [windowSize, setWindowSize] = useState({
-    width: window.innerWidth,
-    height: window.innerHeight,
-    isMobile: window.innerWidth <= 768
-  });
-
-  useEffect(() => {
-    let timeoutId;
-    
-    const handleResize = () => {
-      // Debounce pour éviter trop de recalculs
-      clearTimeout(timeoutId);
-      timeoutId = setTimeout(() => {
-        setWindowSize({
-          width: window.innerWidth,
-          height: window.innerHeight,
-          isMobile: window.innerWidth <= 768
-        });
-      }, 100);
-    };
-
-    window.addEventListener('resize', handleResize);
-    
-    // Nettoyage
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      clearTimeout(timeoutId);
-    };
-  }, []);
-
-  return windowSize;
-};
-
 // Configuration Axios centralisée avec timeout
 const api = axios.create({
   baseURL: `${API_BASE_URL}`,
-  timeout: 30000, // 30 secondes
+  timeout: 30000, // 30 secondes (correspond à votre variable d'env)
   headers: {
     'Content-Type': 'application/json'
   }
@@ -68,7 +33,6 @@ api.interceptors.request.use((config) => {
 
 const DoctorDashboard = () => {
   const navigate = useNavigate();
-  const windowSize = useWindowSize(); // Hook pour détecter la taille d'écran
   
   // État avec persistance dans localStorage pour l'onglet actif
   const [activeTab, setActiveTab] = useState(() => {
@@ -79,7 +43,7 @@ const DoctorDashboard = () => {
   const [appointments, setAppointments] = useState([]);
   const [patientsWithHistory, setPatientsWithHistory] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isSyncing, setIsSyncing] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false); // Nouvel état pour sync en arrière-plan
   const [todayAppointments, setTodayAppointments] = useState([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newAppointmentDate, setNewAppointmentDate] = useState('');
@@ -306,19 +270,23 @@ const DoctorDashboard = () => {
   }, [selectedPatient]);
 
   // Fonction fetchPatientHistory
+  // Utilise ConsultationReport pour avoir le diagnostic, les symptômes et les notes
   const fetchPatientHistory = useCallback(async (patientItem) => {
     try {
       const patientId = patientItem.patient._id;
 
-      // Récupérer les rapports de consultation finalisés
+      // Récupérer les rapports de consultation finalisés via le nouveau système
       const res = await api.get(`/consultation-reports/patient/${patientId}`);
 
       if (res.data?.success && isMountedRef.current) {
+        // Fusionner les rapports avec les rendez-vous pour avoir date + heure
+        // Chaque rapport a une référence appointment {date}
         setPatientAppointments(res.data.reports || []);
         setSelectedPatient(res.data.patient || patientItem.patient);
         setShowPatientModal(true);
         showMessage(`📋 Historique chargé pour ${res.data.patient?.firstname || patientItem.patient.firstname} ${res.data.patient?.lastname || patientItem.patient.lastname}`);
       } else {
+        // Fallback : afficher sans rapports
         setPatientAppointments([]);
         setSelectedPatient(patientItem.patient);
         setShowPatientModal(true);
@@ -406,6 +374,7 @@ const DoctorDashboard = () => {
     const loadInitialData = async () => {
       setIsLoading(true);
       try {
+        // Tous les appels en parallèle pour un chargement 4x plus rapide
         await Promise.all([
           fetchUserData(),
           fetchAppointments(true),
@@ -527,7 +496,7 @@ const DoctorDashboard = () => {
     stopAutoSync();
     localStorage.removeItem('token');
     localStorage.removeItem('userType');
-    localStorage.removeItem('doctorActiveTab');
+    localStorage.removeItem('doctorActiveTab'); // Nettoyage
     navigate('/');
   };
 
@@ -872,9 +841,10 @@ const DoctorDashboard = () => {
 
   // ── Téléchargement PDF d'un rapport via jsPDF (côté client) ─────────────
   const downloadReportPDF = useCallback((report, patient) => {
+    // Charger jsPDF dynamiquement depuis CDN si pas encore présent
     const generate = (jsPDF) => {
       const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-      const W = 210;
+      const W = 210; // largeur A4
       const margin = 20;
       const contentW = W - margin * 2;
       let y = 20;
@@ -887,7 +857,8 @@ const DoctorDashboard = () => {
       const fmtTime = (d) => d.toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' });
       const fmtDur = (s) => { const m = Math.floor(s/60); const sec = s%60; return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`; };
 
-      doc.setFillColor(16, 185, 129);
+      // ── En-tête ────────────────────────────────────────────────────────
+      doc.setFillColor(16, 185, 129); // vert KARANGUE
       doc.rect(0, 0, W, 28, 'F');
       doc.setTextColor(255, 255, 255);
       doc.setFontSize(16);
@@ -906,6 +877,7 @@ const DoctorDashboard = () => {
       y = 38;
       doc.setTextColor(30, 30, 30);
 
+      // ── Infos patient ──────────────────────────────────────────────────
       doc.setFillColor(243, 244, 246);
       doc.roundedRect(margin, y, contentW, 22, 3, 3, 'F');
       doc.setFontSize(8);
@@ -926,6 +898,7 @@ const DoctorDashboard = () => {
       }
       y += 30;
 
+      // ── Section helper ─────────────────────────────────────────────────
       const section = (label, value) => {
         if (!value) return;
         doc.setFontSize(7.5);
@@ -948,6 +921,7 @@ const DoctorDashboard = () => {
       section('Symptômes rapportés',   report.symptoms);
       section('Observations cliniques', report.clinicalFindings);
 
+      // Diagnostic — encadré coloré
       if (report.diagnosisPrimary) {
         doc.setFontSize(7.5);
         doc.setFont('helvetica', 'bold');
@@ -970,6 +944,7 @@ const DoctorDashboard = () => {
 
       section('Notes pour le patient', report.patientNotes);
 
+      // ── Pied de page ───────────────────────────────────────────────────
       doc.setFontSize(7);
       doc.setTextColor(156, 163, 175);
       doc.text('Document généré automatiquement par KARANGUE – Confidentiel', W / 2, 290, { align: 'center' });
@@ -978,6 +953,7 @@ const DoctorDashboard = () => {
       doc.save(filename);
     };
 
+    // Charger jsPDF depuis CDN si nécessaire
     if (window.jspdf?.jsPDF) {
       generate(window.jspdf.jsPDF);
     } else {
@@ -1180,6 +1156,7 @@ const DoctorDashboard = () => {
                         </td>
                         <td style={{ padding: '0.75rem', textAlign: 'center' }}>
                           <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center' }}>
+                            {/* Voir la fiche complète */}
                             <button
                               onClick={() => setSelectedReport(report)}
                               title="Voir la fiche complète"
@@ -1195,6 +1172,7 @@ const DoctorDashboard = () => {
                             >
                               <i className="fas fa-eye"></i> Voir
                             </button>
+                            {/* Télécharger PDF */}
                             <button
                               onClick={() => downloadReportPDF(report, selectedPatient)}
                               title="Télécharger en PDF"
@@ -1309,34 +1287,6 @@ const DoctorDashboard = () => {
       <DoctorMessaging />
     </div>
   ), []);
-
-  // MODIFICATION 1 — Nouvelle fonction pour l'onglet téléconsultation avec condition mobile réactive
-  const renderTeleconsultationTab = useCallback(() => {
-    if (windowSize.isMobile) {
-      return <DoctorCalling 
-        selectedPatient={selectedPatient}
-        setActiveTab={setActiveTab}
-        onIncomingCall={() => {
-          if (activeTab !== 'teleconsultation') {
-            setActiveTab('teleconsultation');
-          }
-        }}
-      />;
-    }
-    return (
-      <div style={{ background: 'transparent', borderRadius: '12px', overflow: 'hidden' }}>
-        <DoctorCalling 
-          selectedPatient={selectedPatient}
-          setActiveTab={setActiveTab}
-          onIncomingCall={() => {
-            if (activeTab !== 'teleconsultation') {
-              setActiveTab('teleconsultation');
-            }
-          }}
-        />
-      </div>
-    );
-  }, [selectedPatient, activeTab, windowSize.isMobile]);
 
   // DoctorCalling est maintenant toujours monté (voir plus bas dans le JSX)
   // Cette fonction ne sert plus qu'à l'en-tête de l'onglet
@@ -1795,14 +1745,10 @@ const DoctorDashboard = () => {
           background: rgba(255, 255, 255, 0.3);
         }
         
-        /* MODIFICATION 2 — Nouvelle classe pour le main avec condition mobile */
-        .dashboard-main { 
-          max-width: 1200px; 
-          margin: 0 auto; 
-          padding: 2rem 1rem; 
-        }
-        .dashboard-main.teleconsult-mobile { 
-          padding: 0 !important; 
+        .doctor-main {
+          max-width: 1200px;
+          margin: 0 auto;
+          padding: 2rem 1rem;
         }
 
         .welcome-section {
@@ -2084,8 +2030,7 @@ const DoctorDashboard = () => {
           </div>
         </header>
 
-        {/* MODIFICATION 3 — Main avec classe conditionnelle réactive */}
-        <main className={`dashboard-main ${activeTab === 'teleconsultation' && windowSize.isMobile ? 'teleconsult-mobile' : ''}`}>
+        <main className="doctor-main">
           {user && (
             <div className="welcome-section">
               <h1 className="text-3xl font-bold mb-2 text-dark">
@@ -2339,8 +2284,23 @@ const DoctorDashboard = () => {
               
               {activeTab === 'calendar' && renderCalendarTab()}
 
-              {/* ══ TÉLÉCONSULTATION — Nouvel onglet utilisant renderTeleconsultationTab avec détection réactive ══ */}
-              {activeTab === 'teleconsultation' && renderTeleconsultationTab()}
+              {/* ══ TÉLÉCONSULTATION — toujours monté, jamais démonté ══
+                  DoctorCalling reste actif sur tous les onglets pour écouter
+                  les appels entrants. On le cache avec display:none ailleurs. */}
+              <div style={{ display: activeTab === 'teleconsultation' ? 'block' : 'none' }}>
+                <div className="teleconsultation-container">
+                  {renderTeleconsultationHeader()}
+                  <DoctorCalling
+                    selectedPatient={selectedPatient}
+                    setActiveTab={setActiveTab}
+                    onIncomingCall={() => {
+                      if (activeTab !== 'teleconsultation') {
+                        setActiveTab('teleconsultation');
+                      }
+                    }}
+                  />
+                </div>
+              </div>
               
               {activeTab === 'conference' && renderConferenceTab()}
               

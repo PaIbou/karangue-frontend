@@ -1,6 +1,4 @@
-// PatientCalling.js - VERSION WEB OPTIMISÉE (STYLE WHATSAPP WEB)
-// ⚠️ RÈGLE ABSOLUE : Ne jamais toucher à la section LOGIQUE (avant le return).
-
+// PatientCalling.js - VERSION AVEC NOTIFICATION D'ÉTAT D'APPEL
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -15,7 +13,7 @@ api.interceptors.request.use(cfg => {
 
 const CALL_TIMEOUT_SEC = 60;
 
-const PatientCalling = ({ setActiveTab = null }) => {
+const PatientCalling = ({ setActiveTab = null, onCallStateChange = null }) => {
   const hook = useWebRTCCall();
   const {
     callStatus, setCallStatus,
@@ -39,26 +37,22 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const [callSummary,   setCallSummary]   = useState(null);
   const [waitStep,      setWaitStep]      = useState(0);
   const [timeoutPct,    setTimeoutPct]    = useState(100);
-  const [panel,         setPanel]         = useState(null); // null | 'chat'
+  const [panel,         setPanel]         = useState(null);
   const [chatMessages,  setChatMessages]  = useState([]);
   const [chatInput,     setChatInput]     = useState('');
   const [unread,        setUnread]        = useState(0);
   const chatEndRef      = useRef(null);
 
-  // ✅ Drag & drop self view
   const selfViewRef     = useRef(null);
   const dragState       = useRef({ dragging: false, startX: 0, startY: 0, origRight: 0, origBottom: 0 });
   
-  // Détection du type d'appareil
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
   const [orientation, setOrientation] = useState(window.innerHeight > window.innerWidth ? 'portrait' : 'landscape');
   
-  // Position adaptative de la self-view
   const [selfPos, setSelfPos] = useState(() => {
     if (window.innerWidth <= 768) {
       return { right: 12, bottom: window.innerHeight > window.innerWidth ? 100 : 60 };
     } else {
-      // Desktop : position plus haute pour laisser de l'espace
       return { right: 24, bottom: 140 };
     }
   });
@@ -67,7 +61,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const progressRef     = useRef(null);
   const candidateCountRef = useRef(0);
 
-  // Écouter les changements de taille d'écran
+  // Notifier le Dashboard du changement d'état d'appel
+  useEffect(() => {
+    if (onCallStateChange) {
+      onCallStateChange(callStatus === 'connected' || callStatus === 'calling');
+    }
+  }, [callStatus, onCallStateChange]);
+
   useEffect(() => {
     const handleResize = () => {
       const mobile = window.innerWidth <= 768;
@@ -325,7 +325,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
     return diff >= -10 && diff <= 10;
   };
 
-  // Drag & drop handlers
   const onSelfPointerDown = useCallback((e) => {
     e.preventDefault();
     const el = selfViewRef.current;
@@ -655,17 +654,17 @@ const PatientCalling = ({ setActiveTab = null }) => {
         }
 
         /* ════════════════════════════════════════════════════
-           VIDÉO — STYLE WHATSAPP WEB (ÉPURÉ ET PROFESSIONNEL)
+           VIDÉO — STYLE WHATSAPP WEB
            ════════════════════════════════════════════════════ */
         
-        /* --- MODE DESKTOP (WhatsApp Web style) --- */
+        /* --- MODE DESKTOP --- */
         @media (min-width: 769px) {
           .pc-video-wrap {
             position: relative;
             background: #0a0a0f;
             border-radius: 16px;
             overflow: hidden;
-            height: 550px; /* Hauteur fixe élégante comme WhatsApp Web */
+            height: 550px;
             width: 100%;
             margin-top: 0;
             box-shadow: 0 4px 20px rgba(0,0,0,0.15);
@@ -673,7 +672,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           }
         }
         
-        /* --- MODE MOBILE (inchangé) --- */
+        /* --- MODE MOBILE --- */
         @media (max-width: 768px) {
           .pc-video-wrap {
             position: fixed !important;
@@ -728,7 +727,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           opacity: .9;
         }
         
-        /* Desktop : self-view plus grande */
+        /* Desktop : self-view */
         @media (min-width: 769px) {
           .pc-video-local {
             width: 200px;
@@ -794,7 +793,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           font-variant-numeric:tabular-nums; 
         }
 
-        /* Contrôles — style WhatsApp Web (élégants et discrets) */
+        /* Contrôles */
         .pc-controls { 
           position:absolute; 
           bottom:30px; 
@@ -802,7 +801,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           transform:translateX(-50%);
           display:flex; 
           gap:1rem; 
-          background:rgba(32, 44, 51, 0.9); /* Couleur sombre élégante comme WhatsApp */
+          background:rgba(32, 44, 51, 0.9);
           padding:0.8rem 1.8rem;
           border-radius:60px; 
           backdrop-filter:blur(12px); 
@@ -812,7 +811,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
           border: 1px solid rgba(255,255,255,0.1);
         }
         
-        /* Desktop : contrôles normaux */
         @media (min-width: 769px) {
           .pc-controls {
             gap: 1.2rem;
@@ -820,7 +818,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
           }
         }
         
-        /* Mobile : contrôles plus grands */
         @media (max-width: 768px) {
           .pc-controls {
             padding: 0.7rem 1.5rem;
@@ -868,7 +865,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
           font-size:1.3rem; 
         }
         
-        /* Desktop : bouton fin d'appel */
         @media (min-width: 769px) {
           .pc-ctrl.end {
             width: 52px;
@@ -876,7 +872,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
           }
         }
         
-        /* Mobile : bouton fin d'appel plus grand */
         @media (max-width: 768px) {
           .pc-ctrl.end {
             width: 60px;
@@ -927,7 +922,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
           box-shadow: -4px 0 20px rgba(0,0,0,0.3);
         }
         
-        /* Mobile : panel plus large */
         @media (max-width: 768px) {
           .pc-panel {
             width: 85%;

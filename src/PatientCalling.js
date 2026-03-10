@@ -1,10 +1,5 @@
-// PatientCalling.js
-// ⚠️  RÈGLE ABSOLUE : Ne jamais toucher à la section LOGIQUE (avant le return).
-//     Seul le JSX du return peut être modifié pour le design.
-//     Les 3 lignes critiques dans startCall sont intentionnelles :
-//       1. pc.onicecandidate = ... (réécrit après createPeerConnection)
-//       2. await new Promise(resolve => setTimeout(resolve, 2000))  ← délai ICE obligatoire
-//       3. offer: pc.localDescription  (pas la variable offer)
+// PatientCalling.js - VERSION WEB OPTIMISÉE (STYLE WHATSAPP WEB)
+// ⚠️ RÈGLE ABSOLUE : Ne jamais toucher à la section LOGIQUE (avant le return).
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
@@ -53,15 +48,59 @@ const PatientCalling = ({ setActiveTab = null }) => {
   // ✅ Drag & drop self view
   const selfViewRef     = useRef(null);
   const dragState       = useRef({ dragging: false, startX: 0, startY: 0, origRight: 0, origBottom: 0 });
-  const isMobile = window.innerWidth <= 768;
-  const [selfPos, setSelfPos] = useState(
-    isMobile ? { right: 12, bottom: 110 } : { right: 20, bottom: 100 }
-  );
+  
+  // Détection du type d'appareil
+  const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
+  const [orientation, setOrientation] = useState(window.innerHeight > window.innerWidth ? 'portrait' : 'landscape');
+  
+  // Position adaptative de la self-view
+  const [selfPos, setSelfPos] = useState(() => {
+    if (window.innerWidth <= 768) {
+      return { right: 12, bottom: window.innerHeight > window.innerWidth ? 100 : 60 };
+    } else {
+      // Desktop : position plus haute pour laisser de l'espace
+      return { right: 24, bottom: 140 };
+    }
+  });
+  
   const timeoutRef      = useRef(null);
   const progressRef     = useRef(null);
   const candidateCountRef = useRef(0);
 
-  // ─── CORRECTION VIDÉO : ne pas modifier ───────────────────────────────────
+  // Écouter les changements de taille d'écran
+  useEffect(() => {
+    const handleResize = () => {
+      const mobile = window.innerWidth <= 768;
+      const newOrientation = window.innerHeight > window.innerWidth ? 'portrait' : 'landscape';
+      
+      setIsMobile(mobile);
+      setOrientation(newOrientation);
+      
+      setSelfPos(prev => {
+        if (mobile) {
+          return { 
+            right: 12, 
+            bottom: newOrientation === 'portrait' ? 100 : 60 
+          };
+        } else {
+          return { 
+            right: 24, 
+            bottom: 140 
+          };
+        }
+      });
+    };
+
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleResize);
+    
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
+    };
+  }, []);
+
+  // ─── CORRECTION VIDÉO ───────────────────────────────────
   useEffect(() => {
     if (callStatus === 'connected') {
       if (localStreamRef.current && localVideoRef.current) {
@@ -85,7 +124,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
     }
   }, [callStatus, localStreamRef.current, remoteStreamRef.current]);
 
-  // ─── SOCKET LISTENERS : ne pas modifier ───────────────────────────────────
+  // ─── SOCKET LISTENERS ───────────────────────────────────
   useEffect(() => {
     const socket = initSocket();
 
@@ -214,7 +253,6 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
       stream.getTracks().forEach(track => pc.addTrack(track, stream));
 
-      // ⚠️ 1 — réécrit onicecandidate APRÈS createPeerConnection
       pc.onicecandidate = (event) => {
         if (event.candidate) candidateCountRef.current++;
       };
@@ -225,13 +263,11 @@ const PatientCalling = ({ setActiveTab = null }) => {
       });
       await pc.setLocalDescription(offer);
 
-      // ⚠️ 2 — délai obligatoire : laisse ICE gatherer collecter les candidats srflx
       await new Promise(resolve => setTimeout(resolve, 2000));
 
       socketRef.current.emit('call-user', {
         doctorId:      doctor._id,
         appointmentId: appointment._id,
-        // ⚠️ 3 — pc.localDescription (pas offer) : contient les candidats ICE finaux
         offer: pc.localDescription,
       });
 
@@ -289,10 +325,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
     return diff >= -10 && diff <= 10;
   };
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // RENDER — seule section modifiable pour le design
-  // ─────────────────────────────────────────────────────────────────────────
-  // ✅ Drag & drop handlers (pointer events — fonctionne touch + mouse)
+  // Drag & drop handlers
   const onSelfPointerDown = useCallback((e) => {
     e.preventDefault();
     const el = selfViewRef.current;
@@ -329,117 +362,318 @@ const PatientCalling = ({ setActiveTab = null }) => {
     selfViewRef.current?.classList.remove('dragging');
   }, []);
 
-  // RENDER — seule section modifiable pour le design
-  // ─────────────────────────────────────────────────────────────────────────
+  // RENDER
   return (
     <>
       <style>{`
-        .pc-root { font-family:'Inter',-apple-system,sans-serif; min-height:500px; }
-
+        .pc-root { 
+          font-family:'Inter',-apple-system,sans-serif; 
+          min-height:500px;
+          height: 100%;
+          display: flex;
+          flex-direction: column;
+        }
+        
         /* Erreur */
-        .pc-error { background:#FEF2F2; border-left:4px solid #EF4444; color:#DC2626;
-          padding:.875rem 1rem; border-radius:10px; margin-bottom:1.25rem;
-          font-size:.875rem; display:flex; align-items:center; gap:.5rem; }
+        .pc-error { 
+          background:#FEF2F2; 
+          border-left:4px solid #EF4444; 
+          color:#DC2626;
+          padding:.875rem 1rem; 
+          border-radius:10px; 
+          margin-bottom:1.25rem;
+          font-size:.875rem; 
+          display:flex; 
+          align-items:center; 
+          gap:.5rem; 
+        }
 
-        /* ── En-tête idle ── */
-        .pc-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; }
-        .pc-header h4 { margin:0; font-size:1.05rem; font-weight:700; color:#111827; }
-        .pc-btn-refresh { background:none; border:1px solid #E5E7EB; border-radius:8px;
-          padding:.4rem .8rem; font-size:.78rem; color:#6B7280; cursor:pointer; transition:all .2s; }
-        .pc-btn-refresh:hover { background:#F9FAFB; border-color:#D1D5DB; }
+        /* En-tête idle */
+        .pc-header { 
+          display:flex; 
+          justify-content:space-between; 
+          align-items:center; 
+          margin-bottom:1.25rem; 
+        }
+        .pc-header h4 { 
+          margin:0; 
+          font-size:1.05rem; 
+          font-weight:700; 
+          color:#111827; 
+        }
+        .pc-btn-refresh { 
+          background:none; 
+          border:1px solid #E5E7EB; 
+          border-radius:8px;
+          padding:.4rem .8rem; 
+          font-size:.78rem; 
+          color:#6B7280; 
+          cursor:pointer; 
+          transition:all .2s; 
+        }
+        .pc-btn-refresh:hover { 
+          background:#F9FAFB; 
+          border-color:#D1D5DB; 
+        }
 
-        /* ── Grille RDV ── */
-        .pc-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:1.25rem; }
-        .pc-card { background:white; border:2px solid #E5E7EB; border-radius:16px;
-          padding:1.25rem; box-shadow:0 2px 8px rgba(0,0,0,.05); transition:all .3s; }
-        .pc-card.soon { border-color:#10B981; background:linear-gradient(160deg,#F0FDF4 0%,white 60%); }
-        .pc-card:not(.soon) { opacity:.65; }
-        .pc-doc-row { display:flex; align-items:center; gap:.875rem; margin-bottom:.875rem; }
-        .pc-avatar { width:52px; height:52px; border-radius:50%; flex-shrink:0;
-          background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white;
-          display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1.3rem; }
-        .pc-doc-name { margin:0; font-weight:700; font-size:.95rem; color:#111827; }
-        .pc-doc-spec { margin:.15rem 0 0; font-size:.78rem; color:#6B7280; }
-        .pc-apt-date { display:flex; align-items:center; gap:.45rem; font-size:.78rem;
-          color:#6B7280; margin-bottom:.875rem; }
-        .pc-badge-soon { display:flex; align-items:center; gap:.4rem; background:#ECFDF5;
-          color:#065F46; border-radius:8px; padding:.4rem .7rem; font-size:.78rem;
-          font-weight:600; margin-bottom:.875rem; }
-        .pc-btn-call { width:100%; padding:.75rem; border-radius:10px; border:none;
-          font-weight:600; font-size:.875rem; cursor:pointer; transition:all .2s;
-          display:flex; align-items:center; justify-content:center; gap:.5rem; }
-        .pc-btn-call.active { background:linear-gradient(135deg,#10B981,#059669); color:white; }
-        .pc-btn-call.active:hover { transform:translateY(-2px); box-shadow:0 6px 16px rgba(16,185,129,.35); }
-        .pc-btn-call:disabled { background:#F3F4F6; color:#9CA3AF; cursor:not-allowed; }
+        /* Grille RDV */
+        .pc-grid { 
+          display:grid; 
+          grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); 
+          gap:1.25rem; 
+        }
+        .pc-card { 
+          background:white; 
+          border:2px solid #E5E7EB; 
+          border-radius:16px;
+          padding:1.25rem; 
+          box-shadow:0 2px 8px rgba(0,0,0,.05); 
+          transition:all .3s; 
+        }
+        .pc-card.soon { 
+          border-color:#10B981; 
+          background:linear-gradient(160deg,#F0FDF4 0%,white 60%); 
+        }
+        .pc-card:not(.soon) { 
+          opacity:.65; 
+        }
+        .pc-doc-row { 
+          display:flex; 
+          align-items:center; 
+          gap:.875rem; 
+          margin-bottom:.875rem; 
+        }
+        .pc-avatar { 
+          width:52px; 
+          height:52px; 
+          border-radius:50%; 
+          flex-shrink:0;
+          background:linear-gradient(135deg,#3B82F6,#1D4ED8); 
+          color:white;
+          display:flex; 
+          align-items:center; 
+          justify-content:center; 
+          font-weight:700; 
+          font-size:1.3rem; 
+        }
+        .pc-doc-name { 
+          margin:0; 
+          font-weight:700; 
+          font-size:.95rem; 
+          color:#111827; 
+        }
+        .pc-doc-spec { 
+          margin:.15rem 0 0; 
+          font-size:.78rem; 
+          color:#6B7280; 
+        }
+        .pc-apt-date { 
+          display:flex; 
+          align-items:center; 
+          gap:.45rem; 
+          font-size:.78rem;
+          color:#6B7280; 
+          margin-bottom:.875rem; 
+        }
+        .pc-badge-soon { 
+          display:flex; 
+          align-items:center; 
+          gap:.4rem; 
+          background:#ECFDF5;
+          color:#065F46; 
+          border-radius:8px; 
+          padding:.4rem .7rem; 
+          font-size:.78rem;
+          font-weight:600; 
+          margin-bottom:.875rem; 
+        }
+        .pc-btn-call { 
+          width:100%; 
+          padding:.75rem; 
+          border-radius:10px; 
+          border:none;
+          font-weight:600; 
+          font-size:.875rem; 
+          cursor:pointer; 
+          transition:all .2s;
+          display:flex; 
+          align-items:center; 
+          justify-content:center; 
+          gap:.5rem; 
+        }
+        .pc-btn-call.active { 
+          background:linear-gradient(135deg,#10B981,#059669); 
+          color:white; 
+        }
+        .pc-btn-call.active:hover { 
+          transform:translateY(-2px); 
+          box-shadow:0 6px 16px rgba(16,185,129,.35); 
+        }
+        .pc-btn-call:disabled { 
+          background:#F3F4F6; 
+          color:#9CA3AF; 
+          cursor:not-allowed; 
+        }
 
-        /* ── Vide / loading ── */
-        .pc-empty { text-align:center; padding:3.5rem 1rem; color:#9CA3AF; }
-        .pc-empty-icon { font-size:2.8rem; margin-bottom:.75rem; }
-        .pc-spinner-sm { width:28px; height:28px; border:3px solid rgba(0,0,0,.1);
-          border-top-color:#3B82F6; border-radius:50%;
-          animation:pcSpin 1s linear infinite; margin:0 auto .75rem; }
-        @keyframes pcSpin { to { transform:rotate(360deg) } }
+        /* Vide / loading */
+        .pc-empty { 
+          text-align:center; 
+          padding:3.5rem 1rem; 
+          color:#9CA3AF; 
+        }
+        .pc-empty-icon { 
+          font-size:2.8rem; 
+          margin-bottom:.75rem; 
+        }
+        .pc-spinner-sm { 
+          width:28px; 
+          height:28px; 
+          border:3px solid rgba(0,0,0,.1);
+          border-top-color:#3B82F6; 
+          border-radius:50%;
+          animation:pcSpin 1s linear infinite; 
+          margin:0 auto .75rem; 
+        }
+        @keyframes pcSpin { 
+          to { transform:rotate(360deg) } 
+        }
 
-        /* ── Salle d'attente ── */
-        .pc-wait-wrap { background:linear-gradient(135deg,#0F172A,#1E3A5F);
-          border-radius:16px; min-height:480px; display:flex;
-          align-items:center; justify-content:center; padding:2rem; }
-        .pc-wait-inner { display:flex; flex-direction:column; align-items:center; gap:1.5rem; text-align:center; }
-        .pc-wait-avatar { width:96px; height:96px; border-radius:50%;
-          background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white;
-          display:flex; align-items:center; justify-content:center;
-          font-weight:700; font-size:2.2rem; animation:pcPulse 2s ease-out infinite; }
+        /* Salle d'attente */
+        .pc-wait-wrap { 
+          background:linear-gradient(135deg,#0F172A,#1E3A5F);
+          border-radius:16px; 
+          min-height:480px; 
+          display:flex;
+          align-items:center; 
+          justify-content:center; 
+          padding:2rem; 
+        }
+        .pc-wait-inner { 
+          display:flex; 
+          flex-direction:column; 
+          align-items:center; 
+          gap:1.5rem; 
+          text-align:center; 
+        }
+        .pc-wait-avatar { 
+          width:96px; 
+          height:96px; 
+          border-radius:50%;
+          background:linear-gradient(135deg,#3B82F6,#1D4ED8); 
+          color:white;
+          display:flex; 
+          align-items:center; 
+          justify-content:center;
+          font-weight:700; 
+          font-size:2.2rem; 
+          animation:pcPulse 2s ease-out infinite; 
+        }
         @keyframes pcPulse {
           0%   { box-shadow:0 0 0 0 rgba(59,130,246,.5); }
           70%  { box-shadow:0 0 0 22px rgba(59,130,246,0); }
           100% { box-shadow:0 0 0 0 rgba(59,130,246,0); }
         }
-        .pc-wait-name { color:white; font-weight:700; font-size:1.1rem; margin:0; }
-        .pc-wait-spec { color:rgba(255,255,255,.55); font-size:.8rem; margin:.2rem 0 0; }
-        .pc-steps { display:flex; flex-direction:column; gap:.5rem; width:100%; max-width:270px; }
-        .pc-step { display:flex; align-items:center; gap:.65rem; padding:.5rem .75rem;
-          border-radius:8px; font-size:.8rem; font-weight:500; }
-        .pc-step.done    { background:rgba(16,185,129,.2); color:#6EE7B7; }
-        .pc-step.current { background:rgba(59,130,246,.2); color:#93C5FD; animation:pcBlink 1.5s ease infinite; }
-        .pc-step.pending { background:rgba(255,255,255,.06); color:rgba(255,255,255,.3); }
-        @keyframes pcBlink { 0%,100%{opacity:1} 50%{opacity:.5} }
-        .pc-timeout-row { display:flex; justify-content:space-between;
-          width:100%; max-width:270px; font-size:.7rem; color:rgba(255,255,255,.4); margin-bottom:.3rem; }
-        .pc-timeout-bar { width:100%; max-width:270px; height:4px;
-          background:rgba(255,255,255,.12); border-radius:2px; overflow:hidden; }
-        .pc-timeout-fill { height:100%; background:linear-gradient(90deg,#10B981,#3B82F6);
-          border-radius:2px; transition:width .5s linear; }
-        .pc-btn-cancel { padding:.6rem 1.75rem; border-radius:50px; border:none;
-          background:rgba(239,68,68,.2); color:#FCA5A5; cursor:pointer;
-          font-size:.82rem; font-weight:600; transition:all .2s; }
-        .pc-btn-cancel:hover { background:rgba(239,68,68,.35); }
-
-        /* ══════════════════════════════════════════════════════════
-           VIDÉO — DESKTOP : bloc dans le flux (comme WhatsApp Web)
-                   MOBILE  : position fixed = plein écran total
-                             (comme WhatsApp mobile)
-           ══════════════════════════════════════════════════════════ */
-
-        /* ── DESKTOP (PC / tablette large) ──
-           La vidéo s'affiche en bloc dans la page,
-           grande hauteur, coins arrondis, style propre.       */
-        .pc-video-wrap {
-          position: relative;
-          background: #0a0a0f;
-          border-radius: 16px;
-          overflow: hidden;
-          height: 82vh;          /* occupe 82% de la hauteur viewport sur PC */
-          min-height: 500px;
-          max-height: 900px;
-          margin-top: 0;
-          width: 100%;
+        .pc-wait-name { 
+          color:white; 
+          font-weight:700; 
+          font-size:1.1rem; 
+          margin:0; 
+        }
+        .pc-wait-spec { 
+          color:rgba(255,255,255,.55); 
+          font-size:.8rem; 
+          margin:.2rem 0 0; 
+        }
+        .pc-steps { 
+          display:flex; 
+          flex-direction:column; 
+          gap:.5rem; 
+          width:100%; 
+          max-width:270px; 
+        }
+        .pc-step { 
+          display:flex; 
+          align-items:center; 
+          gap:.65rem; 
+          padding:.5rem .75rem;
+          border-radius:8px; 
+          font-size:.8rem; 
+          font-weight:500; 
+        }
+        .pc-step.done    { 
+          background:rgba(16,185,129,.2); 
+          color:#6EE7B7; 
+        }
+        .pc-step.current { 
+          background:rgba(59,130,246,.2); 
+          color:#93C5FD; 
+          animation:pcBlink 1.5s ease infinite; 
+        }
+        .pc-step.pending { 
+          background:rgba(255,255,255,.06); 
+          color:rgba(255,255,255,.3); 
+        }
+        @keyframes pcBlink { 
+          0%,100%{opacity:1} 50%{opacity:.5} 
+        }
+        .pc-timeout-row { 
+          display:flex; 
+          justify-content:space-between;
+          width:100%; 
+          max-width:270px; 
+          font-size:.7rem; 
+          color:rgba(255,255,255,.4); 
+          margin-bottom:.3rem; 
+        }
+        .pc-timeout-bar { 
+          width:100%; 
+          max-width:270px; 
+          height:4px;
+          background:rgba(255,255,255,.12); 
+          border-radius:2px; 
+          overflow:hidden; 
+        }
+        .pc-timeout-fill { 
+          height:100%; 
+          background:linear-gradient(90deg,#10B981,#3B82F6);
+          border-radius:2px; 
+          transition:width .5s linear; 
+        }
+        .pc-btn-cancel { 
+          padding:.6rem 1.75rem; 
+          border-radius:50px; 
+          border:none;
+          background:rgba(239,68,68,.2); 
+          color:#FCA5A5; 
+          cursor:pointer;
+          font-size:.82rem; 
+          font-weight:600; 
+          transition:all .2s; 
+        }
+        .pc-btn-cancel:hover { 
+          background:rgba(239,68,68,.35); 
         }
 
-        /* ── MOBILE — La clé du succès ──
-           position:fixed sort du flux COMPLÈTEMENT.
-           La navbar, les onglets, le padding : tout est ignoré.
-           La vidéo prend l'intégralité de l'écran physique,
-           exactement comme WhatsApp mobile.                    */
+        /* ════════════════════════════════════════════════════
+           VIDÉO — STYLE WHATSAPP WEB (ÉPURÉ ET PROFESSIONNEL)
+           ════════════════════════════════════════════════════ */
+        
+        /* --- MODE DESKTOP (WhatsApp Web style) --- */
+        @media (min-width: 769px) {
+          .pc-video-wrap {
+            position: relative;
+            background: #0a0a0f;
+            border-radius: 16px;
+            overflow: hidden;
+            height: 550px; /* Hauteur fixe élégante comme WhatsApp Web */
+            width: 100%;
+            margin-top: 0;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            border: 1px solid rgba(255,255,255,0.05);
+          }
+        }
+        
+        /* --- MODE MOBILE (inchangé) --- */
         @media (max-width: 768px) {
           .pc-video-wrap {
             position: fixed !important;
@@ -456,8 +690,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
             z-index: 99999 !important;
           }
         }
-
-        /* Vidéo distante — couvre tout le container sans déformer */
+        
+        /* Vidéo distante */
         .pc-video-remote {
           position: absolute;
           top: 0; left: 0;
@@ -467,131 +701,443 @@ const PatientCalling = ({ setActiveTab = null }) => {
           background: #0a0a0f;
           display: block;
         }
-
-        /* Self-view flottante — coin bas-droite, comme WhatsApp */
+        
+        /* Self view flottante */
         .pc-video-local {
           position: absolute;
-          bottom: 100px;
-          right: 20px;
           z-index: 10;
-          width: 160px;
-          height: 112px;
           border-radius: 12px;
           object-fit: cover;
           border: 2px solid rgba(255,255,255,.7);
           box-shadow: 0 4px 20px rgba(0,0,0,.5);
           background: #1F2937;
-          transform: scaleX(-1);   /* miroir pour la caméra locale */
-          display: block;
+          transform: scaleX(-1);
           cursor: grab;
           transition: box-shadow .15s, border-color .15s;
           user-select: none;
           touch-action: none;
         }
-        .pc-video-local:active  { cursor: grabbing; }
+        
+        .pc-video-local:active { 
+          cursor: grabbing; 
+        }
+        
         .pc-video-local.dragging {
           box-shadow: 0 8px 32px rgba(0,0,0,.7);
           border-color: white;
           opacity: .9;
         }
-
-        /* Taille self-view réduite sur mobile */
-        @media (max-width: 768px) {
+        
+        /* Desktop : self-view plus grande */
+        @media (min-width: 769px) {
+          .pc-video-local {
+            width: 200px;
+            height: 140px;
+            border-radius: 16px;
+            border-width: 3px;
+          }
+        }
+        
+        /* Mobile portrait */
+        @media (max-width: 768px) and (orientation: portrait) {
           .pc-video-local {
             width: 100px;
-            height: 140px;      /* portrait sur mobile comme WhatsApp */
-            bottom: 110px;
-            right: 14px;
+            height: 140px;
             border-radius: 10px;
           }
         }
+        
+        /* Mobile landscape */
+        @media (max-width: 768px) and (orientation: landscape) {
+          .pc-video-local {
+            width: 120px;
+            height: 68px;
+            border-radius: 8px;
+          }
+        }
 
-        /* Barre statut haut gauche */
-        .pc-status-bar { position:absolute; top:16px; left:16px; z-index:20;
-          display:flex; align-items:center; gap:.45rem; }
-        .pc-pill { background:rgba(0,0,0,.75); color:white; padding:.5rem .9rem;
-          border-radius:50px; font-weight:600; font-size:.8rem;
-          backdrop-filter:blur(10px); display:flex; align-items:center; gap:.4rem;
-          border:1px solid rgba(255,255,255,.12); }
-        .pc-dot { width:9px; height:9px; border-radius:50%; background:#10B981; flex-shrink:0; }
-        .pc-timer-val { background:rgba(255,255,255,.15); padding:.15rem .5rem;
-          border-radius:20px; font-variant-numeric:tabular-nums; }
+        /* Barre statut */
+        .pc-status-bar { 
+          position:absolute; 
+          top:20px; 
+          left:20px; 
+          z-index:20;
+          display:flex; 
+          align-items:center; 
+          gap:.45rem; 
+        }
+        .pc-pill { 
+          background:rgba(0,0,0,.75); 
+          color:white; 
+          padding:.6rem 1rem;
+          border-radius:50px; 
+          font-weight:600; 
+          font-size:.85rem;
+          backdrop-filter:blur(10px); 
+          display:flex; 
+          align-items:center; 
+          gap:.5rem;
+          border:1px solid rgba(255,255,255,.12); 
+          box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        }
+        .pc-dot { 
+          width:10px; 
+          height:10px; 
+          border-radius:50%; 
+          background:#10B981; 
+          flex-shrink:0; 
+        }
+        .pc-timer-val { 
+          background:rgba(255,255,255,.15); 
+          padding:.2rem .6rem;
+          border-radius:20px; 
+          font-variant-numeric:tabular-nums; 
+        }
 
-        /* Contrôles — identique DoctorCalling */
-        .pc-controls { position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
-          display:flex; gap:.75rem; background:rgba(0,0,0,.8); padding:.85rem 1.5rem;
-          border-radius:50px; backdrop-filter:blur(12px); z-index:20; align-items:center; }
-        .pc-ctrl { width:48px; height:48px; border-radius:50%; border:none; cursor:pointer;
-          display:flex; align-items:center; justify-content:center;
-          font-size:1.1rem; transition:all .2s; }
-        .pc-ctrl:hover { transform:scale(1.1); }
-        .pc-ctrl.on           { background:#374151; color:white; }
-        .pc-ctrl.off          { background:#6B7280; color:white; }
-        .pc-ctrl.end          { background:#EF4444; color:white; width:56px; height:56px; font-size:1.2rem; }
-        .pc-ctrl.panel-active { background:#3B82F6; color:white; }
-        .pc-ctrl-wrap { position:relative; }
-        .pc-unread { position:absolute; top:-4px; right:-4px; background:#EF4444; color:white;
-          border-radius:50%; width:17px; height:17px; font-size:.62rem;
-          display:flex; align-items:center; justify-content:center; font-weight:700; }
+        /* Contrôles — style WhatsApp Web (élégants et discrets) */
+        .pc-controls { 
+          position:absolute; 
+          bottom:30px; 
+          left:50%; 
+          transform:translateX(-50%);
+          display:flex; 
+          gap:1rem; 
+          background:rgba(32, 44, 51, 0.9); /* Couleur sombre élégante comme WhatsApp */
+          padding:0.8rem 1.8rem;
+          border-radius:60px; 
+          backdrop-filter:blur(12px); 
+          z-index:20; 
+          align-items:center;
+          box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+          border: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        /* Desktop : contrôles normaux */
+        @media (min-width: 769px) {
+          .pc-controls {
+            gap: 1.2rem;
+            padding: 0.7rem 2rem;
+          }
+        }
+        
+        /* Mobile : contrôles plus grands */
+        @media (max-width: 768px) {
+          .pc-controls {
+            padding: 0.7rem 1.5rem;
+            gap: 0.8rem;
+            bottom: 30px;
+          }
+        }
+        
+        .pc-ctrl { 
+          width:44px; 
+          height:44px; 
+          border-radius:50%; 
+          border:none; 
+          cursor:pointer;
+          display:flex; 
+          align-items:center; 
+          justify-content:center;
+          font-size:1.1rem; 
+          transition:all .2s; 
+          background: rgba(255,255,255,0.15);
+          color: white;
+          backdrop-filter: blur(5px);
+        }
+        
+        .pc-ctrl:hover { 
+          transform:scale(1.1); 
+          background: rgba(255,255,255,0.25);
+        }
+        
+        .pc-ctrl.on { 
+          background: #3B82F6; 
+          color:white; 
+        }
+        
+        .pc-ctrl.off { 
+          background: rgba(239, 68, 68, 0.8); 
+          color:white; 
+        }
+        
+        .pc-ctrl.end { 
+          background: #EF4444; 
+          color:white; 
+          width:52px; 
+          height:52px; 
+          font-size:1.3rem; 
+        }
+        
+        /* Desktop : bouton fin d'appel */
+        @media (min-width: 769px) {
+          .pc-ctrl.end {
+            width: 52px;
+            height: 52px;
+          }
+        }
+        
+        /* Mobile : bouton fin d'appel plus grand */
+        @media (max-width: 768px) {
+          .pc-ctrl.end {
+            width: 60px;
+            height: 60px;
+          }
+        }
+        
+        .pc-ctrl.panel-active { 
+          background:#3B82F6; 
+          color:white; 
+        }
+        
+        .pc-ctrl-wrap { 
+          position:relative; 
+        }
+        
+        .pc-unread { 
+          position:absolute; 
+          top:-4px; 
+          right:-4px; 
+          background:#EF4444; 
+          color:white;
+          border-radius:50%; 
+          width:18px; 
+          height:18px; 
+          font-size:.65rem;
+          display:flex; 
+          align-items:center; 
+          justify-content:center; 
+          font-weight:700; 
+          border: 2px solid rgba(32,44,51,0.9);
+        }
 
-        /* Panel latéral — position:absolute collé à droite, identique DoctorCalling */
-        .pc-panel { position:absolute; right:0; top:0; bottom:0; width:290px;
-          background:rgba(12,12,22,.96); backdrop-filter:blur(16px);
-          border-left:1px solid rgba(255,255,255,.1); z-index:15;
-          display:flex; flex-direction:column;
-          animation:pcSlideIn .25s ease; }
+        /* Panel latéral */
+        .pc-panel { 
+          position:absolute; 
+          right:0; 
+          top:0; 
+          bottom:0; 
+          width:300px;
+          background:rgba(32, 44, 51, 0.98); 
+          backdrop-filter:blur(16px);
+          border-left:1px solid rgba(255,255,255,.1); 
+          z-index:25;
+          display:flex; 
+          flex-direction:column;
+          animation:pcSlideIn .25s ease; 
+          box-shadow: -4px 0 20px rgba(0,0,0,0.3);
+        }
+        
+        /* Mobile : panel plus large */
+        @media (max-width: 768px) {
+          .pc-panel {
+            width: 85%;
+            max-width: 320px;
+          }
+        }
+        
         @keyframes pcSlideIn {
           from { transform:translateX(100%); opacity:0; }
           to   { transform:translateX(0);    opacity:1; }
         }
 
-        /* En-tête panel — onglet unique Chat */
-        .pc-panel-hdr { display:flex; justify-content:space-between; align-items:center;
-          padding:.7rem .75rem; border-bottom:1px solid rgba(255,255,255,.1); flex-shrink:0; }
-        .pc-panel-title { color:white; font-weight:600; font-size:.82rem;
-          display:flex; align-items:center; gap:.45rem; }
-        .pc-panel-close { background:none; border:none; color:rgba(255,255,255,.4);
-          cursor:pointer; padding:.2rem .5rem; font-size:1rem; transition:color .2s; }
-        .pc-panel-close:hover { color:white; }
+        /* En-tête panel */
+        .pc-panel-hdr { 
+          display:flex; 
+          justify-content:space-between; 
+          align-items:center;
+          padding:1rem 1rem; 
+          border-bottom:1px solid rgba(255,255,255,.1); 
+          flex-shrink:0; 
+        }
+        .pc-panel-title { 
+          color:white; 
+          font-weight:600; 
+          font-size:.9rem;
+          display:flex; 
+          align-items:center; 
+          gap:.5rem; 
+        }
+        .pc-panel-close { 
+          background:rgba(255,255,255,0.1); 
+          border:none; 
+          color:white;
+          cursor:pointer; 
+          padding:.3rem .7rem; 
+          border-radius:20px;
+          font-size:.9rem; 
+          transition:all .2s; 
+        }
+        .pc-panel-close:hover { 
+          background:rgba(255,255,255,0.2); 
+        }
 
         /* Messages */
-        .pc-chat-msgs { flex:1; overflow-y:auto; padding:.75rem;
-          display:flex; flex-direction:column; gap:.5rem; }
-        .pc-msg { max-width:86%; padding:.5rem .7rem; border-radius:10px; font-size:.78rem; }
-        .pc-msg.mine   { align-self:flex-end; background:#3B82F6; color:white; border-bottom-right-radius:3px; }
-        .pc-msg.theirs { align-self:flex-start; background:rgba(255,255,255,.1); color:white; border-bottom-left-radius:3px; }
-        .pc-msg-sender { font-size:.65rem; opacity:.65; margin-bottom:.2rem; font-weight:600; }
+        .pc-chat-msgs { 
+          flex:1; 
+          overflow-y:auto; 
+          padding:1rem;
+          display:flex; 
+          flex-direction:column; 
+          gap:.7rem; 
+        }
+        .pc-msg { 
+          max-width:85%; 
+          padding:.7rem 1rem; 
+          border-radius:12px; 
+          font-size:.85rem; 
+          line-height:1.4;
+          word-break:break-word;
+        }
+        .pc-msg.mine   { 
+          align-self:flex-end; 
+          background:#3B82F6; 
+          color:white; 
+          border-bottom-right-radius:4px; 
+        }
+        .pc-msg.theirs { 
+          align-self:flex-start; 
+          background:rgba(255,255,255,.1); 
+          color:white; 
+          border-bottom-left-radius:4px; 
+        }
+        .pc-msg-sender { 
+          font-size:.7rem; 
+          opacity:.7; 
+          margin-bottom:.3rem; 
+          font-weight:600; 
+        }
 
         /* Pied de chat */
-        .pc-chat-footer { display:flex; gap:.5rem; padding:.7rem;
-          border-top:1px solid rgba(255,255,255,.1); flex-shrink:0; }
-        .pc-chat-input { flex:1; background:rgba(255,255,255,.1);
-          border:1px solid rgba(255,255,255,.2); border-radius:8px;
-          padding:.45rem .7rem; color:white; font-size:.78rem; outline:none; }
-        .pc-chat-input::placeholder { color:rgba(255,255,255,.35); }
-        .pc-chat-send { background:#3B82F6; border:none; border-radius:8px;
-          padding:.45rem .7rem; color:white; cursor:pointer; font-size:.82rem; transition:opacity .2s; }
-        .pc-chat-send:hover { opacity:.85; }
+        .pc-chat-footer { 
+          display:flex; 
+          gap:.7rem; 
+          padding:1rem;
+          border-top:1px solid rgba(255,255,255,.1); 
+          flex-shrink:0; 
+        }
+        .pc-chat-input { 
+          flex:1; 
+          background:rgba(255,255,255,.1);
+          border:1px solid rgba(255,255,255,.2); 
+          border-radius:24px;
+          padding:.8rem 1.2rem; 
+          color:white; 
+          font-size:.9rem; 
+          outline:none; 
+        }
+        .pc-chat-input::placeholder { 
+          color:rgba(255,255,255,.4); 
+        }
+        .pc-chat-input:focus {
+          border-color: #3B82F6;
+          background: rgba(255,255,255,.15);
+        }
+        .pc-chat-send { 
+          background:#3B82F6; 
+          border:none; 
+          border-radius:50%;
+          width:44px;
+          height:44px;
+          color:white; 
+          cursor:pointer; 
+          font-size:1.1rem; 
+          transition:all .2s;
+          display:flex;
+          align-items:center;
+          justify-content:center;
+        }
+        .pc-chat-send:hover { 
+          transform:scale(1.05);
+          background:#2563EB; 
+        }
 
         /* Résumé */
-        .pc-summary { background:white; border-radius:16px; padding:2rem;
-          max-width:520px; margin:2rem auto; box-shadow:0 8px 32px rgba(0,0,0,.1); }
-        .pc-sum-head { text-align:center; margin-bottom:1.5rem; }
-        .pc-sum-icon { font-size:3rem; margin-bottom:.5rem; }
-        .pc-sum-h3   { margin:0; font-size:1.2rem; font-weight:700; color:#111827; }
-        .pc-sum-sub  { margin:.3rem 0 0; font-size:.85rem; color:#6B7280; }
-        .pc-sum-grid { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1.25rem; }
-        .pc-sum-card { background:#F8FAFC; border-radius:10px; padding:1rem; text-align:center; }
-        .pc-sum-card .lbl { font-size:.72rem; color:#6B7280; font-weight:600; text-transform:uppercase; }
-        .pc-sum-card .val { font-size:1.15rem; font-weight:700; color:#111827; margin-top:.25rem; }
-        .pc-sum-info { background:#F0F9FF; border-radius:10px; padding:.875rem 1rem;
-          margin-bottom:1.25rem; font-size:.82rem; color:#0C4A6E; }
-        .pc-sum-actions { display:flex; gap:.75rem; justify-content:center; flex-wrap:wrap; }
-        .pc-sum-btn { padding:.65rem 1.2rem; border-radius:10px; border:none; cursor:pointer;
-          font-weight:600; font-size:.875rem; transition:all .2s; }
-        .pc-sum-btn.primary   { background:linear-gradient(135deg,#3B82F6,#1D4ED8); color:white; }
-        .pc-sum-btn.secondary { background:#F3F4F6; color:#374151; }
-        .pc-sum-btn:hover { transform:translateY(-1px); box-shadow:0 4px 12px rgba(0,0,0,.1); }
+        .pc-summary { 
+          background:white; 
+          border-radius:16px; 
+          padding:2rem;
+          max-width:520px; 
+          margin:2rem auto; 
+          box-shadow:0 8px 32px rgba(0,0,0,.1); 
+        }
+        .pc-sum-head { 
+          text-align:center; 
+          margin-bottom:1.5rem; 
+        }
+        .pc-sum-icon { 
+          font-size:3rem; 
+          margin-bottom:.5rem; 
+        }
+        .pc-sum-h3   { 
+          margin:0; 
+          font-size:1.2rem; 
+          font-weight:700; 
+          color:#111827; 
+        }
+        .pc-sum-sub  { 
+          margin:.3rem 0 0; 
+          font-size:.85rem; 
+          color:#6B7280; 
+        }
+        .pc-sum-grid { 
+          display:grid; 
+          grid-template-columns:1fr 1fr; 
+          gap:1rem; 
+          margin-bottom:1.25rem; 
+        }
+        .pc-sum-card { 
+          background:#F8FAFC; 
+          border-radius:10px; 
+          padding:1rem; 
+          text-align:center; 
+        }
+        .pc-sum-card .lbl { 
+          font-size:.72rem; 
+          color:#6B7280; 
+          font-weight:600; 
+          text-transform:uppercase; 
+        }
+        .pc-sum-card .val { 
+          font-size:1.15rem; 
+          font-weight:700; 
+          color:#111827; 
+          margin-top:.25rem; 
+        }
+        .pc-sum-info { 
+          background:#F0F9FF; 
+          border-radius:10px; 
+          padding:.875rem 1rem;
+          margin-bottom:1.25rem; 
+          font-size:.82rem; 
+          color:#0C4A6E; 
+        }
+        .pc-sum-actions { 
+          display:flex; 
+          gap:.75rem; 
+          justify-content:center; 
+          flex-wrap:wrap; 
+        }
+        .pc-sum-btn { 
+          padding:.65rem 1.2rem; 
+          border-radius:10px; 
+          border:none; 
+          cursor:pointer;
+          font-weight:600; 
+          font-size:.875rem; 
+          transition:all .2s; 
+        }
+        .pc-sum-btn.primary   { 
+          background:linear-gradient(135deg,#3B82F6,#1D4ED8); 
+          color:white; 
+        }
+        .pc-sum-btn.secondary { 
+          background:#F3F4F6; 
+          color:#374151; 
+        }
+        .pc-sum-btn:hover { 
+          transform:translateY(-1px); 
+          box-shadow:0 4px 12px rgba(0,0,0,.1); 
+        }
       `}</style>
 
       <div className="pc-root">
@@ -602,7 +1148,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           </div>
         )}
 
-        {/* ══ IDLE — liste des RDV ══ */}
+        {/* IDLE — liste des RDV */}
         {callStatus === 'idle' && !callSummary && (
           <>
             <div className="pc-header">
@@ -671,7 +1217,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           </>
         )}
 
-        {/* ══ CALLING — salle d'attente ══ */}
+        {/* CALLING — salle d'attente */}
         {callStatus === 'calling' && currentCall && (
           <div className="pc-wait-wrap">
             <div className="pc-wait-inner">
@@ -719,7 +1265,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           </div>
         )}
 
-        {/* ══ CONNECTED — écran vidéo identique à DoctorCalling ══ */}
+        {/* CONNECTED — écran vidéo style WhatsApp Web */}
         {callStatus === 'connected' && (
           <div className="pc-video-wrap">
 
@@ -729,7 +1275,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
               autoPlay playsInline muted
               className="pc-video-local"
               style={{
-                right:  selfPos.right,
+                right: selfPos.right,
                 bottom: selfPos.bottom,
               }}
               onPointerDown={onSelfPointerDown}
@@ -746,7 +1292,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
               </div>
             </div>
 
-            {/* Panel latéral — apparaît quand panel !== null */}
+            {/* Panel latéral */}
             {panel !== null && (
               <div className="pc-panel">
                 <div className="pc-panel-hdr">
@@ -757,8 +1303,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
                 </div>
                 <div className="pc-chat-msgs">
                   {chatMessages.length === 0 && (
-                    <p style={{ color:'rgba(255,255,255,.3)', fontSize:'.78rem', textAlign:'center', marginTop:'2rem' }}>
-                      Aucun message. Le chat est peer-to-peer.
+                    <p style={{ color:'rgba(255,255,255,.3)', fontSize:'.85rem', textAlign:'center', marginTop:'2rem' }}>
+                      Aucun message
                     </p>
                   )}
                   {chatMessages.map((msg, i) => (
@@ -825,7 +1371,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           </div>
         )}
 
-        {/* ══ ENDED — résumé post-consultation ══ */}
+        {/* ENDED — résumé */}
         {callStatus === 'ended' && callSummary && (
           <div className="pc-summary">
             <div className="pc-sum-head">

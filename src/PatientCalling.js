@@ -43,7 +43,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const [chatMessages,  setChatMessages]  = useState([]);
   const [chatInput,     setChatInput]     = useState('');
   const [unread,        setUnread]        = useState(0);
-  const chatEndRef      = useRef(null);
+  const [keyboardOpen,  setKeyboardOpen]  = useState(false);
+  const chatEndRef    = useRef(null);
+  const chatInputRef  = useRef(null);
 
   // ✅ Drag & drop self view
   const selfViewRef     = useRef(null);
@@ -193,6 +195,40 @@ const PatientCalling = ({ setActiveTab = null }) => {
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
+
+  // ── Bloque le scroll iOS quand le chat est ouvert ──────────────
+  // Sur iOS, focus sur un input provoque un scroll du body vers le haut
+  // ce qui pousse le tiroir hors de l'écran. On bloque tout ça.
+  useEffect(() => {
+    if (!isMobile) return;
+    if (panel !== null) {
+      // Bloquer scroll du body
+      document.body.style.overflow = 'hidden';
+      document.body.style.position = 'fixed';
+      document.body.style.width = '100%';
+    } else {
+      document.body.style.overflow = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+    };
+  }, [panel, isMobile]);
+
+  // Détecte ouverture/fermeture clavier virtuel via visualViewport
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv || !isMobile) return;
+    const onResize = () => {
+      // Recalcule la hauteur du tiroir en temps réel
+      setKeyboardOpen(vv.height < window.innerHeight - 150);
+    };
+    vv.addEventListener('resize', onResize);
+    return () => vv.removeEventListener('resize', onResize);
+  }, [isMobile]);
 
   const fetchAppointments = useCallback(async () => {
     setIsLoading(true);
@@ -1324,7 +1360,16 @@ const PatientCalling = ({ setActiveTab = null }) => {
 
             {/* Panel latéral */}
             {panel !== null && (
-              <div className="pc-panel">
+              <div 
+                className="pc-panel"
+                style={isMobile ? {
+                  // Ancre le tiroir au bas exact du viewport visible (sous le clavier)
+                  bottom: 0,
+                  maxHeight: keyboardOpen
+                    ? `${(window.visualViewport?.height || window.innerHeight) * 0.6}px`
+                    : '55dvh',
+                } : {}}
+              >
                 <div className="pc-panel-hdr">
                   <span className="pc-panel-title">
                     <i className="fas fa-comments"></i> Chat
@@ -1347,11 +1392,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
                 </div>
                 <div className="pc-chat-footer">
                   <input
+                    ref={chatInputRef}
                     className="pc-chat-input"
                     value={chatInput}
                     onChange={e => setChatInput(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && sendChat()}
                     placeholder="Écrire un message..."
+                    style={{ fontSize: '16px' }}
                   />
                   <button className="pc-chat-send" onClick={sendChat}>
                     <i className="fas fa-paper-plane"></i>
@@ -1361,7 +1408,14 @@ const PatientCalling = ({ setActiveTab = null }) => {
             )}
 
             {/* Contrôles */}
-            <div className={`pc-controls${panel !== null ? ' chat-open' : ''}`}>
+            <div 
+              className={`pc-controls${panel !== null ? ' chat-open' : ''}`}
+              style={isMobile && panel !== null ? {
+                bottom: keyboardOpen
+                  ? `${(window.visualViewport?.height || window.innerHeight) * 0.6 + 16}px`
+                  : 'calc(55dvh + 16px)'
+              } : {}}
+            >
               <button
                 className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`}
                 onClick={toggleVideo}

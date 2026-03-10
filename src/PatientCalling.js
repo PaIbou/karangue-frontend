@@ -827,10 +827,11 @@ const PatientCalling = ({ setActiveTab = null }) => {
             gap: 0.8rem;
             bottom: 30px;
             z-index: 30;
+            transition: bottom .28s ease;
           }
-          /* Remonte les boutons au-dessus du tiroir quand chat ouvert */
+          /* Remonte les boutons juste au-dessus du tiroir */
           .pc-controls.chat-open {
-            bottom: calc(48vh + 18px);
+            bottom: calc(55dvh + 16px);
           }
         }
         
@@ -937,24 +938,35 @@ const PatientCalling = ({ setActiveTab = null }) => {
           to   { transform:translateX(0);    opacity:1; }
         }
 
-        /* ── Panel chat Mobile : tiroir depuis le bas ── */
+        /* ── Panel chat Mobile : tiroir depuis le bas ──
+           On utilise max-height au lieu de height fixe :
+           quand le clavier virtuel s'ouvre, le tiroir
+           se réduit automatiquement sans déborder.        */
         @media (max-width: 768px) {
           .pc-panel {
+            position: fixed !important;   /* sort du pc-video-wrap pour éviter overflow */
             top: auto !important;
             left: 0 !important;
             right: 0 !important;
             bottom: 0 !important;
             width: 100% !important;
-            height: 48vh !important;
+            height: auto !important;
+            max-height: 55dvh !important; /* dvh = s'adapte quand clavier ouvert */
+            min-height: 280px !important;
             border-left: none !important;
             border-top: 1px solid rgba(255,255,255,.2) !important;
             border-radius: 18px 18px 0 0 !important;
             animation: pcSlideUp .28s ease !important;
             box-shadow: 0 -6px 24px rgba(0,0,0,.55) !important;
+            z-index: 99999 !important;
           }
           @keyframes pcSlideUp {
             from { transform: translateY(100%); }
             to   { transform: translateY(0); }
+          }
+          /* Input ne force pas le redimensionnement */
+          .pc-chat-input {
+            font-size: 16px !important; /* évite le zoom auto iOS sur focus */
           }
         }
 
@@ -963,7 +975,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           display:flex; 
           justify-content:space-between; 
           align-items:center;
-          padding:1rem 1.2rem; 
+          padding:1rem 1rem; 
           border-bottom:1px solid rgba(255,255,255,.1); 
           flex-shrink:0; 
         }
@@ -976,17 +988,14 @@ const PatientCalling = ({ setActiveTab = null }) => {
           gap:.5rem; 
         }
         .pc-panel-close { 
-          background:rgba(255,255,255,0.15); 
+          background:rgba(255,255,255,0.1); 
           border:none; 
           color:white;
           cursor:pointer; 
-          padding:.4rem .9rem; 
+          padding:.3rem .7rem; 
           border-radius:20px;
           font-size:.9rem; 
-          transition:all .2s;
-          flex-shrink: 0;   /* empêche le bouton d'être écrasé */
-          min-width: 36px;
-          text-align: center;
+          transition:all .2s; 
         }
         .pc-panel-close:hover { 
           background:rgba(255,255,255,0.2); 

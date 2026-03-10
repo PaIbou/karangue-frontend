@@ -55,7 +55,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
   const dragState       = useRef({ dragging: false, startX: 0, startY: 0, origRight: 0, origBottom: 0 });
   const isMobile = window.innerWidth <= 768;
   const [selfPos, setSelfPos] = useState(
-    isMobile ? { right: 12, bottom: 90 } : { right: 20, bottom: 100 }
+    isMobile ? { right: 12, bottom: 110 } : { right: 20, bottom: 100 }
   );
   const timeoutRef      = useRef(null);
   const progressRef     = useRef(null);
@@ -425,6 +425,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
           overflow: hidden;
           height: 600px;
           margin-top: 1rem;
+        }
+        @media (max-width: 768px) {
+          .pc-root { padding: 0 !important; margin: 0 !important; }
+          .pc-video-wrap { height: 100svh; min-height: 100svh; border-radius: 0; margin: 0; }
         }
         /* Vidéo distante — plein écran du container */
         .pc-video-remote {

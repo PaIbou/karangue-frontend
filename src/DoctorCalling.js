@@ -57,7 +57,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   const dragState    = useRef({ dragging: false, startX: 0, startY: 0, origRight: 0, origBottom: 0 });
   const isMobile = window.innerWidth <= 768;
   const [selfPos, setSelfPos] = useState(
-    isMobile ? { right: 12, bottom: 90 } : { right: 20, bottom: 100 }
+    isMobile ? { right: 12, bottom: 110 } : { right: 20, bottom: 100 }
   );
 
   // Milestones durée
@@ -498,6 +498,9 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
         .dc-video-wrapper { position:relative; background:#0a0a0f; border-radius:16px;
           overflow:hidden; height:600px; margin-top:1rem; }
+        @media (max-width: 768px) {
+          .dc-video-wrapper { height: 100svh; min-height: 100svh; border-radius: 0; margin: 0; }
+        }
         .dc-remote-video { width:100%; height:100%; object-fit:cover; background:#111827; }
         /* Self view flottante — style Google Meet */
         .dc-local-video {

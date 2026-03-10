@@ -55,7 +55,10 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   // ✅ Drag & drop self view
   const selfViewRef  = useRef(null);
   const dragState    = useRef({ dragging: false, startX: 0, startY: 0, origRight: 0, origBottom: 0 });
-  const [selfPos, setSelfPos] = useState({ right: 20, bottom: 100 });
+  const isMobile = window.innerWidth <= 768;
+  const [selfPos, setSelfPos] = useState(
+    isMobile ? { right: 12, bottom: 90 } : { right: 20, bottom: 100 }
+  );
 
   // Milestones durée
   const milestonesFiredRef = useRef(new Set());
@@ -726,7 +729,12 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
               ref={(el) => { localVideoRef.current = el; selfViewRef.current = el; }}
               autoPlay playsInline muted
               className="dc-local-video"
-              style={{ right: selfPos.right, bottom: selfPos.bottom }}
+              style={{
+                right: selfPos.right,
+                bottom: selfPos.bottom,
+                width:  isMobile ? '100px' : '160px',
+                height: isMobile ? '72px'  : '112px',
+              }}
               onPointerDown={onSelfPointerDown}
               onPointerMove={onSelfPointerMove}
               onPointerUp={onSelfPointerUp}

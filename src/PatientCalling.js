@@ -53,7 +53,10 @@ const PatientCalling = ({ setActiveTab = null }) => {
   // ✅ Drag & drop self view
   const selfViewRef     = useRef(null);
   const dragState       = useRef({ dragging: false, startX: 0, startY: 0, origRight: 0, origBottom: 0 });
-  const [selfPos, setSelfPos] = useState({ right: 20, bottom: 100 });
+  const isMobile = window.innerWidth <= 768;
+  const [selfPos, setSelfPos] = useState(
+    isMobile ? { right: 12, bottom: 90 } : { right: 20, bottom: 100 }
+  );
   const timeoutRef      = useRef(null);
   const progressRef     = useRef(null);
   const candidateCountRef = useRef(0);
@@ -688,7 +691,13 @@ const PatientCalling = ({ setActiveTab = null }) => {
               ref={(el) => { localVideoRef.current = el; selfViewRef.current = el; }}
               autoPlay playsInline muted
               className="pc-video-local"
-              style={{ right: selfPos.right, bottom: selfPos.bottom }}
+              style={{
+                right: selfPos.right,
+                bottom: selfPos.bottom,
+                // Taille adaptée mobile/desktop directement en inline (contourne Safari iOS)
+                width:  isMobile ? '100px' : '160px',
+                height: isMobile ? '72px'  : '112px',
+              }}
               onPointerDown={onSelfPointerDown}
               onPointerMove={onSelfPointerMove}
               onPointerUp={onSelfPointerUp}

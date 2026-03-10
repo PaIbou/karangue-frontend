@@ -820,7 +820,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           }
         }
         
-        /* Mobile : contrôles plus grands */
+        /* Mobile : contrôles */
         @media (max-width: 768px) {
           .pc-controls {
             padding: 0.7rem 1.5rem;
@@ -828,9 +828,9 @@ const PatientCalling = ({ setActiveTab = null }) => {
             bottom: 30px;
             z-index: 30;
           }
-          /* Remonter les boutons quand le tiroir chat est ouvert */
+          /* Remonte les boutons au-dessus du tiroir quand chat ouvert */
           .pc-controls.chat-open {
-            bottom: calc(52vh + 20px);
+            bottom: calc(48vh + 18px);
           }
         }
         
@@ -915,7 +915,8 @@ const PatientCalling = ({ setActiveTab = null }) => {
           border: 2px solid rgba(32,44,51,0.9);
         }
 
-        /* ── Panel chat — Desktop : panneau latéral droit ── */
+        /* Panel latéral */
+        /* ── Panel chat Desktop : panneau latéral droit ── */
         .pc-panel { 
           position:absolute; 
           right:0; 
@@ -936,7 +937,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           to   { transform:translateX(0);    opacity:1; }
         }
 
-        /* ── Panel chat — Mobile : tiroir depuis le bas ── */
+        /* ── Panel chat Mobile : tiroir depuis le bas ── */
         @media (max-width: 768px) {
           .pc-panel {
             top: auto !important;
@@ -944,12 +945,12 @@ const PatientCalling = ({ setActiveTab = null }) => {
             right: 0 !important;
             bottom: 0 !important;
             width: 100% !important;
-            height: 52vh !important;
+            height: 48vh !important;
             border-left: none !important;
             border-top: 1px solid rgba(255,255,255,.2) !important;
-            border-radius: 20px 20px 0 0 !important;
-            animation: pcSlideUp .3s ease !important;
-            box-shadow: 0 -8px 30px rgba(0,0,0,.5) !important;
+            border-radius: 18px 18px 0 0 !important;
+            animation: pcSlideUp .28s ease !important;
+            box-shadow: 0 -6px 24px rgba(0,0,0,.55) !important;
           }
           @keyframes pcSlideUp {
             from { transform: translateY(100%); }
@@ -962,7 +963,7 @@ const PatientCalling = ({ setActiveTab = null }) => {
           display:flex; 
           justify-content:space-between; 
           align-items:center;
-          padding:1rem 1rem; 
+          padding:1rem 1.2rem; 
           border-bottom:1px solid rgba(255,255,255,.1); 
           flex-shrink:0; 
         }
@@ -975,14 +976,17 @@ const PatientCalling = ({ setActiveTab = null }) => {
           gap:.5rem; 
         }
         .pc-panel-close { 
-          background:rgba(255,255,255,0.1); 
+          background:rgba(255,255,255,0.15); 
           border:none; 
           color:white;
           cursor:pointer; 
-          padding:.3rem .7rem; 
+          padding:.4rem .9rem; 
           border-radius:20px;
           font-size:.9rem; 
-          transition:all .2s; 
+          transition:all .2s;
+          flex-shrink: 0;   /* empêche le bouton d'être écrasé */
+          min-width: 36px;
+          text-align: center;
         }
         .pc-panel-close:hover { 
           background:rgba(255,255,255,0.2); 

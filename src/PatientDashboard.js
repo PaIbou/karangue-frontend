@@ -1203,12 +1203,18 @@ const PatientDashboard = () => {
     </div>
   ), []);
 
-  // PATCH 5: Passage de la prop setActiveTab à PatientCalling
-  const renderTeleconsultationTab = useCallback(() => (
-    <div className="tab-content">
-      <PatientCalling setActiveTab={setActiveTab} />
-    </div>
-  ), [setActiveTab]);
+  // MODIFICATION 1: Rendu de l'onglet téléconsultation avec optimisation mobile
+  const renderTeleconsultationTab = useCallback(() => {
+    const isMobile = window.innerWidth <= 768;
+    if (isMobile) {
+      return <PatientCalling setActiveTab={setActiveTab} />;
+    }
+    return (
+      <div style={{ background: 'transparent', borderRadius: '12px', overflow: 'hidden' }}>
+        <PatientCalling setActiveTab={setActiveTab} />
+      </div>
+    );
+  }, [setActiveTab]);
 
   const renderConferenceTab = useCallback(() => (
     <div className="tab-content">
@@ -1306,7 +1312,11 @@ const PatientDashboard = () => {
         .avatar { width: 40px; height: 40px; border-radius: 50%; background-color: white; color: #3B82F6; display: flex; align-items: center; justify-content: center; font-weight: 600; } 
         .logout-btn { background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.3); color: white; padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; transition: all 0.3s ease; } 
         .logout-btn:hover { background: rgba(255, 255, 255, 0.3); }
-        .dashboard-main { max-width: 1200px; margin: 0 auto; padding: 2rem 1rem; } 
+        
+        // MODIFICATION 2: Règle CSS avec ajout de la classe teleconsult-mobile
+        .dashboard-main { max-width: 1200px; margin: 0 auto; padding: 2rem 1rem; }
+        .dashboard-main.teleconsult-mobile { padding: 0 !important; }
+        
         .welcome-section { background: linear-gradient(135deg, #EBF4FF 0%, #ECFDF5 100%); padding: 2rem; border-radius: 12px; margin-bottom: 2rem; text-align: center; } 
         .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; } 
         .stat-card { background: white; padding: 1.5rem; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); display: flex; align-items: center; gap: 1rem; transition: transform 0.3s ease; } 
@@ -1356,7 +1366,8 @@ const PatientDashboard = () => {
           </div>
         </header>
 
-        <main className="dashboard-main">
+        {/* MODIFICATION 3: Mise à jour de la className du main */}
+        <main className={`dashboard-main ${activeTab === 'teleconsultation' && window.innerWidth <= 768 ? 'teleconsult-mobile' : ''}`}>
           
           {/* Navigation par onglets */}
           <div className="tab-navigation">

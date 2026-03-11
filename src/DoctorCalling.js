@@ -19,7 +19,7 @@ const QUALITY_COLOR = { good: '#10B981', poor: '#F59E0B', bad: '#EF4444' };
 const QUALITY_LABEL = { good: 'Connexion bonne', poor: 'Connexion instable', bad: 'Connexion très faible' };
 const MILESTONES    = [15 * 60, 20 * 60, 30 * 60];
 
-const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncomingCall = null }) => {
+const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncomingCall = null, onCallStatusChange = null }) => {
 
   const hook = useWebRTCCall();
   const {
@@ -50,15 +50,12 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   const [chatMessages, setChatMessages] = useState([]);
   const [chatInput,    setChatInput]    = useState('');
   const [unread,       setUnread]       = useState(0);
-  const chatEndRef = useRef(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const chatEndRef  = useRef(null);
+  const chatInputRef = useRef(null);
 
-  // ✅ Drag & drop self view
-  const selfViewRef  = useRef(null);
-  const dragState    = useRef({ dragging: false, startX: 0, startY: 0, origRight: 0, origBottom: 0 });
-  const isMobile = window.innerWidth <= 768;
-  const [selfPos, setSelfPos] = useState(
-    isMobile ? { right: 12, bottom: 110 } : { right: 20, bottom: 100 }
-  );
+  // Mobile detection
+  const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
 
   // Milestones durée
   const milestonesFiredRef = useRef(new Set());
@@ -179,6 +176,46 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
+
+  // Notifie le Dashboard pour masquer navbar pendant l'appel
+  useEffect(() => {
+    if (onCallStatusChange) onCallStatusChange(callStatus);
+  }, [callStatus, onCallStatusChange]);
+
+  // Resize listener pour isMobile
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth <= 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Bloque le scroll iOS quand panel ouvert sur mobile
+  useEffect(() => {
+    if (!isMobile) return;
+    if (panel !== null) {
+      document.body.style.overflow = 'hidden';
+      document.body.style.position = 'fixed';
+      document.body.style.width = '100%';
+    } else {
+      document.body.style.overflow = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+    };
+  }, [panel, isMobile]);
+
+  // Détecte clavier virtuel
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv || !isMobile) return;
+    const onResize = () => setKeyboardOpen(vv.height < window.innerHeight - 150);
+    vv.addEventListener('resize', onResize);
+    return () => vv.removeEventListener('resize', onResize);
+  }, [isMobile]);
 
   // ── RÉASSIGNER LES STREAMS ──────────────────────────────────────────────
   useEffect(() => {
@@ -410,39 +447,6 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
   }, [setCallStatus]);
 
   // ─────────────────────────────────────────────────────────────────────────
-  // ✅ Drag & drop handlers
-  const onSelfPointerDown = useCallback((e) => {
-    e.preventDefault();
-    const el = selfViewRef.current;
-    if (!el) return;
-    el.setPointerCapture(e.pointerId);
-    el.classList.add('dragging');
-    dragState.current = {
-      dragging: true,
-      startX: e.clientX, startY: e.clientY,
-      origRight: selfPos.right, origBottom: selfPos.bottom,
-    };
-  }, [selfPos]);
-
-  const onSelfPointerMove = useCallback((e) => {
-    if (!dragState.current.dragging) return;
-    const { startX, startY, origRight, origBottom } = dragState.current;
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
-    const wrap = selfViewRef.current?.parentElement;
-    if (!wrap) return;
-    const elW = selfViewRef.current.offsetWidth;
-    const elH = selfViewRef.current.offsetHeight;
-    const newRight  = Math.min(wrap.offsetWidth  - elW - 4, Math.max(4, origRight  - dx));
-    const newBottom = Math.min(wrap.offsetHeight - elH - 4, Math.max(4, origBottom - dy));
-    setSelfPos({ right: newRight, bottom: newBottom });
-  }, []);
-
-  const onSelfPointerUp = useCallback(() => {
-    dragState.current.dragging = false;
-    selfViewRef.current?.classList.remove('dragging');
-  }, []);
-
   // RENDER
   // ─────────────────────────────────────────────────────────────────────────
   const qColor = QUALITY_COLOR[networkQuality] || '#10B981';
@@ -496,39 +500,42 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           min-height: 500px;
         }
 
-        .dc-video-wrapper { position:relative; background:#0a0a0f; border-radius:16px;
-          overflow:hidden; height:600px; margin-top:1rem; }
-        @media (max-width: 768px) {
-          .dc-video-wrapper { height: 100svh; min-height: 100svh; border-radius: 0; margin: 0; }
+        /* ══ Vidéo — Plein écran PC + Mobile ══ */
+        .dc-video-wrapper {
+          position: fixed !important;
+          top: 0 !important; left: 0 !important;
+          right: 0 !important; bottom: 0 !important;
+          width: 100vw !important; height: 100vh !important;
+          background: #0a0a0f;
+          border-radius: 0 !important;
+          overflow: hidden;
+          margin: 0 !important;
+          z-index: 9999 !important;
         }
-        .dc-remote-video { width:100%; height:100%; object-fit:cover; background:#111827; }
-        /* Self view flottante — style Google Meet */
+        .dc-remote-video {
+          position: absolute; top:0; left:0;
+          width:100%; height:100%;
+          object-fit:cover; background:#111827;
+        }
         .dc-local-video {
-          position: absolute;
-          bottom: 100px; right: 20px;
-          width: 160px; height: 112px;
-          border-radius: 12px;
-          object-fit: cover;
+          position: absolute; z-index: 10;
+          border-radius: 12px; object-fit:cover;
           border: 2px solid rgba(255,255,255,.7);
           box-shadow: 0 4px 20px rgba(0,0,0,.5);
-          background: #1F2937;
-          z-index: 10;
-          /* ✅ Mirror caméra locale */
-          transform: scaleX(-1);
-          cursor: grab;
+          background: #1F2937; transform: scaleX(-1);
+          cursor: grab; user-select: none; touch-action: none;
           transition: box-shadow .15s, border-color .15s;
-          user-select: none;
         }
         .dc-local-video:active { cursor: grabbing; }
-        .dc-local-video.dragging {
-          box-shadow: 0 8px 32px rgba(0,0,0,.7);
-          border-color: rgba(255,255,255,1);
-          opacity: .92;
+        .dc-local-video.dragging { box-shadow:0 8px 32px rgba(0,0,0,.7); border-color:white; opacity:.9; }
+        @media (min-width: 769px) {
+          .dc-local-video { width:200px; height:140px; border-radius:16px; border-width:3px; }
         }
-        /* Mobile — taille réduite */
-        @media (max-width: 768px) {
-          .dc-video-wrapper { height: 100svh; border-radius: 0; margin-top: 0; }
-          .dc-local-video { width: 100px; height: 72px; bottom: 90px; right: 12px; border-radius: 8px; }
+        @media (max-width: 768px) and (orientation: portrait) {
+          .dc-local-video { width:100px; height:140px; border-radius:10px; }
+        }
+        @media (max-width: 768px) and (orientation: landscape) {
+          .dc-local-video { width:120px; height:68px; border-radius:8px; }
         }
 
         .dc-status-bar { position:absolute; top:16px; left:16px; z-index:20;
@@ -583,10 +590,31 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
           border-radius:50%; width:17px; height:17px; font-size:.62rem;
           display:flex; align-items:center; justify-content:center; font-weight:700; }
 
+        /* ── Panel Desktop : panneau latéral droit ── */
         .dc-panel { position:absolute; right:0; top:0; bottom:0; width:290px;
           background:rgba(12,12,22,.96); backdrop-filter:blur(16px);
-          border-left:1px solid rgba(255,255,255,.1); z-index:15;
-          display:flex; flex-direction:column; }
+          border-left:1px solid rgba(255,255,255,.1); z-index:25;
+          display:flex; flex-direction:column; animation:dcPanelIn .25s ease; }
+        @keyframes dcPanelIn { from{transform:translateX(100%);opacity:0} to{transform:none;opacity:1} }
+
+        /* ── Panel Mobile : tiroir depuis le bas ── */
+        @media (max-width: 768px) {
+          .dc-panel {
+            position: fixed !important;
+            top: auto !important; left: 0 !important;
+            right: 0 !important; bottom: 0 !important;
+            width: 100% !important; height: auto !important;
+            max-height: 55dvh !important; min-height: 280px !important;
+            border-left: none !important;
+            border-top: 1px solid rgba(255,255,255,.2) !important;
+            border-radius: 18px 18px 0 0 !important;
+            animation: dcPanelUp .28s ease !important;
+            box-shadow: 0 -6px 24px rgba(0,0,0,.55) !important;
+            z-index: 99999 !important;
+          }
+          @keyframes dcPanelUp { from{transform:translateY(100%)} to{transform:translateY(0)} }
+          .dc-chat-input { font-size: 16px !important; }
+        }
         .dc-panel-tabs { display:flex; border-bottom:1px solid rgba(255,255,255,.1); flex-shrink:0; }
         .dc-panel-tab { flex:1; padding:.7rem .5rem; background:none; border:none;
           color:rgba(255,255,255,.45); cursor:pointer; font-size:.78rem; font-weight:600;
@@ -728,20 +756,7 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
             )}
 
             <video ref={remoteVideoRef} autoPlay playsInline className="dc-remote-video" />
-            <video
-              ref={(el) => { localVideoRef.current = el; selfViewRef.current = el; }}
-              autoPlay playsInline muted
-              className="dc-local-video"
-              style={{
-                right: selfPos.right,
-                bottom: selfPos.bottom,
-                width:  isMobile ? '100px' : '160px',
-                height: isMobile ? '72px'  : '112px',
-              }}
-              onPointerDown={onSelfPointerDown}
-              onPointerMove={onSelfPointerMove}
-              onPointerUp={onSelfPointerUp}
-            />
+            <video ref={localVideoRef}  autoPlay playsInline muted className="dc-local-video" />
 
             {/* Barre statut haut gauche */}
             {callStatus === 'connected' && (
@@ -775,7 +790,11 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
 
             {/* Panel latéral : chat + diagnostic (ConsultationPanel) */}
             {callStatus === 'connected' && panel !== null && (
-              <div className="dc-panel">
+              <div className="dc-panel" style={isMobile ? {
+                maxHeight: keyboardOpen
+                  ? `${(window.visualViewport?.height || window.innerHeight) * 0.6}px`
+                  : '55dvh',
+              } : {}}>
                 <div className="dc-panel-tabs">
                   <button
                     className={`dc-panel-tab ${panel === 'chat' ? 'active' : ''}`}
@@ -812,11 +831,13 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
                     </div>
                     <div className="dc-chat-footer">
                       <input
+                        ref={chatInputRef}
                         className="dc-chat-input"
                         value={chatInput}
                         onChange={e => setChatInput(e.target.value)}
                         onKeyDown={e => e.key === 'Enter' && sendChat()}
                         placeholder="Écrire un message..."
+                        style={{ fontSize: '16px' }}
                       />
                       <button className="dc-chat-send" onClick={sendChat}>
                         <i className="fas fa-paper-plane"></i>
@@ -884,7 +905,16 @@ const DoctorCalling = ({ selectedPatient = null, setActiveTab = null, onIncoming
             )}
 
             {/* Barre de contrôles */}
-            <div className="dc-controls">
+            <div
+              className={`dc-controls${panel !== null ? ' chat-open' : ''}`}
+              style={isMobile && panel !== null ? {
+                bottom: keyboardOpen
+                  ? `${(window.visualViewport?.height || window.innerHeight) * 0.6 + 16}px`
+                  : 'calc(55dvh + 16px)',
+                zIndex: 100000,
+                transition: 'bottom .28s ease',
+              } : { zIndex: 100000 }}
+            >
               <button
                 className={`dc-ctrl ${isVideoEnabled ? 'on' : 'off'}`}
                 onClick={toggleVideo}

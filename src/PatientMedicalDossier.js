@@ -1,5 +1,6 @@
 // PatientMedicalDossier.js
-// Version responsive avec grilles adaptatives
+// Version responsive - s'adapte à tous les écrans (mobile, tablette, desktop)
+// Récupère toutes les données réelles depuis /api/patients/:id/*
 
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
@@ -10,7 +11,6 @@ const api = axios.create({
   timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
 });
-
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
   if (token) config.headers.Authorization = `Bearer ${token}`;
@@ -45,7 +45,7 @@ const HISTORY_ICONS = {
   chirurgie: '🔪', hospitalisation: '🏥', maladie: '🤒', accident: '🚑',
 };
 
-/* ── Composants UI ───────────────────────────────── */
+/* ── Composants UI responsifs ───────────────────────────────── */
 
 const Card = ({ icon, title, badge, children, accent = '#3B82F6' }) => (
   <div style={{ 
@@ -54,7 +54,7 @@ const Card = ({ icon, title, badge, children, accent = '#3B82F6' }) => (
     border:'1px solid #E5E7EB',
     overflow:'hidden', 
     boxShadow:'0 1px 4px rgba(0,0,0,.06)',
-    height: 'fit-content'
+    width:'100%'
   }}>
     <div style={{ 
       display:'flex', 
@@ -62,7 +62,9 @@ const Card = ({ icon, title, badge, children, accent = '#3B82F6' }) => (
       justifyContent:'space-between',
       padding:'0.85rem 1.3rem', 
       borderBottom:'1px solid #F3F4F6', 
-      background:'#FAFAFA' 
+      background:'#FAFAFA',
+      flexWrap:'wrap',
+      gap:'0.5rem'
     }}>
       <span style={{ 
         display:'flex', 
@@ -81,7 +83,8 @@ const Card = ({ icon, title, badge, children, accent = '#3B82F6' }) => (
           borderRadius:20,
           padding:'0.2rem 0.65rem', 
           fontSize:'0.75rem', 
-          fontWeight:600 
+          fontWeight:600,
+          whiteSpace:'nowrap'
         }}>
           {badge}
         </span>
@@ -98,17 +101,20 @@ const Empty = ({ msg }) => (
 const Row = ({ label, value }) => (
   <div style={{ 
     display:'flex', 
-    flexDirection: 'column',
-    gap: '0.2rem',
+    flexDirection:'row',
+    justifyContent:'space-between', 
     padding:'0.4rem 0',
-    borderBottom:'1px dashed #F3F4F6'
+    borderBottom:'1px dashed #F3F4F6',
+    flexWrap:'wrap',
+    gap:'0.25rem'
   }}>
-    <span style={{ color:'#6B7280', fontSize:'0.8rem' }}>{label}</span>
+    <span style={{ color:'#6B7280', fontSize:'0.8rem', minWidth:130 }}>{label}</span>
     <span style={{ 
       color:'#1F2937', 
       fontWeight:500, 
-      fontSize:'0.85rem',
-      wordBreak: 'break-word'
+      fontSize:'0.85rem', 
+      textAlign:'right',
+      wordBreak:'break-word'
     }}>
       {value || <span style={{ color:'#9CA3AF', fontStyle:'italic' }}>—</span>}
     </span>
@@ -124,118 +130,26 @@ const Tag = ({ label, color='#6B7280' }) => (
     borderRadius:20,
     padding:'0.2rem 0.65rem', 
     fontSize:'0.75rem', 
-    fontWeight:600 
+    fontWeight:600,
+    whiteSpace:'nowrap'
   }}>
     {label}
   </span>
 );
 
-/* ── Styles responsifs globaux ── */
-const styles = {
-  container: {
-    fontFamily: "'Inter', sans-serif",
-    maxWidth: 960,
-    margin: '0 auto',
-    padding: '0 1rem',
-  },
-  header: {
-    background: 'linear-gradient(135deg,#1D4ED8 0%,#3B82F6 100%)',
-    borderRadius: 14,
-    padding: '1.5rem',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '1rem',
-    marginBottom: '1.5rem',
-    color: '#fff',
-    boxShadow: '0 8px 24px rgba(59,130,246,.35)',
-  },
-  headerDesktop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: '1.8rem 2rem',
-  },
-  avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: '50%',
-    background: 'rgba(255,255,255,.2)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '1.5rem',
-    fontWeight: 700,
-    border: '2px solid rgba(255,255,255,.4)',
-    flexShrink: 0,
-  },
-  avatarDesktop: {
-    width: 72,
-    height: 72,
-    fontSize: '1.8rem',
-  },
-  tabsContainer: {
-    display: 'flex',
-    gap: '0.5rem',
-    marginBottom: '1.5rem',
-    overflowX: 'auto',
-    paddingBottom: 4,
-    WebkitOverflowScrolling: 'touch',
-    scrollbarWidth: 'none',
-    msOverflowStyle: 'none',
-  },
-  tabButton: (isActive) => ({
-    flexShrink: 0,
-    padding: '0.55rem 1rem',
-    borderRadius: 8,
-    border: isActive ? '2px solid #3B82F6' : '2px solid #E5E7EB',
-    background: isActive ? '#EBF4FF' : '#fff',
-    color: isActive ? '#1D4ED8' : '#6B7280',
-    fontWeight: isActive ? 700 : 500,
-    cursor: 'pointer',
-    fontSize: '0.8rem',
-    transition: 'all .2s',
-    whiteSpace: 'nowrap',
-  }),
-  overviewGrid: {
-    display: 'grid',
-    gridTemplateColumns: '1fr',
-    gap: '1.2rem',
-  },
-  twoColumnGrid: {
-    display: 'grid',
-    gridTemplateColumns: '1fr',
-    gap: '1rem',
-  },
-  allergyCard: (color) => ({
-    background: color.bg,
-    border: `1px solid ${color.border}`,
-    borderRadius: 10,
-    padding: '1rem',
-  }),
-};
-
-/* ── Composant principal ─────────────────────────── */
+/* ── Composant principal responsive ─────────────────────────── */
 
 const PatientMedicalDossier = ({ user }) => {
   const [patientId,      setPatientId]      = useState(null);
   const [loading,        setLoading]        = useState(true);
   const [error,          setError]          = useState(null);
   const [activeSection,  setActiveSection]  = useState('overview');
-  const [windowWidth,    setWindowWidth]    = useState(typeof window !== 'undefined' ? window.innerWidth : 0);
 
   const [allergies,      setAllergies]      = useState([]);
   const [vaccinations,   setVaccinations]   = useState([]);
   const [treatments,     setTreatments]     = useState([]);
   const [vitalSigns,     setVitalSigns]     = useState([]);
   const [medicalHistory, setMedicalHistory] = useState([]);
-
-  // Écouter le redimensionnement de la fenêtre
-  useEffect(() => {
-    const handleResize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  const isDesktop = windowWidth >= 768;
 
   /* 1. Résolution du patientId */
   useEffect(() => {
@@ -262,22 +176,27 @@ const PatientMedicalDossier = ({ user }) => {
       safe(api.get(`/patients/${patientId}/vital-signs`)),
       safe(api.get(`/patients/${patientId}`)),
     ]).then(([aRes, vRes, tRes, vsRes, pRes]) => {
+      // Allergies
       setAllergies(
         aRes?.data?.data?.allergies ||
         aRes?.data?.allergies || []
       );
+      // Vaccinations
       setVaccinations(
         vRes?.data?.patient?.vaccinations ||
         vRes?.data?.vaccinations || []
       );
+      // Traitements
       setTreatments(
         tRes?.data?.patient?.currentTreatments ||
         tRes?.data?.currentTreatments || []
       );
+      // Signes vitaux
       setVitalSigns(
         vsRes?.data?.patient?.vitalSigns ||
         (Array.isArray(vsRes?.data) ? vsRes.data : [])
       );
+      // Historique médical
       setMedicalHistory(pRes?.data?.medicalHistory || []);
 
       setLoading(false);
@@ -305,7 +224,8 @@ const PatientMedicalDossier = ({ user }) => {
   if (loading) return (
     <div style={{ textAlign:'center', padding:'4rem 1rem', color:'#6B7280' }}>
       <div style={{ 
-        width:40, height:40, 
+        width:40, 
+        height:40, 
         border:'3px solid #3B82F6',
         borderTopColor:'transparent', 
         borderRadius:'50%',
@@ -325,60 +245,81 @@ const PatientMedicalDossier = ({ user }) => {
       padding:'1.5rem', 
       color:'#DC2626', 
       textAlign:'center',
-      margin: '1rem'
+      margin:'1rem'
     }}>
       ⚠️ <p style={{ margin:'0.5rem 0 0' }}>{error}</p>
     </div>
   );
 
-  /* ── Rendu ── */
+  /* ── Rendu responsive ── */
   return (
-    <div style={styles.container}>
+    <div style={{ 
+      fontFamily:"'Inter',sans-serif", 
+      maxWidth:960, 
+      margin:'0 auto',
+      padding:'0 1rem'
+    }}>
       {/* Styles responsifs globaux */}
       <style>{`
-        @media (min-width: 640px) {
-          .row-flex {
-            flex-direction: row !important;
+        @media (max-width: 640px) {
+          .responsive-grid {
+            grid-template-columns: 1fr !important;
+          }
+          .responsive-header {
+            flex-direction: column !important;
+            align-items: flex-start !important;
+            text-align: center !important;
+          }
+          .responsive-header-right {
             align-items: center !important;
+            width: 100% !important;
           }
-          .row-flex > span:first-child {
-            min-width: 130px;
+          .responsive-table {
+            display: block;
+            overflow-x: auto;
+            white-space: nowrap;
           }
-        }
-        
-        @media (min-width: 768px) {
-          .overview-grid {
-            grid-template-columns: 1fr 1fr !important;
+          .responsive-badge {
+            width: 100%;
+            text-align: center;
           }
-          .full-width-card {
-            grid-column: span 2 !important;
-          }
-          .two-column-grid {
-            grid-template-columns: 1fr 1fr !important;
-          }
-        }
-
-        /* Cacher la scrollbar sur mobile */
-        .tabs-container::-webkit-scrollbar {
-          display: none;
         }
       `}</style>
 
       {/* En-tête responsive */}
       <div style={{
-        ...styles.header,
-        ...(isDesktop ? styles.headerDesktop : {})
-      }}>
-        <div style={{
-          ...styles.avatar,
-          ...(isDesktop ? styles.avatarDesktop : {})
+        background:'linear-gradient(135deg,#1D4ED8 0%,#3B82F6 100%)',
+        borderRadius:14, 
+        padding:'1.5rem',
+        display:'flex', 
+        alignItems:'center', 
+        gap:'1.5rem',
+        marginBottom:'1.5rem', 
+        color:'#fff',
+        boxShadow:'0 8px 24px rgba(59,130,246,.35)',
+        flexWrap:'wrap',
+      }}
+      className="responsive-header"
+      >
+        <div style={{ 
+          width:72, 
+          height:72, 
+          borderRadius:'50%',
+          background:'rgba(255,255,255,.2)', 
+          display:'flex',
+          alignItems:'center', 
+          justifyContent:'center',
+          fontSize:'1.8rem', 
+          fontWeight:700,
+          border:'2px solid rgba(255,255,255,.4)', 
+          flexShrink:0 
         }}>
           {user?.firstname?.[0]}{user?.lastname?.[0]}
         </div>
-        <div style={{ flex:1 }}>
+        <div style={{ flex:1, minWidth:200 }}>
           <h2 style={{ 
             margin:0, 
-            fontSize: isDesktop ? '1.4rem' : '1.2rem', 
+            fontSize:'clamp(1.2rem, 4vw, 1.4rem)', 
             fontWeight:700 
           }}>
             {user?.firstname} {user?.lastname}
@@ -386,7 +327,8 @@ const PatientMedicalDossier = ({ user }) => {
           <p style={{ 
             margin:'0.3rem 0 0', 
             opacity:.85, 
-            fontSize: isDesktop ? '0.9rem' : '0.8rem'
+            fontSize:'clamp(0.8rem, 3vw, 0.9rem)',
+            wordBreak:'break-word'
           }}>
             {user?.dateOfBirth && `${calculateAge(user.dateOfBirth)} ans · `}
             {user?.email}
@@ -394,12 +336,13 @@ const PatientMedicalDossier = ({ user }) => {
         </div>
         <div style={{ 
           display:'flex', 
-          flexDirection: isDesktop ? 'column' : 'row',
-          flexWrap: 'wrap',
+          flexDirection:'column', 
           gap:'0.4rem', 
-          alignItems: isDesktop ? 'flex-end' : 'flex-start',
-          marginTop: isDesktop ? 0 : '0.5rem'
-        }}>
+          alignItems:{ sm:'flex-end', xs:'center' },
+          width:{ xs:'100%', sm:'auto' }
+        }}
+        className="responsive-header-right"
+        >
           {hasSevereAllergy && (
             <span style={{ 
               background:'#EF4444', 
@@ -407,8 +350,11 @@ const PatientMedicalDossier = ({ user }) => {
               borderRadius:20,
               padding:'0.3rem 0.9rem', 
               fontSize:'0.75rem', 
-              fontWeight:700 
-            }}>
+              fontWeight:700,
+              whiteSpace:'nowrap'
+            }}
+            className="responsive-badge"
+            >
               🚨 ALLERGIE SÉVÈRE
             </span>
           )}
@@ -417,29 +363,59 @@ const PatientMedicalDossier = ({ user }) => {
             borderRadius:20,
             padding:'0.3rem 0.9rem', 
             fontSize:'0.75rem', 
-            fontWeight:600 
-          }}>
+            fontWeight:600,
+            whiteSpace:'nowrap'
+          }}
+          className="responsive-badge"
+          >
             Dossier actif
           </span>
         </div>
       </div>
 
-      {/* Onglets de section responsifs */}
-      <div className="tabs-container" style={styles.tabsContainer}>
+      {/* Onglets de section responsifs - scroll horizontal sur mobile */}
+      <div style={{ 
+        display:'flex', 
+        gap:'0.5rem', 
+        marginBottom:'1.5rem',
+        overflowX:'auto', 
+        paddingBottom:'0.5rem',
+        WebkitOverflowScrolling:'touch',
+        scrollbarWidth:'thin'
+      }}>
         {SECTIONS.map(s => (
-          <button
-            key={s.id}
-            onClick={() => setActiveSection(s.id)}
-            style={styles.tabButton(activeSection === s.id)}
+          <button 
+            key={s.id} 
+            onClick={() => setActiveSection(s.id)} 
+            style={{
+              flexShrink:0, 
+              padding:'0.55rem 1rem', 
+              borderRadius:8,
+              border: activeSection===s.id ? '2px solid #3B82F6' : '2px solid #E5E7EB',
+              background: activeSection===s.id ? '#EBF4FF' : '#fff',
+              color: activeSection===s.id ? '#1D4ED8' : '#6B7280',
+              fontWeight: activeSection===s.id ? 700 : 500,
+              cursor:'pointer', 
+              fontSize:'0.8rem', 
+              transition:'all .2s',
+              whiteSpace:'nowrap'
+            }}
           >
-            {s.icon} {isDesktop ? s.label : s.icon}
+            {s.icon} {s.label}
           </button>
         ))}
       </div>
 
-      {/* ═══ VUE D'ENSEMBLE ═══ */}
+      {/* ═══ VUE D'ENSEMBLE RESPONSIVE ═══ */}
       {activeSection === 'overview' && (
-        <div className="overview-grid" style={styles.overviewGrid}>
+        <div style={{ 
+          display:'grid', 
+          gridTemplateColumns:'repeat(auto-fit, minmax(300px, 1fr))', 
+          gap:'1.2rem' 
+        }}
+        className="responsive-grid"
+        >
+
           <Card icon="🪪" title="Informations générales" accent="#3B82F6">
             <Row label="Date de naissance"
               value={user?.dateOfBirth
@@ -476,9 +452,14 @@ const PatientMedicalDossier = ({ user }) => {
                     const c = SEVERITY_COLORS[a.severity] || SEVERITY_COLORS.modérée;
                     return (
                       <span key={a._id||i} style={{
-                        background:c.bg, color:c.text, border:`1px solid ${c.border}`,
-                        borderRadius:20, padding:'0.28rem 0.75rem',
-                        fontSize:'0.78rem', fontWeight:600,
+                        background:c.bg, 
+                        color:c.text, 
+                        border:`1px solid ${c.border}`,
+                        borderRadius:20, 
+                        padding:'0.28rem 0.75rem',
+                        fontSize:'0.78rem', 
+                        fontWeight:600,
+                        whiteSpace:'nowrap'
                       }}>
                         {ALLERGY_ICONS[a.type]||'⚠️'} {a.name}
                       </span>
@@ -492,26 +473,32 @@ const PatientMedicalDossier = ({ user }) => {
             {activeTreatments.length === 0
               ? <Empty msg="Aucun traitement en cours" />
               : activeTreatments.slice(0,4).map((t,i) => (
-                  <div key={t._id||i} style={{
-                    display:'flex',
-                    flexDirection: isDesktop ? 'row' : 'column',
-                    justifyContent:'space-between',
-                    alignItems: isDesktop ? 'center' : 'flex-start',
-                    gap: '0.3rem',
-                    padding:'0.38rem 0',
-                    borderBottom:'1px dashed #F3F4F6'
+                <div key={t._id||i} style={{ 
+                  display:'flex', 
+                  justifyContent:'space-between',
+                  padding:'0.38rem 0', 
+                  borderBottom:'1px dashed #F3F4F6',
+                  flexWrap:'wrap',
+                  gap:'0.25rem'
+                }}>
+                  <span style={{ 
+                    fontWeight:600, 
+                    color:'#1F2937', 
+                    fontSize:'0.85rem' 
                   }}>
-                    <span style={{ fontWeight:600, color:'#1F2937', fontSize:'0.85rem' }}>
-                      {t.medicationName}
-                    </span>
-                    <span style={{ color:'#6B7280', fontSize:'0.78rem' }}>
-                      {t.dosage} · {t.frequency}
-                    </span>
-                  </div>
-                ))}
+                    {t.medicationName}
+                  </span>
+                  <span style={{ 
+                    color:'#6B7280', 
+                    fontSize:'0.78rem' 
+                  }}>
+                    {t.dosage} · {t.frequency}
+                  </span>
+                </div>
+              ))}
           </Card>
 
-          <div className="full-width-card">
+          <div style={{ gridColumn:'1/-1' }}>
             <Card icon="📋" title="Antécédents médicaux"
               badge={medicalHistory.length} accent="#0EA5E9">
               {medicalHistory.length === 0
@@ -519,27 +506,42 @@ const PatientMedicalDossier = ({ user }) => {
                 : <div style={{ display:'flex', flexDirection:'column', gap:'0.6rem' }}>
                     {medicalHistory.slice(0,5).map((h,i) => (
                       <div key={h._id||i} style={{
-                        display:'flex',
-                        flexDirection: isDesktop ? 'row' : 'column',
-                        alignItems: isDesktop ? 'center' : 'flex-start',
+                        display:'flex', 
+                        flexDirection:{ xs:'column', sm:'row' },
+                        alignItems:{ xs:'flex-start', sm:'center' }, 
                         gap:'1rem',
-                        background:'#F9FAFB', borderRadius:8,
-                        padding:'0.65rem 1rem', border:'1px solid #E5E7EB',
+                        background:'#F9FAFB', 
+                        borderRadius:8,
+                        padding:'0.65rem 1rem', 
+                        border:'1px solid #E5E7EB'
                       }}>
                         <span style={{ fontSize:'1.1rem' }}>
                           {HISTORY_ICONS[h.type] || '📌'}
                         </span>
-                        <div style={{ flex:1, width: '100%' }}>
-                          <p style={{ margin:0, fontWeight:600, color:'#1F2937', fontSize:'0.85rem' }}>
+                        <div style={{ flex:1 }}>
+                          <p style={{ 
+                            margin:0, 
+                            fontWeight:600, 
+                            color:'#1F2937', 
+                            fontSize:'0.85rem' 
+                          }}>
                             {h.title}
                           </p>
                           {h.description && (
-                            <p style={{ margin:'0.15rem 0 0', color:'#6B7280', fontSize:'0.78rem' }}>
+                            <p style={{ 
+                              margin:'0.15rem 0 0', 
+                              color:'#6B7280', 
+                              fontSize:'0.78rem' 
+                            }}>
                               {h.description}
                             </p>
                           )}
                         </div>
-                        <span style={{ color:'#9CA3AF', fontSize:'0.75rem', flexShrink:0 }}>
+                        <span style={{ 
+                          color:'#9CA3AF', 
+                          fontSize:'0.75rem', 
+                          flexShrink:0 
+                        }}>
                           {fmt(h.date)}
                         </span>
                       </div>
@@ -550,7 +552,7 @@ const PatientMedicalDossier = ({ user }) => {
         </div>
       )}
 
-      {/* ═══ ALLERGIES ═══ */}
+      {/* ═══ ALLERGIES RESPONSIVE ═══ */}
       {activeSection === 'allergies' && (
         <Card icon="⚠️" title="Allergies" badge={allergies.length} accent="#F59E0B">
           {allergies.length === 0
@@ -559,16 +561,25 @@ const PatientMedicalDossier = ({ user }) => {
                 {allergies.map((a,i) => {
                   const c = SEVERITY_COLORS[a.severity] || SEVERITY_COLORS.modérée;
                   return (
-                    <div key={a._id||i} style={styles.allergyCard(c)}>
+                    <div key={a._id||i} style={{
+                      background:c.bg, 
+                      border:`1px solid ${c.border}`, 
+                      borderRadius:10, 
+                      padding:'1rem',
+                    }}>
                       <div style={{ 
                         display:'flex', 
-                        flexDirection: isDesktop ? 'row' : 'column',
                         justifyContent:'space-between', 
-                        alignItems: isDesktop ? 'center' : 'flex-start',
-                        gap: '0.5rem',
-                        marginBottom:'0.6rem' 
+                        alignItems:'center', 
+                        marginBottom:'0.6rem',
+                        flexWrap:'wrap',
+                        gap:'0.5rem'
                       }}>
-                        <span style={{ fontWeight:700, color:c.text, fontSize:'0.95rem' }}>
+                        <span style={{ 
+                          fontWeight:700, 
+                          color:c.text, 
+                          fontSize:'0.95rem' 
+                        }}>
                           {ALLERGY_ICONS[a.type]||'⚠️'} {a.name}
                         </span>
                         <span style={{ 
@@ -578,12 +589,16 @@ const PatientMedicalDossier = ({ user }) => {
                           padding:'0.18rem 0.65rem', 
                           fontSize:'0.72rem', 
                           fontWeight:700,
-                          alignSelf: isDesktop ? 'auto' : 'flex-start'
+                          whiteSpace:'nowrap'
                         }}>
                           {a.severity?.toUpperCase()}
                         </span>
                       </div>
-                      <div className="two-column-grid" style={styles.twoColumnGrid}>
+                      <div style={{ 
+                        display:'grid', 
+                        gridTemplateColumns:'repeat(auto-fit, minmax(200px, 1fr))', 
+                        gap:'0.3rem' 
+                      }}>
                         <Row label="Type"            value={a.type} />
                         <Row label="Diagnostiquée le" value={fmt(a.diagnosedDate)} />
                         {a.symptoms     && <Row label="Symptômes"      value={a.symptoms} />}
@@ -601,7 +616,7 @@ const PatientMedicalDossier = ({ user }) => {
         </Card>
       )}
 
-      {/* ═══ TRAITEMENTS ═══ */}
+      {/* ═══ TRAITEMENTS RESPONSIVE ═══ */}
       {activeSection === 'treatments' && (
         <div style={{ display:'flex', flexDirection:'column', gap:'1rem' }}>
           {treatments.length === 0
@@ -614,7 +629,11 @@ const PatientMedicalDossier = ({ user }) => {
                 title={t.medicationName}
                 badge={t.active !== false ? 'En cours' : 'Arrêté'}
                 accent={t.active !== false ? '#8B5CF6' : '#9CA3AF'}>
-                <div className="two-column-grid" style={styles.twoColumnGrid}>
+                <div style={{ 
+                  display:'grid', 
+                  gridTemplateColumns:'repeat(auto-fit, minmax(200px, 1fr))', 
+                  gap:'0.3rem' 
+                }}>
                   {t.genericName  && <Row label="Nom générique" value={t.genericName} />}
                   <Row label="Posologie"   value={t.dosage} />
                   <Row label="Fréquence"   value={t.frequency} />
@@ -630,7 +649,7 @@ const PatientMedicalDossier = ({ user }) => {
         </div>
       )}
 
-      {/* ═══ VACCINATIONS ═══ */}
+      {/* ═══ VACCINATIONS RESPONSIVE ═══ */}
       {activeSection === 'vaccinations' && (
         <Card icon="💉" title="Carnet de vaccination" badge={vaccinations.length} accent="#10B981">
           {vaccinations.length === 0
@@ -642,22 +661,28 @@ const PatientMedicalDossier = ({ user }) => {
                     <div key={v._id||i} style={{
                       background: overdue ? '#FEF2F2' : '#F0FDF4',
                       border:`1px solid ${overdue ? '#FCA5A5' : '#BBF7D0'}`,
-                      borderRadius:10, padding:'0.9rem 1.2rem',
-                      display:'flex',
-                      flexDirection: isDesktop ? 'row' : 'column',
-                      gap:'1rem',
-                      alignItems: isDesktop ? 'flex-start' : 'stretch',
+                      borderRadius:10, 
+                      padding:'1rem',
+                      display:'flex', 
+                      gap:'1rem', 
+                      alignItems:'flex-start',
+                      flexDirection:{ xs:'column', sm:'row' }
                     }}>
-                      <span style={{ fontSize:'1.4rem', marginTop:2 }}>💉</span>
-                      <div style={{ flex:1, width: '100%' }}>
+                      <span style={{ fontSize:'1.4rem' }}>💉</span>
+                      <div style={{ flex:1, width:'100%' }}>
                         <div style={{ 
                           display:'flex', 
-                          flexDirection: isDesktop ? 'row' : 'column',
                           justifyContent:'space-between', 
-                          alignItems: isDesktop ? 'center' : 'flex-start',
-                          gap: '0.5rem'
+                          alignItems:'center',
+                          flexWrap:'wrap',
+                          gap:'0.5rem',
+                          marginBottom:'0.5rem'
                         }}>
-                          <span style={{ fontWeight:700, color:'#1F2937', fontSize:'0.92rem' }}>
+                          <span style={{ 
+                            fontWeight:700, 
+                            color:'#1F2937', 
+                            fontSize:'0.92rem' 
+                          }}>
                             {v.vaccineName}
                           </span>
                           {overdue && (
@@ -667,13 +692,18 @@ const PatientMedicalDossier = ({ user }) => {
                               borderRadius:20,
                               padding:'0.18rem 0.6rem', 
                               fontSize:'0.7rem', 
-                              fontWeight:700 
+                              fontWeight:700,
+                              whiteSpace:'nowrap'
                             }}>
                               ⚠️ RAPPEL EN RETARD
                             </span>
                           )}
                         </div>
-                        <div className="two-column-grid" style={{...styles.twoColumnGrid, marginTop:'0.5rem'}}>
+                        <div style={{ 
+                          display:'grid', 
+                          gridTemplateColumns:'repeat(auto-fit, minmax(150px, 1fr))', 
+                          gap:'0.2rem' 
+                        }}>
                           <Row label="Date" value={fmt(v.date)} />
                           {v.nextDueDate && (
                             <Row label="Prochain rappel"
@@ -700,22 +730,22 @@ const PatientMedicalDossier = ({ user }) => {
         </Card>
       )}
 
-      {/* ═══ SIGNES VITAUX ═══ */}
+      {/* ═══ SIGNES VITAUX RESPONSIVE ═══ */}
       {activeSection === 'vitals' && (
         <Card icon="❤️" title="Historique des constantes vitales"
           badge={vitalSigns.length} accent="#EF4444">
           {vitalSigns.length === 0
             ? <Empty msg="Aucune mesure enregistrée" />
-            : <div style={{ overflowX:'auto' }}>
+            : <div className="responsive-table" style={{ overflowX:'auto' }}>
                 <table style={{ 
                   width:'100%', 
                   borderCollapse:'collapse', 
-                  fontSize: isDesktop ? '0.8rem' : '0.7rem',
-                  minWidth: isDesktop ? 'auto' : '600px'
+                  fontSize:'0.8rem',
+                  minWidth:'600px'
                 }}>
                   <thead>
                     <tr style={{ background:'#F9FAFB' }}>
-                      {['Date','TA','FC','Temp','SpO₂','Poids','Taille','IMC','Glycémie']
+                      {['Date','TA (mmHg)','FC (bpm)','Temp (°C)','SpO₂ (%)','Poids (kg)','Taille (cm)','IMC','Glycémie (g/L)']
                         .map(h => (
                         <th key={h} style={{ 
                           padding:'0.55rem 0.75rem', 
@@ -734,7 +764,12 @@ const PatientMedicalDossier = ({ user }) => {
                         background: i%2===0 ? '#fff' : '#FAFAFA',
                         borderBottom:'1px solid #F3F4F6',
                       }}>
-                        <td style={{ padding:'0.55rem 0.75rem', fontWeight:600, color:'#374151', whiteSpace:'nowrap' }}>
+                        <td style={{ 
+                          padding:'0.55rem 0.75rem', 
+                          fontWeight:600, 
+                          color:'#374151', 
+                          whiteSpace:'nowrap' 
+                        }}>
                           {fmt(vs.date)}
                         </td>
                         <td style={{ padding:'0.55rem 0.75rem' }}>
@@ -756,7 +791,7 @@ const PatientMedicalDossier = ({ user }) => {
         </Card>
       )}
 
-      {/* ═══ HISTORIQUE MÉDICAL ═══ */}
+      {/* ═══ HISTORIQUE MÉDICAL RESPONSIVE ═══ */}
       {activeSection === 'history' && (
         <Card icon="📋" title="Historique médical" badge={medicalHistory.length} accent="#0EA5E9">
           {medicalHistory.length === 0
@@ -766,34 +801,48 @@ const PatientMedicalDossier = ({ user }) => {
                   .sort((a,b) => new Date(b.date) - new Date(a.date))
                   .map((h,i) => (
                   <div key={h._id||i} style={{
-                    background:'#F9FAFB', border:'1px solid #E5E7EB',
+                    background:'#F9FAFB', 
+                    border:'1px solid #E5E7EB',
                     borderLeft:`4px solid ${
                       h.severity==='sévère' ? '#EF4444'
                       : h.severity==='modérée' ? '#F59E0B' : '#3B82F6'}`,
-                    borderRadius:'0 10px 10px 0', padding:'0.85rem 1.2rem',
+                    borderRadius:'0 10px 10px 0', 
+                    padding:'1rem',
                   }}>
                     <div style={{ 
                       display:'flex', 
-                      flexDirection: isDesktop ? 'row' : 'column',
                       justifyContent:'space-between', 
-                      alignItems: isDesktop ? 'center' : 'flex-start',
-                      gap: '0.5rem'
+                      alignItems:'center',
+                      flexWrap:'wrap',
+                      gap:'0.5rem',
+                      marginBottom:'0.5rem'
                     }}>
-                      <span style={{ fontWeight:700, color:'#1F2937', fontSize:'0.92rem' }}>
+                      <span style={{ 
+                        fontWeight:700, 
+                        color:'#1F2937', 
+                        fontSize:'0.92rem' 
+                      }}>
                         {HISTORY_ICONS[h.type]||'📌'} {h.title}
                       </span>
-                      <span style={{ color:'#9CA3AF', fontSize:'0.78rem' }}>{fmt(h.date)}</span>
+                      <span style={{ 
+                        color:'#9CA3AF', 
+                        fontSize:'0.78rem' 
+                      }}>{fmt(h.date)}</span>
                     </div>
                     {h.description && (
-                      <p style={{ margin:'0.45rem 0 0', color:'#4B5563', fontSize:'0.85rem', lineHeight:1.5 }}>
+                      <p style={{ 
+                        margin:'0 0 0.5rem 0', 
+                        color:'#4B5563', 
+                        fontSize:'0.85rem', 
+                        lineHeight:1.5 
+                      }}>
                         {h.description}
                       </p>
                     )}
                     <div style={{ 
                       display:'flex', 
                       gap:'0.45rem', 
-                      marginTop:'0.5rem', 
-                      flexWrap:'wrap'
+                      flexWrap:'wrap' 
                     }}>
                       {h.type     && <Tag label={h.type} color="#6B7280" />}
                       {h.severity && (

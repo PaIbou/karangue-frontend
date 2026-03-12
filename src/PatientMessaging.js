@@ -325,9 +325,15 @@ const PatientMessaging = () => {
     };
   }, []);
 
-  // ══ CORRECTION : Bloquer scroll body sur mobile quand chat ouvert ══
+  // ══ CORRECTION : Bloquer scroll body sur mobile SEULEMENT quand clavier ouvert ══
+  // (évite de bloquer la navigation du dashboard)
   useEffect(() => {
-    if (!isMobile) return;
+    if (!isMobile || !keyboardOpen) {
+      document.body.style.overflow = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+      return;
+    }
     document.body.style.overflow = 'hidden';
     document.body.style.position = 'fixed';
     document.body.style.width = '100%';
@@ -336,7 +342,7 @@ const PatientMessaging = () => {
       document.body.style.position = '';
       document.body.style.width = '';
     };
-  }, [isMobile]);
+  }, [isMobile, keyboardOpen]);
 
   const addToast = useCallback((msg, type = 'info', duration = 3500) => {
     const id = Date.now();
@@ -537,18 +543,24 @@ const PatientMessaging = () => {
     : '';
 
   // ══ CORRECTION : Hauteur dynamique selon viewport et clavier ══
-  const rootHeight = isMobile
-    ? `${viewportHeight}px`
-    : '85vh';
-
+  // Sur mobile : hauteur = visualViewport (tient compte barre Safari/Chrome)
+  // position fixed UNIQUEMENT quand clavier ouvert (pour coller l'input au-dessus)
+  // Sinon : height normale pour ne pas bloquer la navigation du dashboard
   const rootStyle = isMobile
-    ? {
-        position: 'fixed',
-        top: 0, left: 0, right: 0,
-        height: `${viewportHeight}px`,
-        zIndex: 9000,
-        borderRadius: 0,
-      }
+    ? keyboardOpen && selectedConv
+      ? {
+          position: 'fixed',
+          top: 0, left: 0, right: 0,
+          height: `${viewportHeight}px`,
+          zIndex: 9000,
+          borderRadius: 0,
+        }
+      : {
+          height: '100%',
+          minHeight: '60vh',
+          borderRadius: 0,
+          maxWidth: '100%',
+        }
     : {};
 
   return (
@@ -1149,6 +1161,15 @@ const PatientMessaging = () => {
 
         /* ===== Responsive Mobile ===== */
         @media (max-width: 768px) {
+
+          /* ── pm-root : s'adapte au conteneur parent du dashboard ── */
+          .pm-root {
+            height: 100% !important;
+            min-height: 60vh;
+            max-width: 100%;
+            border-radius: 0;
+            margin: 0;
+          }
 
           /* ── Sidebar : overlay plein écran sur mobile ── */
           .pm-sidebar {

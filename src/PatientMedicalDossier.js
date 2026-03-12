@@ -1,5 +1,5 @@
 // PatientMedicalDossier.js
-// Version responsive avec accordéon mobile et onglets desktop
+// Version responsive - s'adapte à tous les écrans (mobile, tablette, desktop)
 // Récupère toutes les données réelles depuis /api/patients/:id/*
 
 import React, { useState, useEffect } from 'react';
@@ -45,143 +45,54 @@ const HISTORY_ICONS = {
   chirurgie: '🔪', hospitalisation: '🏥', maladie: '🤒', accident: '🚑',
 };
 
-/* ── Hook personnalisé pour détecter la taille d'écran ── */
-const useMediaQuery = (query) => {
-  const [matches, setMatches] = useState(false);
-
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    if (media.matches !== matches) {
-      setMatches(media.matches);
-    }
-    const listener = () => setMatches(media.matches);
-    window.addEventListener('resize', listener);
-    return () => window.removeEventListener('resize', listener);
-  }, [matches, query]);
-
-  return matches;
-};
-
 /* ── Composants UI responsifs ───────────────────────────────── */
 
-const Card = ({ icon, title, badge, children, accent = '#3B82F6', collapsible, isOpen, onToggle }) => {
-  const isMobile = useMediaQuery('(max-width: 768px)');
-  
-  // Version mobile avec accordéon
-  if (isMobile && collapsible) {
-    return (
-      <div style={{ 
-        background:'#fff', 
-        borderRadius:12, 
-        border:'1px solid #E5E7EB',
-        overflow:'hidden', 
-        boxShadow:'0 1px 4px rgba(0,0,0,.06)',
-        width:'100%',
-        marginBottom:'0.5rem'
-      }}>
-        <div 
-          onClick={onToggle}
-          style={{ 
-            display:'flex', 
-            alignItems:'center', 
-            justifyContent:'space-between',
-            padding:'1rem 1.3rem', 
-            background:'#FAFAFA',
-            cursor:'pointer',
-            transition:'background 0.2s',
-            borderBottom: isOpen ? '1px solid #F3F4F6' : 'none'
-          }}
-        >
-          <span style={{ 
-            display:'flex', 
-            alignItems:'center', 
-            gap:'0.5rem',
-            fontWeight:700, 
-            color:'#1E293B', 
-            fontSize:'0.92rem' 
-          }}>
-            <span style={{ color:accent }}>{icon}</span>
-            {title}
-          </span>
-          <div style={{ display:'flex', alignItems:'center', gap:'0.5rem' }}>
-            {badge !== undefined && (
-              <span style={{ 
-                background:accent+'18', 
-                color:accent, 
-                borderRadius:20,
-                padding:'0.2rem 0.65rem', 
-                fontSize:'0.75rem', 
-                fontWeight:600,
-                whiteSpace:'nowrap'
-              }}>
-                {badge}
-              </span>
-            )}
-            <span style={{ 
-              color: accent, 
-              fontSize: '1.2rem',
-              transform: isOpen ? 'rotate(180deg)' : 'rotate(0)',
-              transition: 'transform 0.3s'
-            }}>
-              ▼
-            </span>
-          </div>
-        </div>
-        {isOpen && (
-          <div style={{ padding:'1.1rem 1.3rem' }}>{children}</div>
-        )}
-      </div>
-    );
-  }
-
-  // Version desktop (originale)
-  return (
+const Card = ({ icon, title, badge, children, accent = '#3B82F6' }) => (
+  <div style={{ 
+    background:'#fff', 
+    borderRadius:12, 
+    border:'1px solid #E5E7EB',
+    overflow:'hidden', 
+    boxShadow:'0 1px 4px rgba(0,0,0,.06)',
+    width:'100%'
+  }}>
     <div style={{ 
-      background:'#fff', 
-      borderRadius:12, 
-      border:'1px solid #E5E7EB',
-      overflow:'hidden', 
-      boxShadow:'0 1px 4px rgba(0,0,0,.06)',
-      width:'100%'
+      display:'flex', 
+      alignItems:'center', 
+      justifyContent:'space-between',
+      padding:'0.85rem 1.3rem', 
+      borderBottom:'1px solid #F3F4F6', 
+      background:'#FAFAFA',
+      flexWrap:'wrap',
+      gap:'0.5rem'
     }}>
-      <div style={{ 
+      <span style={{ 
         display:'flex', 
         alignItems:'center', 
-        justifyContent:'space-between',
-        padding:'0.85rem 1.3rem', 
-        borderBottom:'1px solid #F3F4F6', 
-        background:'#FAFAFA',
-        flexWrap:'wrap',
-        gap:'0.5rem'
+        gap:'0.5rem',
+        fontWeight:700, 
+        color:'#1E293B', 
+        fontSize:'0.92rem' 
       }}>
+        <span style={{ color:accent }}>{icon}</span>{title}
+      </span>
+      {badge !== undefined && (
         <span style={{ 
-          display:'flex', 
-          alignItems:'center', 
-          gap:'0.5rem',
-          fontWeight:700, 
-          color:'#1E293B', 
-          fontSize:'0.92rem' 
+          background:accent+'18', 
+          color:accent, 
+          borderRadius:20,
+          padding:'0.2rem 0.65rem', 
+          fontSize:'0.75rem', 
+          fontWeight:600,
+          whiteSpace:'nowrap'
         }}>
-          <span style={{ color:accent }}>{icon}</span>{title}
+          {badge}
         </span>
-        {badge !== undefined && (
-          <span style={{ 
-            background:accent+'18', 
-            color:accent, 
-            borderRadius:20,
-            padding:'0.2rem 0.65rem', 
-            fontSize:'0.75rem', 
-            fontWeight:600,
-            whiteSpace:'nowrap'
-          }}>
-            {badge}
-          </span>
-        )}
-      </div>
-      <div style={{ padding:'1.1rem 1.3rem' }}>{children}</div>
+      )}
     </div>
-  );
-};
+    <div style={{ padding:'1.1rem 1.3rem' }}>{children}</div>
+  </div>
+);
 
 const Empty = ({ msg }) => (
   <p style={{ color:'#9CA3AF', fontStyle:'italic', margin:0, fontSize:'0.85rem' }}>{msg}</p>
@@ -233,28 +144,12 @@ const PatientMedicalDossier = ({ user }) => {
   const [loading,        setLoading]        = useState(true);
   const [error,          setError]          = useState(null);
   const [activeSection,  setActiveSection]  = useState('overview');
-  const [openAccordions, setOpenAccordions] = useState({
-    allergies: true,
-    treatments: false,
-    vaccinations: false,
-    vitals: false,
-    history: false
-  });
 
   const [allergies,      setAllergies]      = useState([]);
   const [vaccinations,   setVaccinations]   = useState([]);
   const [treatments,     setTreatments]     = useState([]);
   const [vitalSigns,     setVitalSigns]     = useState([]);
   const [medicalHistory, setMedicalHistory] = useState([]);
-
-  const isMobile = useMediaQuery('(max-width: 768px)');
-
-  const toggleAccordion = (section) => {
-    setOpenAccordions(prev => ({
-      ...prev,
-      [section]: !prev[section]
-    }));
-  };
 
   /* 1. Résolution du patientId */
   useEffect(() => {
@@ -367,9 +262,12 @@ const PatientMedicalDossier = ({ user }) => {
       {/* Styles responsifs globaux */}
       <style>{`
         @media (max-width: 640px) {
+          .responsive-grid {
+            grid-template-columns: 1fr !important;
+          }
           .responsive-header {
             flex-direction: column !important;
-            align-items: center !important;
+            align-items: flex-start !important;
             text-align: center !important;
           }
           .responsive-header-right {
@@ -475,61 +373,49 @@ const PatientMedicalDossier = ({ user }) => {
         </div>
       </div>
 
-      {/* Navigation - Onglets sur desktop, simple en-tête sur mobile */}
-      {!isMobile && (
-        <div style={{ 
-          display:'flex', 
-          gap:'0.5rem', 
-          marginBottom:'1.5rem',
-          overflowX:'auto', 
-          paddingBottom:'0.5rem',
-          WebkitOverflowScrolling:'touch',
-          scrollbarWidth:'thin'
-        }}>
-          {SECTIONS.map(s => (
-            <button 
-              key={s.id} 
-              onClick={() => setActiveSection(s.id)} 
-              style={{
-                flexShrink:0, 
-                padding:'0.55rem 1rem', 
-                borderRadius:8,
-                border: activeSection===s.id ? '2px solid #3B82F6' : '2px solid #E5E7EB',
-                background: activeSection===s.id ? '#EBF4FF' : '#fff',
-                color: activeSection===s.id ? '#1D4ED8' : '#6B7280',
-                fontWeight: activeSection===s.id ? 700 : 500,
-                cursor:'pointer', 
-                fontSize:'0.8rem', 
-                transition:'all .2s',
-                whiteSpace:'nowrap'
-              }}
-            >
-              {s.icon} {s.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {/* Onglets de section responsifs - scroll horizontal sur mobile */}
+      <div style={{ 
+        display:'flex', 
+        gap:'0.5rem', 
+        marginBottom:'1.5rem',
+        overflowX:'auto', 
+        paddingBottom:'0.5rem',
+        WebkitOverflowScrolling:'touch',
+        scrollbarWidth:'thin'
+      }}>
+        {SECTIONS.map(s => (
+          <button 
+            key={s.id} 
+            onClick={() => setActiveSection(s.id)} 
+            style={{
+              flexShrink:0, 
+              padding:'0.55rem 1rem', 
+              borderRadius:8,
+              border: activeSection===s.id ? '2px solid #3B82F6' : '2px solid #E5E7EB',
+              background: activeSection===s.id ? '#EBF4FF' : '#fff',
+              color: activeSection===s.id ? '#1D4ED8' : '#6B7280',
+              fontWeight: activeSection===s.id ? 700 : 500,
+              cursor:'pointer', 
+              fontSize:'0.8rem', 
+              transition:'all .2s',
+              whiteSpace:'nowrap'
+            }}
+          >
+            {s.icon} {s.label}
+          </button>
+        ))}
+      </div>
 
-      {/* Vue d'ensemble - toujours visible */}
-      <div style={{ marginBottom: '1.5rem' }}>
-        <h3 style={{ 
-          fontSize: '1.1rem', 
-          color: '#1E293B', 
-          marginBottom: '1rem',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem'
-        }}>
-          <span>🏥</span> Vue d'ensemble
-        </h3>
-        
-        {/* Grille responsive pour la vue d'ensemble */}
+      {/* ═══ VUE D'ENSEMBLE RESPONSIVE ═══ */}
+      {activeSection === 'overview' && (
         <div style={{ 
           display:'grid', 
-          gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(300px, 1fr))', 
+          gridTemplateColumns:'repeat(auto-fit, minmax(300px, 1fr))', 
           gap:'1.2rem' 
-        }}>
-          {/* Informations générales */}
+        }}
+        className="responsive-grid"
+        >
+
           <Card icon="🪪" title="Informations générales" accent="#3B82F6">
             <Row label="Date de naissance"
               value={user?.dateOfBirth
@@ -542,7 +428,6 @@ const PatientMedicalDossier = ({ user }) => {
             <Row label="Adresse"   value={user?.address} />
           </Card>
 
-          {/* Dernières constantes */}
           <Card icon="❤️" title="Dernières constantes"
             badge={latestVS ? fmt(latestVS.date) : 'Aucune mesure'} accent="#EF4444">
             {latestVS ? <>
@@ -558,37 +443,121 @@ const PatientMedicalDossier = ({ user }) => {
               {latestVS.bloodSugar      && <Row label="Glycémie"            value={`${latestVS.bloodSugar} g/L`} />}
             </> : <Empty msg="Aucun signe vital enregistré" />}
           </Card>
+
+          <Card icon="⚠️" title="Allergies" badge={allergies.length} accent="#F59E0B">
+            {allergies.length === 0
+              ? <Empty msg="Aucune allergie connue" />
+              : <div style={{ display:'flex', flexWrap:'wrap', gap:'0.5rem' }}>
+                  {allergies.map((a,i) => {
+                    const c = SEVERITY_COLORS[a.severity] || SEVERITY_COLORS.modérée;
+                    return (
+                      <span key={a._id||i} style={{
+                        background:c.bg, 
+                        color:c.text, 
+                        border:`1px solid ${c.border}`,
+                        borderRadius:20, 
+                        padding:'0.28rem 0.75rem',
+                        fontSize:'0.78rem', 
+                        fontWeight:600,
+                        whiteSpace:'nowrap'
+                      }}>
+                        {ALLERGY_ICONS[a.type]||'⚠️'} {a.name}
+                      </span>
+                    );
+                  })}
+                </div>}
+          </Card>
+
+          <Card icon="💊" title="Traitements actifs"
+            badge={activeTreatments.length} accent="#8B5CF6">
+            {activeTreatments.length === 0
+              ? <Empty msg="Aucun traitement en cours" />
+              : activeTreatments.slice(0,4).map((t,i) => (
+                <div key={t._id||i} style={{ 
+                  display:'flex', 
+                  justifyContent:'space-between',
+                  padding:'0.38rem 0', 
+                  borderBottom:'1px dashed #F3F4F6',
+                  flexWrap:'wrap',
+                  gap:'0.25rem'
+                }}>
+                  <span style={{ 
+                    fontWeight:600, 
+                    color:'#1F2937', 
+                    fontSize:'0.85rem' 
+                  }}>
+                    {t.medicationName}
+                  </span>
+                  <span style={{ 
+                    color:'#6B7280', 
+                    fontSize:'0.78rem' 
+                  }}>
+                    {t.dosage} · {t.frequency}
+                  </span>
+                </div>
+              ))}
+          </Card>
+
+          <div style={{ gridColumn:'1/-1' }}>
+            <Card icon="📋" title="Antécédents médicaux"
+              badge={medicalHistory.length} accent="#0EA5E9">
+              {medicalHistory.length === 0
+                ? <Empty msg="Aucun antécédent médical enregistré" />
+                : <div style={{ display:'flex', flexDirection:'column', gap:'0.6rem' }}>
+                    {medicalHistory.slice(0,5).map((h,i) => (
+                      <div key={h._id||i} style={{
+                        display:'flex', 
+                        flexDirection:{ xs:'column', sm:'row' },
+                        alignItems:{ xs:'flex-start', sm:'center' }, 
+                        gap:'1rem',
+                        background:'#F9FAFB', 
+                        borderRadius:8,
+                        padding:'0.65rem 1rem', 
+                        border:'1px solid #E5E7EB'
+                      }}>
+                        <span style={{ fontSize:'1.1rem' }}>
+                          {HISTORY_ICONS[h.type] || '📌'}
+                        </span>
+                        <div style={{ flex:1 }}>
+                          <p style={{ 
+                            margin:0, 
+                            fontWeight:600, 
+                            color:'#1F2937', 
+                            fontSize:'0.85rem' 
+                          }}>
+                            {h.title}
+                          </p>
+                          {h.description && (
+                            <p style={{ 
+                              margin:'0.15rem 0 0', 
+                              color:'#6B7280', 
+                              fontSize:'0.78rem' 
+                            }}>
+                              {h.description}
+                            </p>
+                          )}
+                        </div>
+                        <span style={{ 
+                          color:'#9CA3AF', 
+                          fontSize:'0.75rem', 
+                          flexShrink:0 
+                        }}>
+                          {fmt(h.date)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>}
+            </Card>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Sections supplémentaires en accordéon sur mobile, en onglets sur desktop */}
-      {isMobile ? (
-        // Version mobile avec accordéon
-        <div style={{ marginTop: '1rem' }}>
-          <h3 style={{ 
-            fontSize: '1.1rem', 
-            color: '#1E293B', 
-            marginBottom: '1rem',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem'
-          }}>
-            <span>📋</span> Détails du dossier
-          </h3>
-
-          {/* Allergies Accordéon */}
-          <Card 
-            icon="⚠️" 
-            title={`Allergies (${allergies.length})`} 
-            accent="#F59E0B"
-            collapsible
-            isOpen={openAccordions.allergies}
-            onToggle={() => toggleAccordion('allergies')}
-          >
-            {allergies.length === 0 ? (
-              <Empty msg="Aucune allergie enregistrée" />
-            ) : (
-              <div style={{ display:'flex', flexDirection:'column', gap:'1rem' }}>
+      {/* ═══ ALLERGIES RESPONSIVE ═══ */}
+      {activeSection === 'allergies' && (
+        <Card icon="⚠️" title="Allergies" badge={allergies.length} accent="#F59E0B">
+          {allergies.length === 0
+            ? <Empty msg="Aucune allergie enregistrée" />
+            : <div style={{ display:'flex', flexDirection:'column', gap:'1rem' }}>
                 {allergies.map((a,i) => {
                   const c = SEVERITY_COLORS[a.severity] || SEVERITY_COLORS.modérée;
                   return (
@@ -627,460 +596,80 @@ const PatientMedicalDossier = ({ user }) => {
                       </div>
                       <div style={{ 
                         display:'grid', 
-                        gridTemplateColumns:'1fr', 
+                        gridTemplateColumns:'repeat(auto-fit, minmax(200px, 1fr))', 
                         gap:'0.3rem' 
                       }}>
-                        <Row label="Type" value={a.type} />
+                        <Row label="Type"            value={a.type} />
                         <Row label="Diagnostiquée le" value={fmt(a.diagnosedDate)} />
-                        {a.symptoms && <Row label="Symptômes" value={a.symptoms} />}
+                        {a.symptoms     && <Row label="Symptômes"      value={a.symptoms} />}
                         {a.reactionTime && <Row label="Temps de réaction" value={a.reactionTime} />}
-                        {a.notes && <Row label="Notes" value={a.notes} />}
+                        {a.notes && (
+                          <div style={{ gridColumn:'1/-1' }}>
+                            <Row label="Notes" value={a.notes} />
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
                 })}
-              </div>
-            )}
-          </Card>
+              </div>}
+        </Card>
+      )}
 
-          {/* Traitements Accordéon */}
-          <Card 
-            icon="💊" 
-            title={`Traitements (${activeTreatments.length})`} 
-            accent="#8B5CF6"
-            collapsible
-            isOpen={openAccordions.treatments}
-            onToggle={() => toggleAccordion('treatments')}
-          >
-            {treatments.length === 0 ? (
-              <Empty msg="Aucun traitement enregistré" />
-            ) : (
-              treatments.map((t,i) => (
-                <div key={t._id||i} style={{
-                  background:'#F9FAFB',
-                  borderRadius:8,
-                  padding:'0.85rem 1rem',
-                  marginBottom:'0.5rem',
-                  border:'1px solid #E5E7EB'
+      {/* ═══ TRAITEMENTS RESPONSIVE ═══ */}
+      {activeSection === 'treatments' && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'1rem' }}>
+          {treatments.length === 0
+            ? <Card icon="💊" title="Traitements" accent="#8B5CF6">
+                <Empty msg="Aucun traitement enregistré" />
+              </Card>
+            : treatments.map((t,i) => (
+              <Card key={t._id||i}
+                icon={t.active !== false ? '💊' : '⛔'}
+                title={t.medicationName}
+                badge={t.active !== false ? 'En cours' : 'Arrêté'}
+                accent={t.active !== false ? '#8B5CF6' : '#9CA3AF'}>
+                <div style={{ 
+                  display:'grid', 
+                  gridTemplateColumns:'repeat(auto-fit, minmax(200px, 1fr))', 
+                  gap:'0.3rem' 
                 }}>
-                  <div style={{ 
-                    display:'flex', 
-                    justifyContent:'space-between',
-                    alignItems:'center',
-                    marginBottom:'0.5rem'
-                  }}>
-                    <span style={{ fontWeight:700, color:'#1F2937' }}>
-                      {t.medicationName}
-                    </span>
-                    <Tag 
-                      label={t.active !== false ? 'En cours' : 'Arrêté'} 
-                      color={t.active !== false ? '#8B5CF6' : '#9CA3AF'} 
-                    />
-                  </div>
-                  <Row label="Posologie" value={t.dosage} />
-                  <Row label="Fréquence" value={t.frequency} />
-                  <Row label="Début" value={fmt(t.startDate)} />
-                  {t.endDate && <Row label="Fin" value={fmt(t.endDate)} />}
+                  {t.genericName  && <Row label="Nom générique" value={t.genericName} />}
+                  <Row label="Posologie"   value={t.dosage} />
+                  <Row label="Fréquence"   value={t.frequency} />
+                  <Row label="Voie"        value={t.route} />
+                  <Row label="Début"       value={fmt(t.startDate)} />
+                  <Row label="Fin prévue"  value={t.endDate ? fmt(t.endDate) : 'Indéterminée'} />
+                  {t.reason       && <Row label="Indication"   value={t.reason} />}
+                  {t.instructions && <div style={{ gridColumn:'1/-1' }}><Row label="Instructions"    value={t.instructions} /></div>}
+                  {t.sideEffects  && <div style={{ gridColumn:'1/-1' }}><Row label="Effets secondaires" value={t.sideEffects} /></div>}
                 </div>
-              ))
-            )}
-          </Card>
-
-          {/* Vaccinations Accordéon */}
-          <Card 
-            icon="💉" 
-            title={`Vaccinations (${vaccinations.length})`} 
-            accent="#10B981"
-            collapsible
-            isOpen={openAccordions.vaccinations}
-            onToggle={() => toggleAccordion('vaccinations')}
-          >
-            {vaccinations.length === 0 ? (
-              <Empty msg="Aucune vaccination enregistrée" />
-            ) : (
-              vaccinations.map((v,i) => {
-                const overdue = v.nextDueDate && new Date(v.nextDueDate) < new Date();
-                return (
-                  <div key={v._id||i} style={{
-                    background: overdue ? '#FEF2F2' : '#F0FDF4',
-                    border:`1px solid ${overdue ? '#FCA5A5' : '#BBF7D0'}`,
-                    borderRadius:8,
-                    padding:'0.85rem 1rem',
-                    marginBottom:'0.5rem'
-                  }}>
-                    <div style={{ 
-                      display:'flex', 
-                      justifyContent:'space-between',
-                      alignItems:'center',
-                      marginBottom:'0.5rem'
-                    }}>
-                      <span style={{ fontWeight:700, color:'#1F2937' }}>
-                        {v.vaccineName}
-                      </span>
-                      {overdue && (
-                        <span style={{ 
-                          background:'#EF4444', 
-                          color:'#fff', 
-                          borderRadius:20,
-                          padding:'0.18rem 0.6rem', 
-                          fontSize:'0.7rem', 
-                          fontWeight:700
-                        }}>
-                          ⚠️ RETARD
-                        </span>
-                      )}
-                    </div>
-                    <Row label="Date" value={fmt(v.date)} />
-                    {v.nextDueDate && (
-                      <Row label="Rappel" value={fmt(v.nextDueDate)} />
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </Card>
-
-          {/* Signes vitaux Accordéon */}
-          <Card 
-            icon="❤️" 
-            title={`Signes vitaux (${vitalSigns.length})`} 
-            accent="#EF4444"
-            collapsible
-            isOpen={openAccordions.vitals}
-            onToggle={() => toggleAccordion('vitals')}
-          >
-            {vitalSigns.length === 0 ? (
-              <Empty msg="Aucune mesure enregistrée" />
-            ) : (
-              <div className="responsive-table">
-                <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'0.8rem' }}>
-                  <thead>
-                    <tr style={{ background:'#F9FAFB' }}>
-                      <th style={{ padding:'0.55rem 0.75rem', textAlign:'left' }}>Date</th>
-                      <th style={{ padding:'0.55rem 0.75rem', textAlign:'left' }}>TA</th>
-                      <th style={{ padding:'0.55rem 0.75rem', textAlign:'left' }}>FC</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {vitalSigns.slice(0,5).map((vs,i) => (
-                      <tr key={vs._id||i}>
-                        <td style={{ padding:'0.55rem 0.75rem' }}>{fmt(vs.date)}</td>
-                        <td style={{ padding:'0.55rem 0.75rem' }}>
-                          {vs.bloodPressure?.systolic
-                            ? `${vs.bloodPressure.systolic}/${vs.bloodPressure.diastolic}`
-                            : '—'}
-                        </td>
-                        <td style={{ padding:'0.55rem 0.75rem' }}>{vs.heartRate || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
-
-          {/* Historique Accordéon */}
-          <Card 
-            icon="📋" 
-            title={`Historique (${medicalHistory.length})`} 
-            accent="#0EA5E9"
-            collapsible
-            isOpen={openAccordions.history}
-            onToggle={() => toggleAccordion('history')}
-          >
-            {medicalHistory.length === 0 ? (
-              <Empty msg="Aucun antécédent médical enregistré" />
-            ) : (
-              medicalHistory.slice(0,5).map((h,i) => (
-                <div key={h._id||i} style={{
-                  background:'#F9FAFB',
-                  border:'1px solid #E5E7EB',
-                  borderRadius:8,
-                  padding:'0.85rem 1rem',
-                  marginBottom:'0.5rem'
-                }}>
-                  <div style={{ 
-                    display:'flex', 
-                    justifyContent:'space-between',
-                    marginBottom:'0.25rem'
-                  }}>
-                    <span style={{ fontWeight:700, color:'#1F2937' }}>
-                      {h.title}
-                    </span>
-                    <span style={{ color:'#9CA3AF', fontSize:'0.75rem' }}>
-                      {fmt(h.date)}
-                    </span>
-                  </div>
-                  {h.description && (
-                    <p style={{ margin:'0.25rem 0 0', color:'#6B7280', fontSize:'0.8rem' }}>
-                      {h.description}
-                    </p>
-                  )}
-                </div>
-              ))
-            )}
-          </Card>
+              </Card>
+            ))}
         </div>
-      ) : (
-        // Version desktop avec onglets
-        <>
-          {/* ═══ ALLERGIES ═══ */}
-          {activeSection === 'allergies' && (
-            <Card icon="⚠️" title="Allergies" badge={allergies.length} accent="#F59E0B">
-              {allergies.length === 0
-                ? <Empty msg="Aucune allergie enregistrée" />
-                : <div style={{ display:'flex', flexDirection:'column', gap:'1rem' }}>
-                    {allergies.map((a,i) => {
-                      const c = SEVERITY_COLORS[a.severity] || SEVERITY_COLORS.modérée;
-                      return (
-                        <div key={a._id||i} style={{
-                          background:c.bg, 
-                          border:`1px solid ${c.border}`, 
-                          borderRadius:10, 
-                          padding:'1rem',
-                        }}>
-                          <div style={{ 
-                            display:'flex', 
-                            justifyContent:'space-between', 
-                            alignItems:'center', 
-                            marginBottom:'0.6rem',
-                            flexWrap:'wrap',
-                            gap:'0.5rem'
-                          }}>
-                            <span style={{ 
-                              fontWeight:700, 
-                              color:c.text, 
-                              fontSize:'0.95rem' 
-                            }}>
-                              {ALLERGY_ICONS[a.type]||'⚠️'} {a.name}
-                            </span>
-                            <span style={{ 
-                              background:c.text, 
-                              color:c.bg, 
-                              borderRadius:20,
-                              padding:'0.18rem 0.65rem', 
-                              fontSize:'0.72rem', 
-                              fontWeight:700,
-                              whiteSpace:'nowrap'
-                            }}>
-                              {a.severity?.toUpperCase()}
-                            </span>
-                          </div>
-                          <div style={{ 
-                            display:'grid', 
-                            gridTemplateColumns:'repeat(auto-fit, minmax(200px, 1fr))', 
-                            gap:'0.3rem' 
-                          }}>
-                            <Row label="Type"            value={a.type} />
-                            <Row label="Diagnostiquée le" value={fmt(a.diagnosedDate)} />
-                            {a.symptoms     && <Row label="Symptômes"      value={a.symptoms} />}
-                            {a.reactionTime && <Row label="Temps de réaction" value={a.reactionTime} />}
-                            {a.notes && (
-                              <div style={{ gridColumn:'1/-1' }}>
-                                <Row label="Notes" value={a.notes} />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>}
-            </Card>
-          )}
+      )}
 
-          {/* ═══ TRAITEMENTS ═══ */}
-          {activeSection === 'treatments' && (
-            <div style={{ display:'flex', flexDirection:'column', gap:'1rem' }}>
-              {treatments.length === 0
-                ? <Card icon="💊" title="Traitements" accent="#8B5CF6">
-                    <Empty msg="Aucun traitement enregistré" />
-                  </Card>
-                : treatments.map((t,i) => (
-                  <Card key={t._id||i}
-                    icon={t.active !== false ? '💊' : '⛔'}
-                    title={t.medicationName}
-                    badge={t.active !== false ? 'En cours' : 'Arrêté'}
-                    accent={t.active !== false ? '#8B5CF6' : '#9CA3AF'}>
-                    <div style={{ 
-                      display:'grid', 
-                      gridTemplateColumns:'repeat(auto-fit, minmax(200px, 1fr))', 
-                      gap:'0.3rem' 
+      {/* ═══ VACCINATIONS RESPONSIVE ═══ */}
+      {activeSection === 'vaccinations' && (
+        <Card icon="💉" title="Carnet de vaccination" badge={vaccinations.length} accent="#10B981">
+          {vaccinations.length === 0
+            ? <Empty msg="Aucune vaccination enregistrée" />
+            : <div style={{ display:'flex', flexDirection:'column', gap:'0.8rem' }}>
+                {vaccinations.map((v,i) => {
+                  const overdue = v.nextDueDate && new Date(v.nextDueDate) < new Date();
+                  return (
+                    <div key={v._id||i} style={{
+                      background: overdue ? '#FEF2F2' : '#F0FDF4',
+                      border:`1px solid ${overdue ? '#FCA5A5' : '#BBF7D0'}`,
+                      borderRadius:10, 
+                      padding:'1rem',
+                      display:'flex', 
+                      gap:'1rem', 
+                      alignItems:'flex-start',
+                      flexDirection:{ xs:'column', sm:'row' }
                     }}>
-                      {t.genericName  && <Row label="Nom générique" value={t.genericName} />}
-                      <Row label="Posologie"   value={t.dosage} />
-                      <Row label="Fréquence"   value={t.frequency} />
-                      <Row label="Voie"        value={t.route} />
-                      <Row label="Début"       value={fmt(t.startDate)} />
-                      <Row label="Fin prévue"  value={t.endDate ? fmt(t.endDate) : 'Indéterminée'} />
-                      {t.reason       && <Row label="Indication"   value={t.reason} />}
-                      {t.instructions && <div style={{ gridColumn:'1/-1' }}><Row label="Instructions"    value={t.instructions} /></div>}
-                      {t.sideEffects  && <div style={{ gridColumn:'1/-1' }}><Row label="Effets secondaires" value={t.sideEffects} /></div>}
-                    </div>
-                  </Card>
-                ))}
-            </div>
-          )}
-
-          {/* ═══ VACCINATIONS ═══ */}
-          {activeSection === 'vaccinations' && (
-            <Card icon="💉" title="Carnet de vaccination" badge={vaccinations.length} accent="#10B981">
-              {vaccinations.length === 0
-                ? <Empty msg="Aucune vaccination enregistrée" />
-                : <div style={{ display:'flex', flexDirection:'column', gap:'0.8rem' }}>
-                    {vaccinations.map((v,i) => {
-                      const overdue = v.nextDueDate && new Date(v.nextDueDate) < new Date();
-                      return (
-                        <div key={v._id||i} style={{
-                          background: overdue ? '#FEF2F2' : '#F0FDF4',
-                          border:`1px solid ${overdue ? '#FCA5A5' : '#BBF7D0'}`,
-                          borderRadius:10, 
-                          padding:'1rem',
-                          display:'flex', 
-                          gap:'1rem', 
-                          alignItems:'flex-start',
-                          flexDirection:{ xs:'column', sm:'row' }
-                        }}>
-                          <span style={{ fontSize:'1.4rem' }}>💉</span>
-                          <div style={{ flex:1, width:'100%' }}>
-                            <div style={{ 
-                              display:'flex', 
-                              justifyContent:'space-between', 
-                              alignItems:'center',
-                              flexWrap:'wrap',
-                              gap:'0.5rem',
-                              marginBottom:'0.5rem'
-                            }}>
-                              <span style={{ 
-                                fontWeight:700, 
-                                color:'#1F2937', 
-                                fontSize:'0.92rem' 
-                              }}>
-                                {v.vaccineName}
-                              </span>
-                              {overdue && (
-                                <span style={{ 
-                                  background:'#EF4444', 
-                                  color:'#fff', 
-                                  borderRadius:20,
-                                  padding:'0.18rem 0.6rem', 
-                                  fontSize:'0.7rem', 
-                                  fontWeight:700,
-                                  whiteSpace:'nowrap'
-                                }}>
-                                  ⚠️ RAPPEL EN RETARD
-                                </span>
-                              )}
-                            </div>
-                            <div style={{ 
-                              display:'grid', 
-                              gridTemplateColumns:'repeat(auto-fit, minmax(150px, 1fr))', 
-                              gap:'0.2rem' 
-                            }}>
-                              <Row label="Date" value={fmt(v.date)} />
-                              {v.nextDueDate && (
-                                <Row label="Prochain rappel"
-                                  value={<span style={{ color: overdue ? '#DC2626' : '#059669', fontWeight:600 }}>
-                                    {fmt(v.nextDueDate)}
-                                  </span>} />
-                              )}
-                              {v.brand       && <Row label="Marque"         value={v.brand} />}
-                              {v.lotNumber   && <Row label="N° lot"          value={v.lotNumber} />}
-                              {v.doseNumber  && v.totalDoses && (
-                                <Row label="Dose" value={`${v.doseNumber} / ${v.totalDoses}`} />
-                              )}
-                              {v.location    && <Row label="Lieu"            value={v.location} />}
-                              {v.reaction && v.reaction !== 'Aucune' &&
-                                <Row label="Réaction" value={v.reaction} />}
-                              {v.administeredByName &&
-                                <Row label="Administré par" value={v.administeredByName} />}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>}
-            </Card>
-          )}
-
-          {/* ═══ SIGNES VITAUX ═══ */}
-          {activeSection === 'vitals' && (
-            <Card icon="❤️" title="Historique des constantes vitales"
-              badge={vitalSigns.length} accent="#EF4444">
-              {vitalSigns.length === 0
-                ? <Empty msg="Aucune mesure enregistrée" />
-                : <div className="responsive-table" style={{ overflowX:'auto' }}>
-                    <table style={{ 
-                      width:'100%', 
-                      borderCollapse:'collapse', 
-                      fontSize:'0.8rem',
-                      minWidth:'600px'
-                    }}>
-                      <thead>
-                        <tr style={{ background:'#F9FAFB' }}>
-                          {['Date','TA (mmHg)','FC (bpm)','Temp (°C)','SpO₂ (%)','Poids (kg)','Taille (cm)','IMC','Glycémie (g/L)']
-                            .map(h => (
-                            <th key={h} style={{ 
-                              padding:'0.55rem 0.75rem', 
-                              textAlign:'left',
-                              color:'#6B7280', 
-                              fontWeight:600, 
-                              whiteSpace:'nowrap',
-                              borderBottom:'2px solid #E5E7EB' 
-                            }}>{h}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {vitalSigns.map((vs,i) => (
-                          <tr key={vs._id||i} style={{
-                            background: i%2===0 ? '#fff' : '#FAFAFA',
-                            borderBottom:'1px solid #F3F4F6',
-                          }}>
-                            <td style={{ 
-                              padding:'0.55rem 0.75rem', 
-                              fontWeight:600, 
-                              color:'#374151', 
-                              whiteSpace:'nowrap' 
-                            }}>
-                              {fmt(vs.date)}
-                            </td>
-                            <td style={{ padding:'0.55rem 0.75rem' }}>
-                              {vs.bloodPressure?.systolic
-                                ? `${vs.bloodPressure.systolic}/${vs.bloodPressure.diastolic}` : '—'}
-                            </td>
-                            <td style={{ padding:'0.55rem 0.75rem' }}>{vs.heartRate        ||'—'}</td>
-                            <td style={{ padding:'0.55rem 0.75rem' }}>{vs.temperature      ||'—'}</td>
-                            <td style={{ padding:'0.55rem 0.75rem' }}>{vs.oxygenSaturation ||'—'}</td>
-                            <td style={{ padding:'0.55rem 0.75rem' }}>{vs.weight           ||'—'}</td>
-                            <td style={{ padding:'0.55rem 0.75rem' }}>{vs.height           ||'—'}</td>
-                            <td style={{ padding:'0.55rem 0.75rem' }}>{vs.bmi ? vs.bmi.toFixed(1) : '—'}</td>
-                            <td style={{ padding:'0.55rem 0.75rem' }}>{vs.bloodSugar       ||'—'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>}
-            </Card>
-          )}
-
-          {/* ═══ HISTORIQUE MÉDICAL ═══ */}
-          {activeSection === 'history' && (
-            <Card icon="📋" title="Historique médical" badge={medicalHistory.length} accent="#0EA5E9">
-              {medicalHistory.length === 0
-                ? <Empty msg="Aucun antécédent médical enregistré" />
-                : <div style={{ display:'flex', flexDirection:'column', gap:'0.8rem' }}>
-                    {[...medicalHistory]
-                      .sort((a,b) => new Date(b.date) - new Date(a.date))
-                      .map((h,i) => (
-                      <div key={h._id||i} style={{
-                        background:'#F9FAFB', 
-                        border:'1px solid #E5E7EB',
-                        borderLeft:`4px solid ${
-                          h.severity==='sévère' ? '#EF4444'
-                          : h.severity==='modérée' ? '#F59E0B' : '#3B82F6'}`,
-                        borderRadius:'0 10px 10px 0', 
-                        padding:'1rem',
-                      }}>
+                      <span style={{ fontSize:'1.4rem' }}>💉</span>
+                      <div style={{ flex:1, width:'100%' }}>
                         <div style={{ 
                           display:'flex', 
                           justifyContent:'space-between', 
@@ -1094,42 +683,179 @@ const PatientMedicalDossier = ({ user }) => {
                             color:'#1F2937', 
                             fontSize:'0.92rem' 
                           }}>
-                            {HISTORY_ICONS[h.type]||'📌'} {h.title}
+                            {v.vaccineName}
                           </span>
-                          <span style={{ 
-                            color:'#9CA3AF', 
-                            fontSize:'0.78rem' 
-                          }}>{fmt(h.date)}</span>
-                        </div>
-                        {h.description && (
-                          <p style={{ 
-                            margin:'0 0 0.5rem 0', 
-                            color:'#4B5563', 
-                            fontSize:'0.85rem', 
-                            lineHeight:1.5 
-                          }}>
-                            {h.description}
-                          </p>
-                        )}
-                        <div style={{ 
-                          display:'flex', 
-                          gap:'0.45rem', 
-                          flexWrap:'wrap' 
-                        }}>
-                          {h.type     && <Tag label={h.type} color="#6B7280" />}
-                          {h.severity && (
-                            <Tag label={h.severity}
-                              color={h.severity==='sévère' ? '#DC2626'
-                                    : h.severity==='modérée' ? '#D97706' : '#059669'} />
+                          {overdue && (
+                            <span style={{ 
+                              background:'#EF4444', 
+                              color:'#fff', 
+                              borderRadius:20,
+                              padding:'0.18rem 0.6rem', 
+                              fontSize:'0.7rem', 
+                              fontWeight:700,
+                              whiteSpace:'nowrap'
+                            }}>
+                              ⚠️ RAPPEL EN RETARD
+                            </span>
                           )}
-                          {h.location && <Tag label={`📍 ${h.location}`} color="#0EA5E9" />}
+                        </div>
+                        <div style={{ 
+                          display:'grid', 
+                          gridTemplateColumns:'repeat(auto-fit, minmax(150px, 1fr))', 
+                          gap:'0.2rem' 
+                        }}>
+                          <Row label="Date" value={fmt(v.date)} />
+                          {v.nextDueDate && (
+                            <Row label="Prochain rappel"
+                              value={<span style={{ color: overdue ? '#DC2626' : '#059669', fontWeight:600 }}>
+                                {fmt(v.nextDueDate)}
+                              </span>} />
+                          )}
+                          {v.brand       && <Row label="Marque"         value={v.brand} />}
+                          {v.lotNumber   && <Row label="N° lot"          value={v.lotNumber} />}
+                          {v.doseNumber  && v.totalDoses && (
+                            <Row label="Dose" value={`${v.doseNumber} / ${v.totalDoses}`} />
+                          )}
+                          {v.location    && <Row label="Lieu"            value={v.location} />}
+                          {v.reaction && v.reaction !== 'Aucune' &&
+                            <Row label="Réaction" value={v.reaction} />}
+                          {v.administeredByName &&
+                            <Row label="Administré par" value={v.administeredByName} />}
                         </div>
                       </div>
+                    </div>
+                  );
+                })}
+              </div>}
+        </Card>
+      )}
+
+      {/* ═══ SIGNES VITAUX RESPONSIVE ═══ */}
+      {activeSection === 'vitals' && (
+        <Card icon="❤️" title="Historique des constantes vitales"
+          badge={vitalSigns.length} accent="#EF4444">
+          {vitalSigns.length === 0
+            ? <Empty msg="Aucune mesure enregistrée" />
+            : <div className="responsive-table" style={{ overflowX:'auto' }}>
+                <table style={{ 
+                  width:'100%', 
+                  borderCollapse:'collapse', 
+                  fontSize:'0.8rem',
+                  minWidth:'600px'
+                }}>
+                  <thead>
+                    <tr style={{ background:'#F9FAFB' }}>
+                      {['Date','TA (mmHg)','FC (bpm)','Temp (°C)','SpO₂ (%)','Poids (kg)','Taille (cm)','IMC','Glycémie (g/L)']
+                        .map(h => (
+                        <th key={h} style={{ 
+                          padding:'0.55rem 0.75rem', 
+                          textAlign:'left',
+                          color:'#6B7280', 
+                          fontWeight:600, 
+                          whiteSpace:'nowrap',
+                          borderBottom:'2px solid #E5E7EB' 
+                        }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {vitalSigns.map((vs,i) => (
+                      <tr key={vs._id||i} style={{
+                        background: i%2===0 ? '#fff' : '#FAFAFA',
+                        borderBottom:'1px solid #F3F4F6',
+                      }}>
+                        <td style={{ 
+                          padding:'0.55rem 0.75rem', 
+                          fontWeight:600, 
+                          color:'#374151', 
+                          whiteSpace:'nowrap' 
+                        }}>
+                          {fmt(vs.date)}
+                        </td>
+                        <td style={{ padding:'0.55rem 0.75rem' }}>
+                          {vs.bloodPressure?.systolic
+                            ? `${vs.bloodPressure.systolic}/${vs.bloodPressure.diastolic}` : '—'}
+                        </td>
+                        <td style={{ padding:'0.55rem 0.75rem' }}>{vs.heartRate        ||'—'}</td>
+                        <td style={{ padding:'0.55rem 0.75rem' }}>{vs.temperature      ||'—'}</td>
+                        <td style={{ padding:'0.55rem 0.75rem' }}>{vs.oxygenSaturation ||'—'}</td>
+                        <td style={{ padding:'0.55rem 0.75rem' }}>{vs.weight           ||'—'}</td>
+                        <td style={{ padding:'0.55rem 0.75rem' }}>{vs.height           ||'—'}</td>
+                        <td style={{ padding:'0.55rem 0.75rem' }}>{vs.bmi ? vs.bmi.toFixed(1) : '—'}</td>
+                        <td style={{ padding:'0.55rem 0.75rem' }}>{vs.bloodSugar       ||'—'}</td>
+                      </tr>
                     ))}
-                  </div>}
-            </Card>
-          )}
-        </>
+                  </tbody>
+                </table>
+              </div>}
+        </Card>
+      )}
+
+      {/* ═══ HISTORIQUE MÉDICAL RESPONSIVE ═══ */}
+      {activeSection === 'history' && (
+        <Card icon="📋" title="Historique médical" badge={medicalHistory.length} accent="#0EA5E9">
+          {medicalHistory.length === 0
+            ? <Empty msg="Aucun antécédent médical enregistré" />
+            : <div style={{ display:'flex', flexDirection:'column', gap:'0.8rem' }}>
+                {[...medicalHistory]
+                  .sort((a,b) => new Date(b.date) - new Date(a.date))
+                  .map((h,i) => (
+                  <div key={h._id||i} style={{
+                    background:'#F9FAFB', 
+                    border:'1px solid #E5E7EB',
+                    borderLeft:`4px solid ${
+                      h.severity==='sévère' ? '#EF4444'
+                      : h.severity==='modérée' ? '#F59E0B' : '#3B82F6'}`,
+                    borderRadius:'0 10px 10px 0', 
+                    padding:'1rem',
+                  }}>
+                    <div style={{ 
+                      display:'flex', 
+                      justifyContent:'space-between', 
+                      alignItems:'center',
+                      flexWrap:'wrap',
+                      gap:'0.5rem',
+                      marginBottom:'0.5rem'
+                    }}>
+                      <span style={{ 
+                        fontWeight:700, 
+                        color:'#1F2937', 
+                        fontSize:'0.92rem' 
+                      }}>
+                        {HISTORY_ICONS[h.type]||'📌'} {h.title}
+                      </span>
+                      <span style={{ 
+                        color:'#9CA3AF', 
+                        fontSize:'0.78rem' 
+                      }}>{fmt(h.date)}</span>
+                    </div>
+                    {h.description && (
+                      <p style={{ 
+                        margin:'0 0 0.5rem 0', 
+                        color:'#4B5563', 
+                        fontSize:'0.85rem', 
+                        lineHeight:1.5 
+                      }}>
+                        {h.description}
+                      </p>
+                    )}
+                    <div style={{ 
+                      display:'flex', 
+                      gap:'0.45rem', 
+                      flexWrap:'wrap' 
+                    }}>
+                      {h.type     && <Tag label={h.type} color="#6B7280" />}
+                      {h.severity && (
+                        <Tag label={h.severity}
+                          color={h.severity==='sévère' ? '#DC2626'
+                                : h.severity==='modérée' ? '#D97706' : '#059669'} />
+                      )}
+                      {h.location && <Tag label={`📍 ${h.location}`} color="#0EA5E9" />}
+                    </div>
+                  </div>
+                ))}
+              </div>}
+        </Card>
       )}
     </div>
   );

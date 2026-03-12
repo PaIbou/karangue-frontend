@@ -1,1819 +1,1592 @@
-// PatientMessaging.js — Interface de messagerie patient, version professionnelle v3
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+// PatientCalling.js - VERSION WEB OPTIMISÉE (STYLE WHATSAPP WEB)
+// ⚠️ RÈGLE ABSOLUE : Ne jamais toucher à la section LOGIQUE (avant le return).
+
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
-import { useNotificationSound } from './useNotificationSound';
+import useWebRTCCall from './useWebRTCCall';
 
-// ─── Constantes ────────────────────────────────────────────────────────────────
-const API_BASE = `${API_BASE_URL}/messages`;
-const POLLING_INTERVAL = 5000;
-const TYPING_TIMEOUT = 2500;
-const MAX_ATTACHMENT_SIZE_MB = 10;
-
-// ─── Utilitaires ───────────────────────────────────────────────────────────────
-const getToken = () => localStorage.getItem('token');
-
-const getCurrentUserId = () => {
-  try {
-    const token = getToken();
-    if (!token) return null;
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    return payload.user?.id || payload.id || null;
-  } catch {
-    return null;
-  }
-};
-
-const formatTime = (dateStr) => {
-  if (!dateStr) return '';
-  try {
-    const date = new Date(dateStr);
-    const now = new Date();
-    const diffMs = now - date;
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-    if (diffDays === 0) return date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    if (diffDays === 1) return 'Hier';
-    if (diffDays < 7) return date.toLocaleDateString('fr-FR', { weekday: 'short' });
-    return date.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
-  } catch {
-    return '';
-  }
-};
-
-const formatFullTime = (dateStr) => {
-  if (!dateStr) return '';
-  try {
-    return new Date(dateStr).toLocaleString('fr-FR', {
-      day: '2-digit', month: 'short', year: 'numeric',
-      hour: '2-digit', minute: '2-digit'
-    });
-  } catch {
-    return '';
-  }
-};
-
-const formatFileSize = (bytes) => {
-  if (!bytes) return '0 B';
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return `${parseFloat((bytes / Math.pow(1024, i)).toFixed(1))} ${sizes[i]}`;
-};
-
-const getInitials = (firstname, lastname) =>
-  `${firstname?.charAt(0) || ''}${lastname?.charAt(0) || ''}`.toUpperCase() || '?';
-
-const getInitialsSingle = (name = '') => {
-  const parts = name.trim().split(/\s+/);
-  return (parts[0]?.charAt(0) || '') + (parts[1]?.charAt(0) || '');
-};
-
-const getFileIcon = (type, name) => {
-  if (type === 'image') return '🖼️';
-  const ext = name?.split('.').pop()?.toLowerCase();
-  const map = { pdf: '📄', doc: '📝', docx: '📝', xls: '📊', xlsx: '📊', zip: '🗜️', mp4: '🎬', mp3: '🎵' };
-  return map[ext] || '📎';
-};
-
-const groupMessagesByDate = (messages) => {
-  const groups = [];
-  let currentDate = null;
-  messages.forEach((msg) => {
-    const msgDate = msg.createdAt ? new Date(msg.createdAt).toDateString() : 'unknown';
-    if (msgDate !== currentDate) {
-      currentDate = msgDate;
-      groups.push({ type: 'separator', date: msg.createdAt, id: `sep-${msgDate}` });
-    }
-    groups.push({ type: 'message', data: msg, id: msg._id });
-  });
-  return groups;
-};
-
-const formatDateSeparator = (dateStr) => {
-  if (!dateStr) return '';
-  try {
-    const date = new Date(dateStr);
-    const now = new Date();
-    const diffDays = Math.floor((now - date) / (1000 * 60 * 60 * 24));
-    if (diffDays === 0) return "Aujourd'hui";
-    if (diffDays === 1) return 'Hier';
-    return date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-  } catch {
-    return '';
-  }
-};
-
-// ─── HTTP helpers ──────────────────────────────────────────────────────────────
-const apiGet = (path) =>
-  axios.get(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });
-
-const apiPost = (path, data, config = {}) =>
-  axios.post(`${API_BASE}${path}`, data, {
-    headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'application/json', ...config.headers },
-    ...config
-  });
-
-const apiPut = (path, data) =>
-  axios.put(`${API_BASE}${path}`, data, { headers: { Authorization: `Bearer ${getToken()}` } });
-
-// ─── Composant MessageBubble ───────────────────────────────────────────────────
-const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName }) => {
-  const [showActions, setShowActions] = useState(false);
-  const [showTimestamp, setShowTimestamp] = useState(false);
-
-  return (
-    <div
-      className={`pm-msg-row ${isOwn ? 'pm-msg-row--own' : 'pm-msg-row--other'}`}
-      onMouseEnter={() => setShowActions(true)}
-      onMouseLeave={() => { setShowActions(false); setShowTimestamp(false); }}
-    >
-      {!isOwn && (
-        <div className="pm-msg-avatar" title={doctorName}>
-          {getInitialsSingle(doctorName).toUpperCase() || 'Dr'}
-        </div>
-      )}
-
-      <div className="pm-msg-column">
-        {message.replyTo && (
-          <div className="pm-msg-reply-preview">
-            <div className="pm-msg-reply-bar" />
-            <div className="pm-msg-reply-content">
-              <span className="pm-msg-reply-author">
-                {message.replyTo.sender?._id === getCurrentUserId() ? 'Vous' : doctorName}
-              </span>
-              <span className="pm-msg-reply-text">
-                {message.replyTo.content?.substring(0, 80) || 'Pièce jointe'}
-                {(message.replyTo.content?.length || 0) > 80 ? '...' : ''}
-              </span>
-            </div>
-          </div>
-        )}
-
-        <div className={`pm-msg-bubble ${isOwn ? 'pm-msg-bubble--own' : 'pm-msg-bubble--other'} ${message._isOptimistic ? 'pm-msg-bubble--pending' : ''}`}>
-          {message.content && (
-            <p className="pm-msg-text">{message.content}</p>
-          )}
-
-          {message.attachments?.length > 0 && (
-            <div className="pm-msg-attachments">
-              {message.attachments.map((att, i) => (
-                <a
-                  key={att._id || i}
-                  href={att.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`pm-msg-attachment ${att.type === 'image' ? 'pm-msg-attachment--image' : ''}`}
-                >
-                  {att.type === 'image' ? (
-                    <img src={att.url} alt={att.originalName} className="pm-msg-attachment-img" loading="lazy" />
-                  ) : (
-                    <>
-                      <span className="pm-msg-attachment-icon">{getFileIcon(att.type, att.originalName)}</span>
-                      <div className="pm-msg-attachment-info">
-                        <span className="pm-msg-attachment-name">{att.originalName}</span>
-                        <span className="pm-msg-attachment-size">{formatFileSize(att.size)}</span>
-                      </div>
-                    </>
-                  )}
-                </a>
-              ))}
-            </div>
-          )}
-
-          <div className="pm-msg-meta" onClick={() => setShowTimestamp(p => !p)}>
-            {message._isOptimistic && <span className="pm-msg-sending">⏳</span>}
-            {!message._isOptimistic && (
-              <span className="pm-msg-time" title={formatFullTime(message.createdAt)}>
-                {formatTime(message.createdAt)}
-              </span>
-            )}
-            {isOwn && !message._isOptimistic && (
-              <span className={`pm-msg-status ${message.readBy?.length > 1 ? 'pm-msg-status--read' : ''}`}>
-                {message.readBy?.length > 1 ? '✓✓' : '✓'}
-              </span>
-            )}
-          </div>
-
-          {showTimestamp && (
-            <div className="pm-msg-full-ts">{formatFullTime(message.createdAt)}</div>
-          )}
-        </div>
-
-        {showActions && (
-          <div className={`pm-msg-actions ${isOwn ? 'pm-msg-actions--own' : 'pm-msg-actions--other'}`}>
-            <button
-              className="pm-msg-action-btn"
-              onClick={() => onReply(message)}
-              title="Répondre"
-            >
-              ↩
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+const api = axios.create({ baseURL: `${API_BASE_URL}` });
+api.interceptors.request.use(cfg => {
+  const token = localStorage.getItem('token');
+  if (token) cfg.headers.Authorization = `Bearer ${token}`;
+  return cfg;
 });
 
-// ─── TypingIndicator ──────────────────────────────────────────────────────────
-const TypingIndicator = ({ doctorName }) => (
-  <div className="pm-typing">
-    <div className="pm-typing-bubble">
-      <span /><span /><span />
-    </div>
-    <span className="pm-typing-label">{doctorName} est en train d'écrire...</span>
-  </div>
-);
+const CALL_TIMEOUT_SEC = 60;
 
-// ─── AttachmentPreview ────────────────────────────────────────────────────────
-const AttachmentPreview = ({ files, onRemove }) => {
-  if (!files.length) return null;
-  return (
-    <div className="pm-attach-bar">
-      {files.map((f, i) => (
-        <div key={`${f.name}-${i}`} className="pm-attach-chip">
-          <span>{getFileIcon(null, f.name)}</span>
-          <span className="pm-attach-chip-name">{f.name}</span>
-          <span className="pm-attach-chip-size">({formatFileSize(f.size)})</span>
-          <button className="pm-attach-chip-remove" onClick={() => onRemove(i)} title="Retirer">✕</button>
-        </div>
-      ))}
-    </div>
-  );
-};
+const PatientCalling = ({ setActiveTab = null }) => {
+  const hook = useWebRTCCall();
+  const {
+    callStatus, setCallStatus,
+    isVideoEnabled, isAudioEnabled,
+    error, setError,
+    callDuration,
+    localVideoRef, remoteVideoRef,
+    socketRef, peerConnectionRef,
+    localStreamRef, remoteStreamRef,
+    onMessageRef,
+    initSocket, getLocalStream,
+    createPeerConnection, sendMessage,
+    toggleVideo, toggleAudio,
+    cleanupCall, endCallAndNotify, formatDuration,
+    iceDebug
+  } = hook;
 
-// ─── ReplyBar ─────────────────────────────────────────────────────────────────
-const ReplyBar = ({ message, onCancel, currentUserId, doctorName }) => {
-  if (!message) return null;
-  const author = message.sender?._id === currentUserId ? 'Vous' : doctorName;
-  return (
-    <div className="pm-reply-bar">
-      <div className="pm-reply-line" />
-      <div className="pm-reply-content">
-        <span className="pm-reply-author">{author}</span>
-        <span className="pm-reply-text">
-          {message.content?.substring(0, 80) || 'Pièce jointe'}
-        </span>
-      </div>
-      <button className="pm-reply-cancel" onClick={onCancel}>✕</button>
-    </div>
-  );
-};
+  const [appointments,  setAppointments]  = useState([]);
+  const [isLoading,     setIsLoading]     = useState(true);
+  const [currentCall,   setCurrentCall]   = useState(null);
+  const [callSummary,   setCallSummary]   = useState(null);
+  const [waitStep,      setWaitStep]      = useState(0);
+  const [timeoutPct,    setTimeoutPct]    = useState(100);
+  const [panel,         setPanel]         = useState(null); // null | 'chat'
+  const [chatMessages,  setChatMessages]  = useState([]);
+  const [chatInput,     setChatInput]     = useState('');
+  const [unread,        setUnread]        = useState(0);
+  const [keyboardOpen,  setKeyboardOpen]  = useState(false);
+  
+  // --- NOUVEAUX ÉTATS POUR LE CHAT ---
+  const [messageStatus, setMessageStatus] = useState({}); // Ex: { 'msg-id': 'read' }
+  const [isTyping, setIsTyping] = useState(false);
+  // ------------------------------------
 
-// ─── EmptyChat ─────────────────────────────────────────────────────────────────
-const EmptyChat = () => (
-  <div className="pm-empty">
-    <div className="pm-empty-icon">
-      <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="32" cy="20" r="12" stroke="currentColor" strokeWidth="1.5" fill="none" opacity="0.4" />
-        <path d="M12 54c0-11 8.95-20 20-20s20 9 20 20" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity="0.4" />
-        <circle cx="32" cy="20" r="5" fill="currentColor" opacity="0.2" />
-      </svg>
-    </div>
-    <h3 className="pm-empty-title">Votre Espace Médical</h3>
-    <p className="pm-empty-sub">
-      Sélectionnez un médecin dans la liste pour consulter ou démarrer un échange sécurisé.
-    </p>
-    <div className="pm-empty-hints">
-      <div className="pm-hint">🔒 <span>Messages chiffrés et confidentiels</span></div>
-      <div className="pm-hint">📋 <span>Partagez vos résultats et ordonnances</span></div>
-      <div className="pm-hint">❓ <span>Posez vos questions médicales</span></div>
-    </div>
-  </div>
-);
+  const chatEndRef    = useRef(null);
+  const chatInputRef  = useRef(null);
 
-// ─── NoDoctorState ────────────────────────────────────────────────────────────
-const NoDoctorState = () => (
-  <div className="pm-empty">
-    <div className="pm-empty-icon" style={{ opacity: 0.4 }}>📭</div>
-    <h3 className="pm-empty-title">Aucun médecin disponible</h3>
-    <p className="pm-empty-sub">Vous n'avez pas encore de conversation médicale. Prenez rendez-vous pour commencer un échange.</p>
-  </div>
-);
-
-// ─── Composant principal PatientMessaging ─────────────────────────────────────
-const PatientMessaging = () => {
-  // État conversations
-  const [conversations, setConversations] = useState([]);
-  const [selectedConv, setSelectedConv] = useState(null);
-  const [messages, setMessages] = useState([]);
-
-  // État UI
-  const [isLoadingConvs, setIsLoadingConvs] = useState(true);
-  const [isLoadingMsgs, setIsLoadingMsgs] = useState(false);
-  const [isSending, setIsSending] = useState(false);
-  const [theme, setTheme] = useState(() => localStorage.getItem('pm_theme') || 'light');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-
-  // État message
-  const [newMessage, setNewMessage] = useState('');
-  const [attachments, setAttachments] = useState([]);
-  const [replyTo, setReplyTo] = useState(null);
-  const [isTypingLocal, setIsTypingLocal] = useState(false);
-
-  // Notifications
-  const [toasts, setToasts] = useState([]);
-  const [connectionStatus, setConnectionStatus] = useState('connected');
-
-  // Refs
-  const messagesEndRef = useRef(null);
-  const fileInputRef = useRef(null);
-  const textareaRef = useRef(null);
-  const typingTimeoutRef = useRef(null);
-  const pollingRef = useRef(null);
-  const prevConvMsgRef = useRef({});
-  const currentUserIdRef = useRef(getCurrentUserId());
-
-  const { playSentSound, playReceivedSound, playErrorSound, toggleMute, isMuted } = useNotificationSound();
-
-  // ── Toasts ──────────────────────────────────────────────────────────────────
-  const addToast = useCallback((msg, type = 'info', duration = 3500) => {
-    const id = Date.now();
-    setToasts(p => [...p, { id, msg, type }]);
-    setTimeout(() => setToasts(p => p.filter(t => t.id !== id)), duration);
-  }, []);
-
-  // ── Thème ───────────────────────────────────────────────────────────────────
-  useEffect(() => {
-    document.documentElement.setAttribute('data-pm-theme', theme);
-    localStorage.setItem('pm_theme', theme);
-  }, [theme]);
-
-  // ── Scroll ──────────────────────────────────────────────────────────────────
-  const scrollToBottom = useCallback((behavior = 'smooth') => {
-    setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior }), 50);
-  }, []);
-
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages, scrollToBottom]);
-
-  // ── Auto-resize textarea ────────────────────────────────────────────────────
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-  }, [newMessage]);
-
-  // ── API: Conversations ──────────────────────────────────────────────────────
-  const fetchConversations = useCallback(async (silent = false) => {
-    try {
-      if (!silent) setIsLoadingConvs(true);
-      const res = await apiGet('/conversations');
-      const raw = Array.isArray(res.data) ? res.data : [];
-      const data = raw.map(c => ({
-        ...c,
-        doctorId: c.user?._id || c.doctorId,
-      }));
-      setConversations(data);
-      setConnectionStatus('connected');
-    } catch (err) {
-      console.error('fetchConversations:', err);
-      setConnectionStatus('error');
-      if (!silent) addToast('Erreur de connexion au serveur', 'error');
-    } finally {
-      if (!silent) setIsLoadingConvs(false);
+  // ✅ Drag & drop self view
+  const selfViewRef     = useRef(null);
+  const dragState       = useRef({ dragging: false, startX: 0, startY: 0, origRight: 0, origBottom: 0 });
+  
+  // Détection du type d'appareil
+  const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
+  const [orientation, setOrientation] = useState(window.innerHeight > window.innerWidth ? 'portrait' : 'landscape');
+  
+  // Position adaptative de la self-view
+  const [selfPos, setSelfPos] = useState(() => {
+    if (window.innerWidth <= 768) {
+      return { right: 12, bottom: window.innerHeight > window.innerWidth ? 100 : 60 };
+    } else {
+      // Desktop : position plus haute pour laisser de l'espace
+      return { right: 24, bottom: 140 };
     }
-  }, [addToast]);
+  });
+  
+  const timeoutRef      = useRef(null);
+  const progressRef     = useRef(null);
+  const candidateCountRef = useRef(0);
 
-  // ── API: Messages ───────────────────────────────────────────────────────────
-  const fetchMessages = useCallback(async (doctorId, silent = false) => {
-    if (!doctorId) return;
-    try {
-      if (!silent) setIsLoadingMsgs(true);
-      const res = await apiGet(`/conversation/${doctorId}`);
-      const data = Array.isArray(res.data) ? res.data : res.data?.messages || [];
-
-      const prev = prevConvMsgRef.current[doctorId] || 0;
-      const newCount = data.length;
-      if (silent && newCount > prev) {
-        const newMsgs = data.slice(prev);
-        const hasReceived = newMsgs.some(m => m.sender?._id !== currentUserIdRef.current);
-        if (hasReceived) {
-          playReceivedSound();
-          const last = newMsgs.filter(m => m.sender?._id !== currentUserIdRef.current).pop();
-          addToast(`Dr. ${selectedConv?.user?.lastname || ''}: ${last?.content?.substring(0, 40) || 'Pièce jointe'}`, 'received');
+  // Écouter les changements de taille d'écran
+  useEffect(() => {
+    const handleResize = () => {
+      const mobile = window.innerWidth <= 768;
+      const newOrientation = window.innerHeight > window.innerWidth ? 'portrait' : 'landscape';
+      
+      setIsMobile(mobile);
+      setOrientation(newOrientation);
+      
+      setSelfPos(prev => {
+        if (mobile) {
+          return { 
+            right: 12, 
+            bottom: newOrientation === 'portrait' ? 100 : 60 
+          };
+        } else {
+          return { 
+            right: 24, 
+            bottom: 140 
+          };
         }
-      }
-      prevConvMsgRef.current[doctorId] = newCount;
-
-      setMessages(data);
-      if (!silent) markAsRead(doctorId);
-    } catch (err) {
-      console.error('fetchMessages:', err);
-      if (!silent) addToast('Impossible de charger les messages', 'error');
-    } finally {
-      if (!silent) setIsLoadingMsgs(false);
-    }
-  }, [playReceivedSound, addToast, selectedConv]);
-
-  const markAsRead = useCallback(async (doctorId) => {
-    try {
-      await apiPut(`/mark-read/${doctorId}`, {});
-      setConversations(prev =>
-        prev.map(c => c.doctorId === doctorId ? { ...c, unreadCount: 0 } : c)
-      );
-    } catch {}
-  }, []);
-
-  // ── Polling ─────────────────────────────────────────────────────────────────
-  useEffect(() => {
-    fetchConversations();
-  }, []);
-
-  useEffect(() => {
-    if (pollingRef.current) clearInterval(pollingRef.current);
-    pollingRef.current = setInterval(() => {
-      fetchConversations(true);
-      if (selectedConv?.doctorId) {
-        fetchMessages(selectedConv.doctorId, true);
-      }
-    }, POLLING_INTERVAL);
-    return () => clearInterval(pollingRef.current);
-  }, [selectedConv, fetchConversations, fetchMessages]);
-
-  // ── Sélection conversation ──────────────────────────────────────────────────
-  const handleSelectConversation = useCallback((conv) => {
-    const doctorId = conv.doctorId || conv.user?._id;
-    if (!doctorId) {
-      addToast("Impossible d'identifier ce médecin", 'error');
-      return;
-    }
-    setSelectedConv({ ...conv, doctorId });
-    setMessages([]);
-    setReplyTo(null);
-    setNewMessage('');
-    setAttachments([]);
-    fetchMessages(doctorId, false);
-    if (window.innerWidth < 768) setSidebarOpen(false);
-  }, [fetchMessages, addToast]);
-
-  // ── Envoi message ────────────────────────────────────────────────────────────
-  const handleSend = useCallback(async (e) => {
-    e?.preventDefault();
-    if ((!newMessage.trim() && attachments.length === 0) || isSending) return;
-
-    const receiverId = selectedConv?.doctorId;
-    if (!receiverId) return;
-
-    const optimisticId = `opt-${Date.now()}`;
-    const optimisticMsg = {
-      _id: optimisticId,
-      _isOptimistic: true,
-      content: newMessage.trim(),
-      sender: { _id: currentUserIdRef.current },
-      createdAt: new Date().toISOString(),
-      attachments: [],
-      readBy: [],
-      replyTo: replyTo || null,
+      });
     };
 
-    setMessages(prev => [...prev, optimisticMsg]);
-    const msgText = newMessage.trim();
-    const replyRef = replyTo;
-    setNewMessage('');
-    setReplyTo(null);
-    const files = [...attachments];
-    setAttachments([]);
-    setIsSending(true);
-
-    try {
-      const uploadedAttachments = [];
-      for (const file of files) {
-        if (file.size > MAX_ATTACHMENT_SIZE_MB * 1024 * 1024) {
-          addToast(`${file.name} dépasse ${MAX_ATTACHMENT_SIZE_MB}MB`, 'warning');
-          continue;
-        }
-        const formData = new FormData();
-        formData.append('attachment', file);
-        const upRes = await axios.post(`${API_BASE}/upload`, formData, {
-          headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'multipart/form-data' }
-        });
-        uploadedAttachments.push(upRes.data.file);
-      }
-
-      const res = await apiPost('/send', {
-        receiverId,
-        content: msgText,
-        attachments: uploadedAttachments,
-        replyTo: replyRef?._id || null,
-      });
-
-      const sentMsg = res.data?.message || res.data;
-      setMessages(prev => prev.map(m => m._id === optimisticId ? sentMsg : m));
-      playSentSound();
-      fetchConversations(true);
-
-    } catch (err) {
-      console.error('handleSend:', err);
-      setMessages(prev => prev.filter(m => m._id !== optimisticId));
-      playErrorSound();
-      addToast(err.response?.data?.msg || "Échec de l'envoi du message", 'error');
-      setNewMessage(msgText);
-      if (replyRef) setReplyTo(replyRef);
-    } finally {
-      setIsSending(false);
-      textareaRef.current?.focus();
-    }
-  }, [newMessage, attachments, selectedConv, isSending, replyTo, playSentSound, playErrorSound, addToast, fetchConversations]);
-
-  // ── Typing ──────────────────────────────────────────────────────────────────
-  const handleTyping = useCallback(() => {
-    setIsTypingLocal(true);
-    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-    typingTimeoutRef.current = setTimeout(() => setIsTypingLocal(false), TYPING_TIMEOUT);
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleResize);
+    
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
+    };
   }, []);
 
-  // ── Keyboard ────────────────────────────────────────────────────────────────
-  const handleKeyDown = useCallback((e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
+  // ─── CORRECTION VIDÉO ───────────────────────────────────
+  useEffect(() => {
+    if (callStatus === 'connected') {
+      if (localStreamRef.current && localVideoRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+        localVideoRef.current.play().catch(e => console.warn('⚠️ Erreur play local:', e));
+      }
+      if (remoteStreamRef.current && remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+        remoteVideoRef.current.play().catch(e => console.warn('⚠️ Erreur play distant:', e));
+      }
+      setTimeout(() => {
+        if (localStreamRef.current && localVideoRef.current && !localVideoRef.current.srcObject) {
+          localVideoRef.current.srcObject = localStreamRef.current;
+          localVideoRef.current.play().catch(() => {});
+        }
+        if (remoteStreamRef.current && remoteVideoRef.current && !remoteVideoRef.current.srcObject) {
+          remoteVideoRef.current.srcObject = remoteStreamRef.current;
+          remoteVideoRef.current.play().catch(() => {});
+        }
+      }, 1000);
     }
-  }, [handleSend]);
+  }, [callStatus, localStreamRef.current, remoteStreamRef.current]);
 
-  // ── Fichiers ─────────────────────────────────────────────────────────────────
-  const handleFileSelect = (e) => {
-    const files = Array.from(e.target.files || []);
-    setAttachments(prev => [...prev, ...files]);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+  // ─── SOCKET LISTENERS ───────────────────────────────────
+  useEffect(() => {
+    const socket = initSocket();
+
+    socket.on('call-accepted', async (data) => {
+      clearTimers();
+      setWaitStep(2);
+      try {
+        const pc = peerConnectionRef.current;
+        if (!pc) return;
+        await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+      } catch (err) {
+        setError('Erreur de connexion');
+        cleanupCall();
+        setCallStatus('idle');
+        setCurrentCall(null);
+      }
+    });
+
+    socket.on('call-rejected', (data) => {
+      clearTimers();
+      setError(data.message || 'Appel refusé');
+      cleanupCall();
+      setCallStatus('idle');
+      setCurrentCall(null);
+    });
+
+    socket.on('call-seen', () => { setWaitStep(1); });
+
+    socket.on('ice-candidate', async ({ candidate }) => {
+      if (!candidate?.candidate) return;
+      const pc = peerConnectionRef.current;
+      if (!pc) return;
+      try {
+        await pc.addIceCandidate({
+          candidate:     candidate.candidate,
+          sdpMid:        candidate.sdpMid,
+          sdpMLineIndex: candidate.sdpMLineIndex,
+        });
+      } catch (e) {
+        console.warn('⚠️ Erreur ajout:', e.message);
+      }
+    });
+
+    socket.on('call-ended', () => _finishCall('doctor'));
+    socket.on('call-error', ({ message }) => setError(message));
+
+    return () => {
+      socket.off('call-accepted');
+      socket.off('call-rejected');
+      socket.off('call-seen');
+      socket.off('ice-candidate');
+      socket.off('call-ended');
+      socket.off('call-error');
+    };
+  }, [initSocket]);
+
+  useEffect(() => {
+    onMessageRef.current = (msg) => {
+      if (msg.type === 'chat') {
+        setChatMessages(prev => [...prev, msg]);
+        if (panel !== 'chat') setUnread(n => n + 1);
+      }
+    };
+  }, [panel]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [chatMessages]);
+
+  // ── Bloque le scroll iOS quand le chat est ouvert ──────────────
+  useEffect(() => {
+    if (!isMobile) return;
+    if (panel !== null) {
+      document.body.style.overflow = 'hidden';
+      document.body.style.position = 'fixed';
+      document.body.style.width = '100%';
+    } else {
+      document.body.style.overflow = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+    };
+  }, [panel, isMobile]);
+
+  // Détecte ouverture/fermeture clavier virtuel via visualViewport
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv || !isMobile) return;
+    const onResize = () => {
+      setKeyboardOpen(vv.height < window.innerHeight - 150);
+    };
+    vv.addEventListener('resize', onResize);
+    return () => vv.removeEventListener('resize', onResize);
+  }, [isMobile]);
+
+  const fetchAppointments = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const res = await api.get('/appointments/patient-appointments');
+      const now = new Date();
+      const upcoming = res.data.filter(apt => {
+        const aptDate = new Date(apt.date);
+        return aptDate > new Date(now.getTime() - 30 * 60 * 1000);
+      });
+      setAppointments(upcoming);
+    } catch (err) {
+      setError('Impossible de charger les rendez-vous');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { fetchAppointments(); }, [fetchAppointments]);
+
+  const clearTimers = useCallback(() => {
+    clearTimeout(timeoutRef.current);
+    clearInterval(progressRef.current);
+    timeoutRef.current  = null;
+    progressRef.current = null;
+    setTimeoutPct(100);
+  }, []);
+
+  const startTimers = useCallback(() => {
+    let elapsed = 0;
+    setTimeoutPct(100);
+    progressRef.current = setInterval(() => {
+      elapsed += 0.5;
+      setTimeoutPct(Math.max(0, 100 - (elapsed / CALL_TIMEOUT_SEC) * 100));
+    }, 500);
+    timeoutRef.current = setTimeout(() => {
+      clearTimers();
+      setError("Le médecin n'a pas répondu");
+      cleanupCall();
+      setCallStatus('idle');
+      setCurrentCall(null);
+    }, CALL_TIMEOUT_SEC * 1000);
+  }, [clearTimers, cleanupCall]);
+
+  // ─── ⚠️ startCall : NE JAMAIS MODIFIER CET ORDRE ──────────────────────────
+  const startCall = useCallback(async (doctor, appointment) => {
+    setError('');
+    setCallStatus('calling');
+    setWaitStep(0);
+    setCurrentCall({ doctor, appointment, roomId: `room_${appointment._id}` });
+    candidateCountRef.current = 0;
+
+    try {
+      const stream = await getLocalStream();
+
+      const pc = createPeerConnection(`room_${appointment._id}`, { isInitiator: true });
+      if (!pc) throw new Error('Échec création PeerConnection');
+
+      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) candidateCountRef.current++;
+      };
+
+      const offer = await pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+      });
+      await pc.setLocalDescription(offer);
+
+      await new Promise(resolve => setTimeout(resolve, 2000));
+
+      socketRef.current.emit('call-user', {
+        doctorId:      doctor._id,
+        appointmentId: appointment._id,
+        offer: pc.localDescription,
+      });
+
+      startTimers();
+
+    } catch (err) {
+      setError(err.message || "Impossible de démarrer l'appel");
+      clearTimers();
+      cleanupCall();
+      setCallStatus('idle');
+      setCurrentCall(null);
+    }
+  }, [getLocalStream, createPeerConnection, socketRef, startTimers, clearTimers, cleanupCall]);
+
+  const _finishCall = useCallback((initiator = 'patient') => {
+    clearTimers();
+    const duration = endCallAndNotify({
+      roomId:        currentCall?.roomId,
+      appointmentId: currentCall?.appointment?._id,
+    });
+    setCallSummary({ duration, doctor: currentCall?.doctor });
+    setCallStatus('ended');
+    setCurrentCall(null);
+    setPanel(null);
+    setUnread(0);
+  }, [currentCall, clearTimers, endCallAndNotify]);
+
+  const cancelCall = useCallback(() => {
+    clearTimers();
+    if (currentCall?.roomId) socketRef.current?.emit('end-call', { roomId: currentCall.roomId });
+    cleanupCall();
+    setCallStatus('idle');
+    setCurrentCall(null);
+  }, [currentCall, clearTimers, cleanupCall, socketRef]);
+
+  const sendChat = useCallback(() => {
+    if (!chatInput.trim()) return;
+    const msg = { 
+      type: 'chat', 
+      text: chatInput.trim(), 
+      sender: 'patient', 
+      senderLabel: 'Patient', 
+      ts: Date.now(),
+      id: `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+    };
+    if (sendMessage(msg)) { 
+      setChatMessages(prev => [...prev, msg]); 
+      setChatInput(''); 
+    }
+  }, [chatInput, sendMessage]);
+
+  const openPanel = useCallback((p) => {
+    setPanel(prev => prev === p ? null : p);
+    if (p === 'chat') setUnread(0);
+  }, []);
+
+  const reset = useCallback(() => {
+    setCallSummary(null);
+    setCallStatus('idle');
+    setChatMessages([]);
+  }, []);
+
+  const isAppointmentSoon = (date) => {
+    const diff = (new Date(date) - new Date()) / 60000;
+    return diff >= -10 && diff <= 10;
   };
 
-  const removeAttachment = (index) =>
-    setAttachments(prev => prev.filter((_, i) => i !== index));
+  // --- NOUVELLES FONCTIONS POUR LE CHAT ---
+  const formatMessageTime = (timestamp) => {
+    if (!timestamp) return '';
+    const date = new Date(timestamp);
+    return date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  };
 
-  // ── Filtrage conversations ───────────────────────────────────────────────────
-  const filteredConversations = useMemo(() => {
-    return conversations.filter(c => {
-      const name = `${c.user?.firstname || ''} ${c.user?.lastname || ''}`.toLowerCase();
-      return name.includes(searchTerm.toLowerCase());
+  const groupMessagesByDate = (messages) => {
+    const groups = [];
+    let lastDate = null;
+
+    messages.forEach((msg) => {
+      const msgDate = new Date(msg.ts).toLocaleDateString('fr-FR', {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+      });
+      
+      if (msgDate !== lastDate) {
+        groups.push({ type: 'date', date: msgDate, dateObj: new Date(msg.ts) });
+        lastDate = msgDate;
+      }
+      groups.push({ type: 'message', ...msg });
     });
-  }, [conversations, searchTerm]);
+    return groups;
+  };
 
-  const totalUnread = useMemo(() =>
-    conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0),
-    [conversations]
-  );
+  const getMessageStatusIcon = (msg) => {
+    if (msg.sender !== 'patient') return null;
+    
+    // Simulation de statut - à remplacer par une vraie logique avec socket
+    if (msg.ts < Date.now() - 60000) { // Messages plus vieux d'une minute
+      return <span style={{ marginLeft: '4px', fontSize: '12px', color: '#53bdeb' }}>✓✓</span>;
+    }
+    return <span style={{ marginLeft: '4px', fontSize: '12px', color: '#8696a0' }}>✓</span>;
+  };
+  // ---------------------------------------
 
-  const groupedMessages = useMemo(() => groupMessagesByDate(messages), [messages]);
+  // Drag & drop handlers
+  const onSelfPointerDown = useCallback((e) => {
+    e.preventDefault();
+    const el = selfViewRef.current;
+    if (!el) return;
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('dragging');
+    dragState.current = {
+      dragging: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      origRight: selfPos.right,
+      origBottom: selfPos.bottom,
+    };
+  }, [selfPos]);
 
-  const quickEmojis = ['👍', '❤️', '😊', '🙏', '✅', '🤔', '😷', '💊'];
+  const onSelfPointerMove = useCallback((e) => {
+    if (!dragState.current.dragging) return;
+    const { startX, startY, origRight, origBottom } = dragState.current;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    const wrap = selfViewRef.current?.parentElement;
+    if (!wrap) return;
+    const elW = selfViewRef.current.offsetWidth;
+    const elH = selfViewRef.current.offsetHeight;
+    const wW = wrap.offsetWidth;
+    const wH = wrap.offsetHeight;
+    const newRight  = Math.min(wW - elW - 4, Math.max(4, origRight  - dx));
+    const newBottom = Math.min(wH - elH - 4, Math.max(4, origBottom - dy));
+    setSelfPos({ right: newRight, bottom: newBottom });
+  }, []);
 
-  const doctorName = selectedConv
-    ? `Dr. ${selectedConv.user?.firstname || ''} ${selectedConv.user?.lastname || ''}`.trim()
-    : '';
+  const onSelfPointerUp = useCallback(() => {
+    dragState.current.dragging = false;
+    selfViewRef.current?.classList.remove('dragging');
+  }, []);
 
-  // ─── Rendu ─────────────────────────────────────────────────────────────────
+  // RENDER
   return (
     <>
       <style>{`
-        /* ===== Variables patient (bleu médical) ===== */
-        [data-pm-theme="light"] {
-          --pm-bg-sidebar: #ffffff;
-          --pm-bg-sidebar-header: #1e40af;
-          --pm-bg-chat: #eff6ff;
-          --pm-bg-chat-header: #ffffff;
-          --pm-bg-input: #ffffff;
-          --pm-bg-msg-sent: #dbeafe;
-          --pm-bg-msg-received: #ffffff;
-          --pm-bg-hover: #f1f5f9;
-          --pm-bg-selected: #dbeafe;
-          --pm-bg-toast-info: #1e40af;
-          --pm-bg-toast-error: #b91c1c;
-          --pm-bg-toast-received: #1d4ed8;
-          --pm-bg-toast-warning: #b45309;
-          --pm-border: #e2e8f0;
-          --pm-text-primary: #0f172a;
-          --pm-text-secondary: #64748b;
-          --pm-text-header: #ffffff;
-          --pm-text-msg-sent: #1e3a8a;
-          --pm-text-msg-received: #0f172a;
-          --pm-accent: #2563eb;
-          --pm-accent-hover: #1d4ed8;
-          --pm-shadow: 0 1px 3px rgba(0,0,0,0.08);
-          --pm-shadow-msg: 0 1px 2px rgba(0,0,0,0.07);
-          --pm-radius: 12px;
-          --pm-radius-msg: 18px;
-          --pm-separator-bg: rgba(0,0,0,0.05);
-          --pm-separator-text: #64748b;
-          --pm-status-read: #2563eb;
-          --pm-badge: #ef4444;
-          --pm-reply-bar: #2563eb;
-          --pm-reply-bg: rgba(37,99,235,0.07);
-          --pm-action-bg: rgba(0,0,0,0.05);
-          --pm-action-hover: rgba(0,0,0,0.12);
-          --pm-doctor-avatar: linear-gradient(135deg, #1e40af, #3b82f6);
-        }
-
-        [data-pm-theme="dark"] {
-          --pm-bg-sidebar: #0f172a;
-          --pm-bg-sidebar-header: #1e3a8a;
-          --pm-bg-chat: #0c1525;
-          --pm-bg-chat-header: #1e293b;
-          --pm-bg-input: #1e293b;
-          --pm-bg-msg-sent: #1e3a8a;
-          --pm-bg-msg-received: #1e293b;
-          --pm-bg-hover: #1e293b;
-          --pm-bg-selected: #1a2d5a;
-          --pm-bg-toast-info: #1e40af;
-          --pm-bg-toast-error: #b91c1c;
-          --pm-bg-toast-received: #1d4ed8;
-          --pm-bg-toast-warning: #92400e;
-          --pm-border: #1e293b;
-          --pm-text-primary: #f1f5f9;
-          --pm-text-secondary: #94a3b8;
-          --pm-text-header: #ffffff;
-          --pm-text-msg-sent: #bfdbfe;
-          --pm-text-msg-received: #e2e8f0;
-          --pm-accent: #3b82f6;
-          --pm-accent-hover: #2563eb;
-          --pm-shadow: 0 1px 3px rgba(0,0,0,0.4);
-          --pm-shadow-msg: 0 1px 4px rgba(0,0,0,0.3);
-          --pm-radius: 12px;
-          --pm-radius-msg: 18px;
-          --pm-separator-bg: rgba(255,255,255,0.05);
-          --pm-separator-text: #475569;
-          --pm-status-read: #3b82f6;
-          --pm-badge: #ef4444;
-          --pm-reply-bar: #3b82f6;
-          --pm-reply-bg: rgba(59,130,246,0.12);
-          --pm-action-bg: rgba(255,255,255,0.06);
-          --pm-action-hover: rgba(255,255,255,0.12);
-          --pm-doctor-avatar: linear-gradient(135deg, #1e3a8a, #2563eb);
-        }
-
-        @keyframes pm-spin { to { transform: rotate(360deg); } }
-        @keyframes pm-slide-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes pm-fade-in { from { opacity:0; } to { opacity:1; } }
-        @keyframes pm-bounce { 0%,80%,100%{transform:scale(0)}40%{transform:scale(1)} }
-        @keyframes pm-toast-in { from { opacity:0; transform:translateX(100%); } to { opacity:1; transform:translateX(0); } }
-        @keyframes pm-pulse { 0%,100%{opacity:1}50%{opacity:0.4} }
-
-        /* ===== Layout ===== */
-        .pm-root {
-          position: relative;
-          display: flex;
-          height: 85vh;
-          min-height: 500px;
-          max-width: 1400px;
-          margin: 0 auto;
-          border-radius: var(--pm-radius);
-          overflow: hidden;
-          box-shadow: 0 8px 40px rgba(0,0,0,0.15);
-          font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-          background: var(--pm-bg-chat);
-        }
-
-        /* ===== Sidebar ===== */
-        .pm-sidebar {
-          width: 340px;
-          min-width: 260px;
+        .pc-root { 
+          font-family:'Inter',-apple-system,sans-serif; 
+          min-height:500px;
+          height: 100%;
           display: flex;
           flex-direction: column;
-          background: var(--pm-bg-sidebar);
-          border-right: 1px solid var(--pm-border);
-          flex-shrink: 0;
-          transition: width 0.25s ease, transform 0.25s ease;
         }
-        .pm-sidebar--collapsed { width: 0; min-width: 0; overflow: hidden; }
-
-        .pm-sidebar-header {
-          padding: 16px 20px;
-          background: var(--pm-bg-sidebar-header);
-          color: var(--pm-text-header);
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          flex-shrink: 0;
-        }
-
-        .pm-sidebar-title-wrap {
-          display: flex;
-          align-items: center;
-          gap: 10px;
+        
+        /* Erreur */
+        .pc-error { 
+          background:#FEF2F2; 
+          border-left:4px solid #EF4444; 
+          color:#DC2626;
+          padding:.875rem 1rem; 
+          border-radius:10px; 
+          margin-bottom:1.25rem;
+          font-size:.875rem; 
+          display:flex; 
+          align-items:center; 
+          gap:.5rem; 
         }
 
-        .pm-patient-icon {
-          width: 38px;
-          height: 38px;
-          border-radius: 50%;
-          background: rgba(255,255,255,0.18);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 1.2rem;
+        /* En-tête idle */
+        .pc-header { 
+          display:flex; 
+          justify-content:space-between; 
+          align-items:center; 
+          margin-bottom:1.25rem; 
+        }
+        .pc-header h4 { 
+          margin:0; 
+          font-size:1.05rem; 
+          font-weight:700; 
+          color:#111827; 
+        }
+        .pc-btn-refresh { 
+          background:none; 
+          border:1px solid #E5E7EB; 
+          border-radius:8px;
+          padding:.4rem .8rem; 
+          font-size:.78rem; 
+          color:#6B7280; 
+          cursor:pointer; 
+          transition:all .2s; 
+        }
+        .pc-btn-refresh:hover { 
+          background:#F9FAFB; 
+          border-color:#D1D5DB; 
         }
 
-        .pm-sidebar-title-text {}
-        .pm-sidebar-title-text h3 {
-          font-size: 0.98rem;
-          font-weight: 700;
-          margin: 0;
-          letter-spacing: -0.01em;
+        /* Grille RDV */
+        .pc-grid { 
+          display:grid; 
+          grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); 
+          gap:1.25rem; 
         }
-        .pm-sidebar-title-text p {
-          font-size: 0.7rem;
-          opacity: 0.7;
-          margin: 1px 0 0;
+        .pc-card { 
+          background:white; 
+          border:2px solid #E5E7EB; 
+          border-radius:16px;
+          padding:1.25rem; 
+          box-shadow:0 2px 8px rgba(0,0,0,.05); 
+          transition:all .3s; 
+        }
+        .pc-card.soon { 
+          border-color:#10B981; 
+          background:linear-gradient(160deg,#F0FDF4 0%,white 60%); 
+        }
+        .pc-card:not(.soon) { 
+          opacity:.65; 
+        }
+        .pc-doc-row { 
+          display:flex; 
+          align-items:center; 
+          gap:.875rem; 
+          margin-bottom:.875rem; 
+        }
+        .pc-avatar { 
+          width:52px; 
+          height:52px; 
+          border-radius:50%; 
+          flex-shrink:0;
+          background:linear-gradient(135deg,#3B82F6,#1D4ED8); 
+          color:white;
+          display:flex; 
+          align-items:center; 
+          justify-content:center; 
+          font-weight:700; 
+          font-size:1.3rem; 
+        }
+        .pc-doc-name { 
+          margin:0; 
+          font-weight:700; 
+          font-size:.95rem; 
+          color:#111827; 
+        }
+        .pc-doc-spec { 
+          margin:.15rem 0 0; 
+          font-size:.78rem; 
+          color:#6B7280; 
+        }
+        .pc-apt-date { 
+          display:flex; 
+          align-items:center; 
+          gap:.45rem; 
+          font-size:.78rem;
+          color:#6B7280; 
+          margin-bottom:.875rem; 
+        }
+        .pc-badge-soon { 
+          display:flex; 
+          align-items:center; 
+          gap:.4rem; 
+          background:#ECFDF5;
+          color:#065F46; 
+          border-radius:8px; 
+          padding:.4rem .7rem; 
+          font-size:.78rem;
+          font-weight:600; 
+          margin-bottom:.875rem; 
+        }
+        .pc-btn-call { 
+          width:100%; 
+          padding:.75rem; 
+          border-radius:10px; 
+          border:none;
+          font-weight:600; 
+          font-size:.875rem; 
+          cursor:pointer; 
+          transition:all .2s;
+          display:flex; 
+          align-items:center; 
+          justify-content:center; 
+          gap:.5rem; 
+        }
+        .pc-btn-call.active { 
+          background:linear-gradient(135deg,#10B981,#059669); 
+          color:white; 
+        }
+        .pc-btn-call.active:hover { 
+          transform:translateY(-2px); 
+          box-shadow:0 6px 16px rgba(16,185,129,.35); 
+        }
+        .pc-btn-call:disabled { 
+          background:#F3F4F6; 
+          color:#9CA3AF; 
+          cursor:not-allowed; 
         }
 
-        .pm-header-btns { display: flex; gap: 6px; }
-
-        .pm-icon-btn {
-          width: 34px;
-          height: 34px;
-          border-radius: 50%;
-          border: none;
-          background: rgba(255,255,255,0.12);
-          color: white;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 1rem;
-          transition: background 0.2s;
+        /* Vide / loading */
+        .pc-empty { 
+          text-align:center; 
+          padding:3.5rem 1rem; 
+          color:#9CA3AF; 
         }
-        .pm-icon-btn:hover { background: rgba(255,255,255,0.22); }
-        .pm-icon-btn--muted { background: rgba(255,100,100,0.2); }
-
-        .pm-search-wrap {
-          padding: 12px 16px 8px;
-          flex-shrink: 0;
+        .pc-empty-icon { 
+          font-size:2.8rem; 
+          margin-bottom:.75rem; 
+        }
+        .pc-spinner-sm { 
+          width:28px; 
+          height:28px; 
+          border:3px solid rgba(0,0,0,.1);
+          border-top-color:#3B82F6; 
+          border-radius:50%;
+          animation:pcSpin 1s linear infinite; 
+          margin:0 auto .75rem; 
+        }
+        @keyframes pcSpin { 
+          to { transform:rotate(360deg) } 
         }
 
-        .pm-search-input {
+        /* Salle d'attente */
+        .pc-wait-wrap { 
+          background:linear-gradient(135deg,#0F172A,#1E3A5F);
+          border-radius:16px; 
+          min-height:480px; 
+          display:flex;
+          align-items:center; 
+          justify-content:center; 
+          padding:2rem; 
+        }
+        .pc-wait-inner { 
+          display:flex; 
+          flex-direction:column; 
+          align-items:center; 
+          gap:1.5rem; 
+          text-align:center; 
+        }
+        .pc-wait-avatar { 
+          width:96px; 
+          height:96px; 
+          border-radius:50%;
+          background:linear-gradient(135deg,#3B82F6,#1D4ED8); 
+          color:white;
+          display:flex; 
+          align-items:center; 
+          justify-content:center;
+          font-weight:700; 
+          font-size:2.2rem; 
+          animation:pcPulse 2s ease-out infinite; 
+        }
+        @keyframes pcPulse {
+          0%   { box-shadow:0 0 0 0 rgba(59,130,246,.5); }
+          70%  { box-shadow:0 0 0 22px rgba(59,130,246,0); }
+          100% { box-shadow:0 0 0 0 rgba(59,130,246,0); }
+        }
+        .pc-wait-name { 
+          color:white; 
+          font-weight:700; 
+          font-size:1.1rem; 
+          margin:0; 
+        }
+        .pc-wait-spec { 
+          color:rgba(255,255,255,.55); 
+          font-size:.8rem; 
+          margin:.2rem 0 0; 
+        }
+        .pc-steps { 
+          display:flex; 
+          flex-direction:column; 
+          gap:.5rem; 
+          width:100%; 
+          max-width:270px; 
+        }
+        .pc-step { 
+          display:flex; 
+          align-items:center; 
+          gap:.65rem; 
+          padding:.5rem .75rem;
+          border-radius:8px; 
+          font-size:.8rem; 
+          font-weight:500; 
+        }
+        .pc-step.done    { 
+          background:rgba(16,185,129,.2); 
+          color:#6EE7B7; 
+        }
+        .pc-step.current { 
+          background:rgba(59,130,246,.2); 
+          color:#93C5FD; 
+          animation:pcBlink 1.5s ease infinite; 
+        }
+        .pc-step.pending { 
+          background:rgba(255,255,255,.06); 
+          color:rgba(255,255,255,.3); 
+        }
+        @keyframes pcBlink { 
+          0%,100%{opacity:1} 50%{opacity:.5} 
+        }
+        .pc-timeout-row { 
+          display:flex; 
+          justify-content:space-between;
+          width:100%; 
+          max-width:270px; 
+          font-size:.7rem; 
+          color:rgba(255,255,255,.4); 
+          margin-bottom:.3rem; 
+        }
+        .pc-timeout-bar { 
+          width:100%; 
+          max-width:270px; 
+          height:4px;
+          background:rgba(255,255,255,.12); 
+          border-radius:2px; 
+          overflow:hidden; 
+        }
+        .pc-timeout-fill { 
+          height:100%; 
+          background:linear-gradient(90deg,#10B981,#3B82F6);
+          border-radius:2px; 
+          transition:width .5s linear; 
+        }
+        .pc-btn-cancel { 
+          padding:.6rem 1.75rem; 
+          border-radius:50px; 
+          border:none;
+          background:rgba(239,68,68,.2); 
+          color:#FCA5A5; 
+          cursor:pointer;
+          font-size:.82rem; 
+          font-weight:600; 
+          transition:all .2s; 
+        }
+        .pc-btn-cancel:hover { 
+          background:rgba(239,68,68,.35); 
+        }
+
+        /* ════════════════════════════════════════════════════
+           VIDÉO — STYLE WHATSAPP WEB (ÉPURÉ ET PROFESSIONNEL)
+           ════════════════════════════════════════════════════ */
+        
+        /* --- MODE DESKTOP (WhatsApp Web style) --- */
+        @media (min-width: 769px) {
+          .pc-video-wrap {
+            position: relative;
+            background: #0a0a0f;
+            border-radius: 16px;
+            overflow: hidden;
+            height: 550px;
+            width: 100%;
+            margin-top: 0;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            border: 1px solid rgba(255,255,255,0.05);
+          }
+        }
+        
+        /* --- MODE MOBILE --- */
+        @media (max-width: 768px) {
+          .pc-video-wrap {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            min-height: unset !important;
+            max-height: unset !important;
+            border-radius: 0 !important;
+            margin: 0 !important;
+            z-index: 99999 !important;
+          }
+        }
+        
+        /* Vidéo distante */
+        .pc-video-remote {
+          position: absolute;
+          top: 0; left: 0;
           width: 100%;
-          padding: 9px 14px 9px 36px;
-          border: 1px solid var(--pm-border);
-          border-radius: 24px;
-          background: var(--pm-bg-hover);
-          color: var(--pm-text-primary);
-          font-size: 0.88rem;
-          outline: none;
-          box-sizing: border-box;
-          transition: border-color 0.2s, box-shadow 0.2s;
-          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='%2364748b' viewBox='0 0 16 16'%3E%3Cpath d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.099zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z'/%3E%3C/svg%3E");
-          background-repeat: no-repeat;
-          background-position: 12px center;
+          height: 100%;
+          object-fit: cover;
+          background: #0a0a0f;
+          display: block;
         }
-        .pm-search-input:focus { border-color: var(--pm-accent); box-shadow: 0 0 0 3px rgba(37,99,235,0.12); }
-
-        .pm-conv-label {
-          padding: 4px 16px 8px;
-          font-size: 0.72rem;
-          font-weight: 600;
-          color: var(--pm-text-secondary);
-          text-transform: uppercase;
-          letter-spacing: 0.08em;
-          flex-shrink: 0;
-        }
-
-        .pm-conv-list {
-          flex: 1;
-          overflow-y: auto;
-          scrollbar-width: thin;
-          scrollbar-color: var(--pm-border) transparent;
-        }
-        .pm-conv-list::-webkit-scrollbar { width: 4px; }
-        .pm-conv-list::-webkit-scrollbar-thumb { background: var(--pm-border); border-radius: 2px; }
-
-        .pm-conv-item {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          padding: 12px 16px;
-          cursor: pointer;
-          transition: background 0.15s;
-          border-bottom: 1px solid var(--pm-border);
-          animation: pm-fade-in 0.2s ease;
-        }
-        .pm-conv-item:hover { background: var(--pm-bg-hover); }
-        .pm-conv-item--active { background: var(--pm-bg-selected); }
-
-        .pm-doctor-avatar {
-          width: 46px;
-          height: 46px;
-          border-radius: 50%;
-          background: var(--pm-doctor-avatar);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 0.85rem;
-          font-weight: 700;
-          color: white;
-          flex-shrink: 0;
-          position: relative;
-          box-shadow: 0 2px 8px rgba(37,99,235,0.25);
-        }
-
-        .pm-conv-info { flex: 1; min-width: 0; }
-
-        .pm-conv-name {
-          font-size: 0.9rem;
-          font-weight: 600;
-          color: var(--pm-text-primary);
-          margin: 0 0 3px;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-
-        .pm-conv-specialty {
-          font-size: 0.74rem;
-          color: var(--pm-accent);
-          margin: 0 0 2px;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          font-weight: 500;
-        }
-
-        .pm-conv-preview {
-          font-size: 0.78rem;
-          color: var(--pm-text-secondary);
-          margin: 0;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        .pm-conv-preview--unread { color: var(--pm-text-primary); font-weight: 500; }
-
-        .pm-conv-meta {
-          display: flex;
-          flex-direction: column;
-          align-items: flex-end;
-          gap: 5px;
-          flex-shrink: 0;
-        }
-
-        .pm-conv-time { font-size: 0.72rem; color: var(--pm-text-secondary); }
-
-        .pm-unread-badge {
-          background: var(--pm-badge);
-          color: white;
-          font-size: 0.7rem;
-          font-weight: 700;
-          min-width: 20px;
-          height: 20px;
-          border-radius: 10px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 0 5px;
-        }
-
-        .pm-conv-empty {
-          padding: 40px 20px;
-          text-align: center;
-          color: var(--pm-text-secondary);
-          font-size: 0.88rem;
-          line-height: 1.6;
-        }
-
-        /* ===== Zone chat ===== */
-        .pm-chat {
-          flex: 1;
-          display: flex;
-          flex-direction: column;
-          background: var(--pm-bg-chat);
-          min-width: 0;
-        }
-
-        .pm-chat-header {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          padding: 12px 20px;
-          background: var(--pm-bg-chat-header);
-          border-bottom: 1px solid var(--pm-border);
-          box-shadow: var(--pm-shadow);
-          flex-shrink: 0;
+        
+        /* Self view flottante */
+        .pc-video-local {
+          position: absolute;
           z-index: 10;
+          border-radius: 12px;
+          object-fit: cover;
+          border: 2px solid rgba(255,255,255,.7);
+          box-shadow: 0 4px 20px rgba(0,0,0,.5);
+          background: #1F2937;
+          transform: scaleX(-1);
+          cursor: grab;
+          transition: box-shadow .15s, border-color .15s;
+          user-select: none;
+          touch-action: none;
+        }
+        
+        .pc-video-local:active { 
+          cursor: grabbing; 
+        }
+        
+        .pc-video-local.dragging {
+          box-shadow: 0 8px 32px rgba(0,0,0,.7);
+          border-color: white;
+          opacity: .9;
+        }
+        
+        /* Desktop : self-view plus grande */
+        @media (min-width: 769px) {
+          .pc-video-local {
+            width: 200px;
+            height: 140px;
+            border-radius: 16px;
+            border-width: 3px;
+          }
+        }
+        
+        /* Mobile portrait */
+        @media (max-width: 768px) and (orientation: portrait) {
+          .pc-video-local {
+            width: 100px;
+            height: 140px;
+            border-radius: 10px;
+          }
+        }
+        
+        /* Mobile landscape */
+        @media (max-width: 768px) and (orientation: landscape) {
+          .pc-video-local {
+            width: 120px;
+            height: 68px;
+            border-radius: 8px;
+          }
         }
 
-        .pm-chat-header-info { flex: 1; min-width: 0; }
-
-        .pm-chat-header-name {
-          font-size: 0.95rem;
-          font-weight: 700;
-          color: var(--pm-text-primary);
-          margin: 0;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
+        /* Barre statut */
+        .pc-status-bar { 
+          position:absolute; 
+          top:20px; 
+          left:20px; 
+          z-index:20;
+          display:flex; 
+          align-items:center; 
+          gap:.45rem; 
+        }
+        .pc-pill { 
+          background:rgba(0,0,0,.75); 
+          color:white; 
+          padding:.6rem 1rem;
+          border-radius:50px; 
+          font-weight:600; 
+          font-size:.85rem;
+          backdrop-filter:blur(10px); 
+          display:flex; 
+          align-items:center; 
+          gap:.5rem;
+          border:1px solid rgba(255,255,255,.12); 
+          box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        }
+        .pc-dot { 
+          width:10px; 
+          height:10px; 
+          border-radius:50%; 
+          background:#10B981; 
+          flex-shrink:0; 
+        }
+        .pc-timer-val { 
+          background:rgba(255,255,255,.15); 
+          padding:.2rem .6rem;
+          border-radius:20px; 
+          font-variant-numeric:tabular-nums; 
         }
 
-        .pm-chat-header-sub {
-          font-size: 0.76rem;
-          color: var(--pm-accent);
-          margin: 2px 0 0;
-          display: flex;
-          align-items: center;
-          gap: 5px;
-          font-weight: 500;
+        /* Contrôles — style WhatsApp Web */
+        .pc-controls { 
+          position:absolute; 
+          bottom:30px; 
+          left:50%; 
+          transform:translateX(-50%);
+          display:flex; 
+          gap:1rem; 
+          background:rgba(32, 44, 51, 0.9);
+          padding:0.8rem 1.8rem;
+          border-radius:60px; 
+          backdrop-filter:blur(12px); 
+          z-index:20; 
+          align-items:center;
+          box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+          border: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        @media (min-width: 769px) {
+          .pc-controls {
+            gap: 1.2rem;
+            padding: 0.7rem 2rem;
+          }
+        }
+        
+        @media (max-width: 768px) {
+          .pc-controls {
+            padding: 0.7rem 1.5rem;
+            gap: 0.8rem;
+            bottom: 30px;
+            z-index: 30;
+            transition: bottom .28s ease;
+          }
+          .pc-controls.chat-open {
+            bottom: calc(55dvh + 16px);
+          }
+        }
+        
+        .pc-ctrl { 
+          width:44px; 
+          height:44px; 
+          border-radius:50%; 
+          border:none; 
+          cursor:pointer;
+          display:flex; 
+          align-items:center; 
+          justify-content:center;
+          font-size:1.1rem; 
+          transition:all .2s; 
+          background: rgba(255,255,255,0.15);
+          color: white;
+          backdrop-filter: blur(5px);
+        }
+        
+        .pc-ctrl:hover { 
+          transform:scale(1.1); 
+          background: rgba(255,255,255,0.25);
+        }
+        
+        .pc-ctrl.on { 
+          background: #3B82F6; 
+          color:white; 
+        }
+        
+        .pc-ctrl.off { 
+          background: rgba(239, 68, 68, 0.8); 
+          color:white; 
+        }
+        
+        .pc-ctrl.end { 
+          background: #EF4444; 
+          color:white; 
+          width:52px; 
+          height:52px; 
+          font-size:1.3rem; 
+        }
+        
+        @media (min-width: 769px) {
+          .pc-ctrl.end {
+            width: 52px;
+            height: 52px;
+          }
+        }
+        
+        @media (max-width: 768px) {
+          .pc-ctrl.end {
+            width: 60px;
+            height: 60px;
+          }
+        }
+        
+        .pc-ctrl.panel-active { 
+          background:#3B82F6; 
+          color:white; 
+        }
+        
+        .pc-ctrl-wrap { 
+          position:relative; 
+        }
+        
+        .pc-unread { 
+          position:absolute; 
+          top:-4px; 
+          right:-4px; 
+          background:#EF4444; 
+          color:white;
+          border-radius:50%; 
+          width:18px; 
+          height:18px; 
+          font-size:.65rem;
+          display:flex; 
+          align-items:center; 
+          justify-content:center; 
+          font-weight:700; 
+          border: 2px solid rgba(32,44,51,0.9);
         }
 
-        .pm-chat-header-actions { display: flex; gap: 6px; flex-shrink: 0; }
-
-        .pm-chat-btn {
-          width: 36px;
-          height: 36px;
-          border-radius: 50%;
-          border: none;
-          background: var(--pm-action-bg);
-          color: var(--pm-text-secondary);
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 1.05rem;
-          transition: all 0.2s;
-        }
-        .pm-chat-btn:hover { background: var(--pm-action-hover); color: var(--pm-accent); }
-
-        /* ===== Messages ===== */
-        .pm-messages-wrap {
-          flex: 1;
-          overflow-y: auto;
-          padding: 16px 20px;
+        /* ========== NOUVEAU STYLE CHAT "TELEGRAM" ========== */
+        .pc-panel {
+          position: absolute;
+          right: 0;
+          top: 0;
+          bottom: 0;
+          width: 340px;
+          background: #f0f2f5;
+          border-left: 1px solid rgba(0,0,0,0.08);
+          z-index: 25;
           display: flex;
           flex-direction: column;
-          gap: 2px;
-          scrollbar-width: thin;
-          scrollbar-color: var(--pm-border) transparent;
+          animation: pcSlideIn .25s ease;
+          box-shadow: -4px 0 20px rgba(0,0,0,0.1);
+          color: #111b21;
         }
-        .pm-messages-wrap::-webkit-scrollbar { width: 4px; }
-        .pm-messages-wrap::-webkit-scrollbar-thumb { background: var(--pm-border); border-radius: 2px; }
 
-        .pm-date-sep {
+        .pc-panel-hdr {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          padding: 1rem 1.2rem;
+          border-bottom: 1px solid rgba(0,0,0,0.08);
+          flex-shrink: 0;
+          background: #ffffff;
+        }
+        .pc-panel-title {
+          color: #111b21;
+          font-weight: 600;
+          font-size: 1rem;
           display: flex;
           align-items: center;
-          gap: 12px;
-          margin: 10px 0;
+          gap: .5rem;
         }
-        .pm-date-sep-line { flex: 1; height: 1px; background: var(--pm-separator-bg); }
-        .pm-date-sep-label {
-          font-size: 0.73rem;
-          color: var(--pm-separator-text);
-          background: var(--pm-separator-bg);
-          padding: 3px 12px;
-          border-radius: 12px;
-          white-space: nowrap;
-          font-weight: 500;
+        .pc-panel-title i {
+          color: #54656f;
+        }
+        .pc-panel-close {
+          background: rgba(0,0,0,0.03);
+          border: none;
+          color: #54656f;
+          cursor: pointer;
+          padding: .3rem .7rem;
+          border-radius: 20px;
+          font-size: .9rem;
+          transition: all .2s;
+        }
+        .pc-panel-close:hover {
+          background: rgba(0,0,0,0.08);
         }
 
-        .pm-msg-row {
+        .pc-chat-msgs {
+          flex: 1;
+          overflow-y: auto;
+          padding: 1.2rem 1rem;
           display: flex;
-          align-items: flex-end;
-          gap: 8px;
-          animation: pm-slide-in 0.18s ease;
+          flex-direction: column;
+          gap: .5rem;
+          background: #e5e9ed;
+        }
+
+        .pc-chat-date {
+          text-align: center;
+          margin: 1rem 0 .5rem;
+        }
+        .pc-chat-date span {
+          background: rgba(0,0,0,0.08);
+          color: #54656f;
+          padding: .3rem 1rem;
+          border-radius: 24px;
+          font-size: .7rem;
+          font-weight: 600;
+          text-transform: uppercase;
+          letter-spacing: 0.3px;
+        }
+
+        .pc-msg {
+          max-width: 75%;
+          padding: .6rem 1rem .6rem 1rem;
+          border-radius: 16px;
+          font-size: .85rem;
+          line-height: 1.4;
+          word-break: break-word;
+          position: relative;
+          box-shadow: 0 1px 2px rgba(0,0,0,0.06);
           margin-bottom: 2px;
         }
-        .pm-msg-row--own { flex-direction: row-reverse; }
-        .pm-msg-row--other { flex-direction: row; }
 
-        .pm-msg-avatar {
-          width: 30px;
-          height: 30px;
-          border-radius: 50%;
-          background: var(--pm-doctor-avatar);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 0.65rem;
-          font-weight: 700;
-          color: white;
-          flex-shrink: 0;
+        .pc-msg.mine {
           align-self: flex-end;
-        }
-
-        .pm-msg-column {
-          display: flex;
-          flex-direction: column;
-          max-width: 68%;
-          position: relative;
-        }
-        .pm-msg-row--own .pm-msg-column { align-items: flex-end; }
-        .pm-msg-row--other .pm-msg-column { align-items: flex-start; }
-
-        .pm-msg-reply-preview {
-          display: flex;
-          gap: 6px;
-          background: var(--pm-reply-bg);
-          border-radius: 8px;
-          padding: 5px 8px;
-          margin-bottom: 3px;
-          max-width: 100%;
-        }
-
-        .pm-msg-reply-bar {
-          width: 3px;
-          border-radius: 2px;
-          background: var(--pm-reply-bar);
-          flex-shrink: 0;
-        }
-
-        .pm-msg-reply-content {
-          display: flex;
-          flex-direction: column;
-          gap: 1px;
-          min-width: 0;
-        }
-
-        .pm-msg-reply-author {
-          font-size: 0.74rem;
-          font-weight: 700;
-          color: var(--pm-accent);
-        }
-
-        .pm-msg-reply-text {
-          font-size: 0.77rem;
-          color: var(--pm-text-secondary);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-
-        .pm-msg-bubble {
-          padding: 8px 12px 6px;
-          border-radius: var(--pm-radius-msg);
-          box-shadow: var(--pm-shadow-msg);
-          position: relative;
-          transition: opacity 0.2s;
-        }
-        .pm-msg-bubble--own {
-          background: var(--pm-bg-msg-sent);
-          color: var(--pm-text-msg-sent);
+          background: #d9fdd3;
+          color: #111b21;
           border-bottom-right-radius: 4px;
+          text-align: left;
         }
-        .pm-msg-bubble--other {
-          background: var(--pm-bg-msg-received);
-          color: var(--pm-text-msg-received);
+
+        .pc-msg.theirs {
+          align-self: flex-start;
+          background: #ffffff;
+          color: #111b21;
           border-bottom-left-radius: 4px;
         }
-        .pm-msg-bubble--pending { opacity: 0.65; }
 
-        .pm-msg-text {
-          margin: 0 0 4px;
-          font-size: 0.9rem;
-          line-height: 1.5;
-          word-break: break-word;
-          white-space: pre-wrap;
-        }
-
-        .pm-msg-attachments { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
-
-        .pm-msg-attachment {
+        .pc-msg-footer {
           display: flex;
-          align-items: center;
-          gap: 8px;
-          background: rgba(0,0,0,0.05);
-          border-radius: 8px;
-          padding: 6px 10px;
-          text-decoration: none;
-          color: inherit;
-          transition: background 0.15s;
-        }
-        .pm-msg-attachment:hover { background: rgba(0,0,0,0.1); }
-        .pm-msg-attachment--image { padding: 0; background: none; }
-
-        .pm-msg-attachment-img {
-          max-width: 220px;
-          max-height: 180px;
-          border-radius: 8px;
-          display: block;
-          object-fit: cover;
-        }
-
-        .pm-msg-attachment-icon { font-size: 1.3rem; flex-shrink: 0; }
-
-        .pm-msg-attachment-info { display: flex; flex-direction: column; min-width: 0; }
-
-        .pm-msg-attachment-name {
-          font-size: 0.82rem;
-          font-weight: 600;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-
-        .pm-msg-attachment-size { font-size: 0.72rem; opacity: 0.6; }
-
-        .pm-msg-meta {
-          display: flex;
-          align-items: center;
           justify-content: flex-end;
-          gap: 4px;
+          align-items: center;
+          gap: 0.2rem;
           margin-top: 2px;
-          cursor: pointer;
+          font-size: 0.65rem;
+          color: #667781;
         }
 
-        .pm-msg-sending { font-size: 0.72rem; opacity: 0.6; }
-        .pm-msg-time { font-size: 0.7rem; opacity: 0.6; white-space: nowrap; }
-        .pm-msg-status { font-size: 0.75rem; opacity: 0.5; letter-spacing: -1px; }
-        .pm-msg-status--read { color: var(--pm-status-read); opacity: 1; }
-
-        .pm-msg-full-ts {
-          font-size: 0.68rem;
-          color: var(--pm-text-secondary);
-          margin-top: 2px;
-          text-align: right;
+        .pc-msg-time {
+          text-transform: uppercase;
         }
 
-        .pm-msg-actions {
+        .pc-chat-footer {
           display: flex;
-          gap: 4px;
-          margin-top: 3px;
-          animation: pm-fade-in 0.15s ease;
-        }
-        .pm-msg-actions--own { justify-content: flex-end; }
-        .pm-msg-actions--other { justify-content: flex-start; }
-
-        .pm-msg-action-btn {
-          width: 28px;
-          height: 28px;
-          border-radius: 50%;
-          border: none;
-          background: var(--pm-action-bg);
-          color: var(--pm-text-secondary);
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 0.8rem;
-          transition: all 0.2s;
-        }
-        .pm-msg-action-btn:hover { background: var(--pm-action-hover); color: var(--pm-accent); }
-
-        /* ===== Typing ===== */
-        .pm-typing {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          padding: 4px 0 8px;
-          animation: pm-fade-in 0.2s ease;
-        }
-
-        .pm-typing-bubble {
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          background: var(--pm-bg-msg-received);
-          border-radius: 16px;
-          padding: 10px 14px;
-          box-shadow: var(--pm-shadow-msg);
-        }
-
-        .pm-typing-bubble span {
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
-          background: var(--pm-text-secondary);
-          animation: pm-bounce 1.4s ease-in-out infinite;
-        }
-        .pm-typing-bubble span:nth-child(2) { animation-delay: 0.16s; }
-        .pm-typing-bubble span:nth-child(3) { animation-delay: 0.32s; }
-
-        .pm-typing-label {
-          font-size: 0.75rem;
-          color: var(--pm-text-secondary);
-          font-style: italic;
-        }
-
-        /* ===== Footer / saisie ===== */
-        .pm-footer {
-          background: var(--pm-bg-chat-header);
-          border-top: 1px solid var(--pm-border);
+          gap: .5rem;
+          padding: 1rem 1.2rem;
+          border-top: 1px solid rgba(0,0,0,0.08);
           flex-shrink: 0;
-          z-index: 10;
-        }
-
-        .pm-reply-bar {
-          display: flex;
+          background: #ffffff;
           align-items: center;
-          gap: 8px;
-          padding: 8px 16px;
-          background: var(--pm-reply-bg);
-          border-bottom: 1px solid var(--pm-border);
-          animation: pm-slide-in 0.15s ease;
         }
-
-        .pm-reply-line {
-          width: 3px;
-          height: 36px;
-          border-radius: 2px;
-          background: var(--pm-reply-bar);
-          flex-shrink: 0;
-        }
-
-        .pm-reply-content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-        .pm-reply-author { font-size: 0.78rem; font-weight: 700; color: var(--pm-accent); }
-
-        .pm-reply-text {
-          font-size: 0.8rem;
-          color: var(--pm-text-secondary);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-
-        .pm-reply-cancel {
-          border: none;
-          background: none;
-          color: var(--pm-text-secondary);
-          cursor: pointer;
-          font-size: 1rem;
-          padding: 4px;
-          border-radius: 50%;
-          transition: color 0.2s;
-        }
-        .pm-reply-cancel:hover { color: #ef4444; }
-
-        .pm-attach-bar {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 6px;
-          padding: 8px 16px;
-          border-bottom: 1px solid var(--pm-border);
-          animation: pm-slide-in 0.15s ease;
-        }
-
-        .pm-attach-chip {
-          display: flex;
-          align-items: center;
-          gap: 5px;
-          background: var(--pm-bg-hover);
-          border: 1px solid var(--pm-border);
-          border-radius: 20px;
-          padding: 4px 10px;
-          font-size: 0.78rem;
-          color: var(--pm-text-primary);
-          max-width: 220px;
-        }
-
-        .pm-attach-chip-name {
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          max-width: 100px;
-        }
-
-        .pm-attach-chip-size { color: var(--pm-text-secondary); font-size: 0.72rem; }
-
-        .pm-attach-chip-remove {
-          border: none;
-          background: none;
-          color: var(--pm-text-secondary);
-          cursor: pointer;
-          font-size: 0.85rem;
-          transition: color 0.2s;
-          flex-shrink: 0;
-        }
-        .pm-attach-chip-remove:hover { color: #ef4444; }
-
-        .pm-emoji-row {
-          display: flex;
-          gap: 6px;
-          padding: 8px 16px;
-          border-top: 1px solid var(--pm-border);
-          flex-wrap: wrap;
-          animation: pm-slide-in 0.15s ease;
-        }
-
-        .pm-emoji-btn {
-          width: 32px;
-          height: 32px;
-          border-radius: 8px;
-          border: none;
-          background: var(--pm-bg-hover);
-          cursor: pointer;
-          font-size: 1.1rem;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          transition: all 0.15s;
-        }
-        .pm-emoji-btn:hover { background: var(--pm-action-hover); transform: scale(1.15); }
-
-        .pm-input-area {
-          display: flex;
-          align-items: flex-end;
-          gap: 8px;
-          padding: 10px 16px;
-        }
-
-        .pm-input-btns { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-
-        .pm-input-btn {
-          width: 36px;
-          height: 36px;
-          border-radius: 50%;
-          border: none;
-          background: none;
-          color: var(--pm-text-secondary);
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 1.15rem;
-          transition: all 0.2s;
-          flex-shrink: 0;
-        }
-        .pm-input-btn:hover { background: var(--pm-bg-hover); color: var(--pm-accent); }
-
-        .pm-textarea-wrap { flex: 1; }
-
-        .pm-textarea {
-          width: 100%;
-          min-height: 40px;
-          max-height: 140px;
-          padding: 10px 14px;
-          border: 1px solid var(--pm-border);
-          border-radius: 24px;
-          background: var(--pm-bg-input);
-          color: var(--pm-text-primary);
-          font-size: 0.9rem;
-          font-family: inherit;
-          line-height: 1.45;
-          resize: none;
-          outline: none;
-          box-sizing: border-box;
-          transition: border-color 0.2s, box-shadow 0.2s;
-        }
-        .pm-textarea:focus { border-color: var(--pm-accent); box-shadow: 0 0 0 3px rgba(37,99,235,0.1); }
-        .pm-textarea::placeholder { color: var(--pm-text-secondary); }
-
-        .pm-send-btn {
-          width: 40px;
-          height: 40px;
-          border-radius: 50%;
-          border: none;
-          background: var(--pm-accent);
-          color: white;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 1.1rem;
-          flex-shrink: 0;
-          transition: all 0.2s;
-          box-shadow: 0 2px 8px rgba(37,99,235,0.3);
-        }
-        .pm-send-btn:hover:not(:disabled) { background: var(--pm-accent-hover); transform: scale(1.05); }
-        .pm-send-btn:disabled { background: var(--pm-border); box-shadow: none; cursor: not-allowed; }
-
-        /* ===== Empty states ===== */
-        .pm-empty {
+        .pc-chat-input {
           flex: 1;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          padding: 40px 30px;
-          text-align: center;
+          background: #f0f2f5;
+          border: none;
+          border-radius: 30px;
+          padding: .8rem 1.2rem;
+          color: #111b21;
+          font-size: .95rem;
+          outline: none;
         }
-
-        .pm-empty-icon {
-          width: 80px;
-          height: 80px;
-          color: var(--pm-accent);
-          margin-bottom: 20px;
-          opacity: 0.5;
-          font-size: 4rem;
-          display: flex;
-          align-items: center;
-          justify-content: center;
+        .pc-chat-input::placeholder {
+          color: #8696a0;
         }
-
-        .pm-empty-title {
-          font-size: 1.15rem;
-          font-weight: 700;
-          color: var(--pm-text-primary);
-          margin: 0 0 8px;
+        .pc-chat-input:focus {
+          background: #e9ecef;
         }
-
-        .pm-empty-sub {
-          font-size: 0.87rem;
-          color: var(--pm-text-secondary);
-          margin: 0 0 24px;
-          max-width: 280px;
-          line-height: 1.6;
-        }
-
-        .pm-empty-hints {
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-          text-align: left;
-          background: var(--pm-separator-bg);
-          border-radius: var(--pm-radius);
-          padding: 16px 20px;
-        }
-
-        .pm-hint {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          font-size: 0.82rem;
-          color: var(--pm-text-secondary);
-        }
-
-        /* ===== Loading ===== */
-        .pm-spinner {
-          width: 40px;
-          height: 40px;
+        .pc-chat-send {
+          background: #00a884;
+          border: none;
           border-radius: 50%;
-          border: 3px solid var(--pm-border);
-          border-top-color: var(--pm-accent);
-          animation: pm-spin 0.8s linear infinite;
-        }
-
-        .pm-init-loading {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          height: 85vh;
-          gap: 16px;
-          color: var(--pm-text-secondary);
-          font-size: 0.9rem;
-        }
-
-        .pm-loading-msgs {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          padding: 16px;
-        }
-
-        .pm-loading-row {
-          display: flex;
-          gap: 10px;
-          align-items: flex-end;
-        }
-        .pm-loading-row--own { flex-direction: row-reverse; }
-
-        .pm-skeleton {
-          background: linear-gradient(90deg, var(--pm-bg-hover) 25%, var(--pm-border) 50%, var(--pm-bg-hover) 75%);
-          background-size: 200% 100%;
-          border-radius: 12px;
-          animation: pm-pulse 1.5s ease-in-out infinite;
-        }
-
-        /* ===== Toasts ===== */
-        .pm-toasts {
-          position: fixed;
-          top: 20px;
-          right: 20px;
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          z-index: 9999;
-          pointer-events: none;
-        }
-
-        .pm-toast {
-          padding: 10px 16px;
-          border-radius: 10px;
-          font-size: 0.84rem;
+          width: 44px;
+          height: 44px;
           color: white;
-          font-weight: 500;
-          max-width: 320px;
-          box-shadow: 0 4px 20px rgba(0,0,0,0.2);
-          animation: pm-toast-in 0.3s ease;
-        }
-        .pm-toast--info { background: var(--pm-bg-toast-info); }
-        .pm-toast--error { background: var(--pm-bg-toast-error); }
-        .pm-toast--received { background: var(--pm-bg-toast-received); }
-        .pm-toast--warning { background: var(--pm-bg-toast-warning); }
-
-        /* ===== Connexion bar ===== */
-        .pm-connection-bar {
+          cursor: pointer;
+          font-size: 1.2rem;
+          transition: all .2s;
           display: flex;
           align-items: center;
           justify-content: center;
-          gap: 6px;
-          padding: 5px;
-          font-size: 0.75rem;
-          font-weight: 500;
+          flex-shrink: 0;
         }
-        .pm-connection-bar--error { background: #fee2e2; color: #b91c1c; }
+        .pc-chat-send:hover {
+          filter: brightness(1.05);
+          transform: scale(1.05);
+        }
 
-        /* ===== Responsive ===== */
         @media (max-width: 768px) {
-          .pm-sidebar {
-            position: absolute;
-            top: 0; left: 0;
-            height: 100%;
-            z-index: 100;
-            box-shadow: 2px 0 20px rgba(0,0,0,0.2);
+          .pc-panel {
+            position: fixed !important;
+            top: auto !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            width: 100% !important;
+            height: auto !important;
+            max-height: 55dvh !important;
+            min-height: 280px !important;
+            border-left: none !important;
+            border-top: 1px solid rgba(0,0,0,.2) !important;
+            border-radius: 18px 18px 0 0 !important;
+            animation: pcSlideUp .28s ease !important;
+            box-shadow: 0 -6px 24px rgba(0,0,0,.55) !important;
+            z-index: 99999 !important;
           }
-          .pm-sidebar--collapsed { width: 0; transform: translateX(-100%); }
-          .pm-mobile-back { display: flex !important; }
+          @keyframes pcSlideUp {
+            from { transform: translateY(100%); }
+            to   { transform: translateY(0); }
+          }
+          .pc-chat-input {
+            font-size: 16px !important;
+          }
         }
-        .pm-mobile-back { display: none; }
+        /* ========== FIN NOUVEAU STYLE CHAT ========== */
+
+        /* Résumé */
+        .pc-summary { 
+          background:white; 
+          border-radius:16px; 
+          padding:2rem;
+          max-width:520px; 
+          margin:2rem auto; 
+          box-shadow:0 8px 32px rgba(0,0,0,.1); 
+        }
+        .pc-sum-head { 
+          text-align:center; 
+          margin-bottom:1.5rem; 
+        }
+        .pc-sum-icon { 
+          font-size:3rem; 
+          margin-bottom:.5rem; 
+        }
+        .pc-sum-h3   { 
+          margin:0; 
+          font-size:1.2rem; 
+          font-weight:700; 
+          color:#111827; 
+        }
+        .pc-sum-sub  { 
+          margin:.3rem 0 0; 
+          font-size:.85rem; 
+          color:#6B7280; 
+        }
+        .pc-sum-grid { 
+          display:grid; 
+          grid-template-columns:1fr 1fr; 
+          gap:1rem; 
+          margin-bottom:1.25rem; 
+        }
+        .pc-sum-card { 
+          background:#F8FAFC; 
+          border-radius:10px; 
+          padding:1rem; 
+          text-align:center; 
+        }
+        .pc-sum-card .lbl { 
+          font-size:.72rem; 
+          color:#6B7280; 
+          font-weight:600; 
+          text-transform:uppercase; 
+        }
+        .pc-sum-card .val { 
+          font-size:1.15rem; 
+          font-weight:700; 
+          color:#111827; 
+          margin-top:.25rem; 
+        }
+        .pc-sum-info { 
+          background:#F0F9FF; 
+          border-radius:10px; 
+          padding:.875rem 1rem;
+          margin-bottom:1.25rem; 
+          font-size:.82rem; 
+          color:#0C4A6E; 
+        }
+        .pc-sum-actions { 
+          display:flex; 
+          gap:.75rem; 
+          justify-content:center; 
+          flex-wrap:wrap; 
+        }
+        .pc-sum-btn { 
+          padding:.65rem 1.2rem; 
+          border-radius:10px; 
+          border:none; 
+          cursor:pointer;
+          font-weight:600; 
+          font-size:.875rem; 
+          transition:all .2s; 
+        }
+        .pc-sum-btn.primary   { 
+          background:linear-gradient(135deg,#3B82F6,#1D4ED8); 
+          color:white; 
+        }
+        .pc-sum-btn.secondary { 
+          background:#F3F4F6; 
+          color:#374151; 
+        }
+        .pc-sum-btn:hover { 
+          transform:translateY(-1px); 
+          box-shadow:0 4px 12px rgba(0,0,0,.1); 
+        }
       `}</style>
 
-      {/* ── Toasts ── */}
-      <div className="pm-toasts">
-        {toasts.map(t => (
-          <div key={t.id} className={`pm-toast pm-toast--${t.type}`}>{t.msg}</div>
-        ))}
-      </div>
+      <div className="pc-root">
 
-      {/* ── Chargement initial ── */}
-      {isLoadingConvs ? (
-        <div className="pm-init-loading">
-          <div className="pm-spinner" />
-          <p>Connexion à votre espace médical...</p>
-        </div>
-      ) : (
-        <div className="pm-root">
-          {/* ═══ SIDEBAR ═══ */}
-          <div className={`pm-sidebar ${!sidebarOpen ? 'pm-sidebar--collapsed' : ''}`}>
-            <div className="pm-sidebar-header">
-              <div className="pm-sidebar-title-wrap">
-                <div className="pm-patient-icon">🏥</div>
-                <div className="pm-sidebar-title-text">
-                  <h3>Mon Médecin</h3>
-                  <p>
-                    {totalUnread > 0
-                      ? `${totalUnread} message${totalUnread > 1 ? 's' : ''} non lu${totalUnread > 1 ? 's' : ''}`
-                      : 'Messagerie sécurisée'}
-                  </p>
-                </div>
-              </div>
-              <div className="pm-header-btns">
-                <button
-                  className={`pm-icon-btn ${isMuted ? 'pm-icon-btn--muted' : ''}`}
-                  onClick={toggleMute}
-                  title={isMuted ? 'Activer le son' : 'Couper le son'}
-                >
-                  {isMuted ? '🔇' : '🔔'}
-                </button>
-                <button
-                  className="pm-icon-btn"
-                  onClick={() => setTheme(t => t === 'light' ? 'dark' : 'light')}
-                  title="Changer de thème"
-                >
-                  {theme === 'light' ? '🌙' : '☀️'}
-                </button>
-              </div>
+        {error && (
+          <div className="pc-error">
+            <i className="fas fa-exclamation-triangle"></i> {error}
+          </div>
+        )}
+
+        {/* IDLE — liste des RDV */}
+        {callStatus === 'idle' && !callSummary && (
+          <>
+            <div className="pc-header">
+              <h4>
+                <i className="fas fa-calendar-check" style={{ color:'#3B82F6', marginRight:'.5rem' }}></i>
+                Mes consultations à venir
+              </h4>
+              <button className="pc-btn-refresh" onClick={fetchAppointments}>
+                <i className="fas fa-sync-alt"></i> Actualiser
+              </button>
             </div>
 
-            {connectionStatus === 'error' && (
-              <div className="pm-connection-bar pm-connection-bar--error">
-                ⚠️ Connexion instable — Tentative en cours...
+            {isLoading ? (
+              <div style={{ textAlign:'center', padding:'3rem' }}>
+                <div className="pc-spinner-sm"></div>
+                <p style={{ color:'#9CA3AF', margin:0, fontSize:'.875rem' }}>Chargement...</p>
               </div>
-            )}
-
-            <div className="pm-search-wrap">
-              <input
-                type="text"
-                className="pm-search-input"
-                placeholder="Rechercher un médecin..."
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-              />
-            </div>
-
-            {filteredConversations.length > 0 && (
-              <div className="pm-conv-label">Mes médecins</div>
-            )}
-
-            <div className="pm-conv-list">
-              {filteredConversations.length === 0 ? (
-                <div className="pm-conv-empty">
-                  {searchTerm
-                    ? `Aucun médecin trouvé pour "${searchTerm}"`
-                    : 'Aucune conversation disponible'}
-                </div>
-              ) : (
-                filteredConversations.map(conv => {
-                  const isActive = selectedConv?.doctorId === conv.doctorId;
-                  const hasUnread = (conv.unreadCount || 0) > 0 && !isActive;
-                  const preview = conv.lastMessage
-                    ? `${conv.lastMessage.sender?._id === conv.doctorId ? '' : 'Vous: '}${conv.lastMessage.content || '📎 Pièce jointe'}`
-                    : 'Démarrer une conversation';
-
+            ) : appointments.length === 0 ? (
+              <div className="pc-empty">
+                <div className="pc-empty-icon">📅</div>
+                <p style={{ margin:0, fontSize:'.9rem' }}>Aucun rendez-vous à venir</p>
+                <p style={{ margin:'.35rem 0 0', fontSize:'.78rem', color:'#D1D5DB' }}>
+                  Prenez un rendez-vous pour accéder à la téléconsultation.
+                </p>
+              </div>
+            ) : (
+              <div className="pc-grid">
+                {appointments.map(apt => {
+                  const soon = isAppointmentSoon(apt.date);
                   return (
-                    <div
-                      key={conv.doctorId}
-                      className={`pm-conv-item ${isActive ? 'pm-conv-item--active' : ''}`}
-                      onClick={() => handleSelectConversation(conv)}
-                    >
-                      <div className="pm-doctor-avatar">
-                        {getInitials(conv.user?.firstname, conv.user?.lastname)}
+                    <div key={apt._id} className={`pc-card ${soon ? 'soon' : ''}`}>
+                      <div className="pc-doc-row">
+                        <div className="pc-avatar">
+                          {apt.doctor.firstname?.[0]}{apt.doctor.lastname?.[0]}
+                        </div>
+                        <div>
+                          <p className="pc-doc-name">Dr. {apt.doctor.firstname} {apt.doctor.lastname}</p>
+                          <p className="pc-doc-spec">{apt.doctor.speciality}</p>
+                        </div>
                       </div>
-                      <div className="pm-conv-info">
-                        <p className="pm-conv-name">
-                          Dr. {conv.user?.firstname} {conv.user?.lastname}
-                        </p>
-                        {conv.user?.specialty && (
-                          <p className="pm-conv-specialty">{conv.user.specialty}</p>
-                        )}
-                        <p className={`pm-conv-preview ${hasUnread ? 'pm-conv-preview--unread' : ''}`}>
-                          {preview.substring(0, 50)}{preview.length > 50 ? '...' : ''}
-                        </p>
+                      <div className="pc-apt-date">
+                        <i className="fas fa-clock"></i>
+                        {new Date(apt.date).toLocaleString('fr-FR', {
+                          weekday:'long', day:'numeric', month:'long',
+                          hour:'2-digit', minute:'2-digit',
+                        })}
                       </div>
-                      <div className="pm-conv-meta">
-                        <span className="pm-conv-time">
-                          {formatTime(conv.lastMessage?.createdAt || conv.updatedAt)}
-                        </span>
-                        {hasUnread && (
-                          <span className="pm-unread-badge">{conv.unreadCount}</span>
-                        )}
-                      </div>
+                      {soon && (
+                        <div className="pc-badge-soon">
+                          <i className="fas fa-check-circle"></i> Disponible maintenant
+                        </div>
+                      )}
+                      <button
+                        className={`pc-btn-call ${soon ? 'active' : ''}`}
+                        onClick={() => startCall(apt.doctor, apt)}
+                        disabled={!soon}
+                      >
+                        <i className="fas fa-video"></i>
+                        {soon ? 'Démarrer la consultation' : 'Pas encore disponible'}
+                      </button>
                     </div>
                   );
-                })
-              )}
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* CALLING — salle d'attente */}
+        {callStatus === 'calling' && currentCall && (
+          <div className="pc-wait-wrap">
+            <div className="pc-wait-inner">
+              <div className="pc-wait-avatar">
+                {currentCall.doctor.firstname?.[0]}{currentCall.doctor.lastname?.[0]}
+              </div>
+              <div>
+                <p className="pc-wait-name">Dr. {currentCall.doctor.firstname} {currentCall.doctor.lastname}</p>
+                <p className="pc-wait-spec">{currentCall.doctor.speciality}</p>
+              </div>
+
+              <div className="pc-steps">
+                {[
+                  { label:'Notification envoyée', done: waitStep >= 0, active: waitStep === 0 },
+                  { label:'Médecin averti',         done: waitStep >= 1, active: waitStep === 1 },
+                  { label:'Connexion en cours...',  done: waitStep >= 2, active: waitStep === 2 },
+                ].map((step, i) => (
+                  <div key={i} className={`pc-step ${
+                    step.done && !step.active ? 'done' : step.active ? 'current' : 'pending'
+                  }`}>
+                    <i className={`fas ${
+                      step.done && !step.active ? 'fa-check-circle'
+                      : step.active ? 'fa-spinner fa-spin'
+                      : 'fa-clock'
+                    }`}></i>
+                    {step.label}
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ width:'100%', maxWidth:'270px' }}>
+                <div className="pc-timeout-row">
+                  <span>Expiration</span>
+                  <span>{Math.round(timeoutPct * CALL_TIMEOUT_SEC / 100)}s</span>
+                </div>
+                <div className="pc-timeout-bar">
+                  <div className="pc-timeout-fill" style={{ width:`${timeoutPct}%` }}></div>
+                </div>
+              </div>
+
+              <button className="pc-btn-cancel" onClick={cancelCall}>
+                <i className="fas fa-phone-slash"></i> Annuler
+              </button>
             </div>
           </div>
+        )}
 
-          {/* ═══ ZONE CHAT ═══ */}
-          <div className="pm-chat">
-            {selectedConv ? (
-              <>
-                {/* En-tête */}
-                <div className="pm-chat-header">
-                  <button
-                    className="pm-mobile-back pm-chat-btn"
-                    onClick={() => setSidebarOpen(true)}
-                    title="Retour"
-                    style={{ marginRight: 4 }}
-                  >
-                    ←
-                  </button>
-                  <div className="pm-doctor-avatar" style={{ width: 40, height: 40, fontSize: '0.82rem' }}>
-                    {getInitials(selectedConv.user?.firstname, selectedConv.user?.lastname)}
-                  </div>
-                  <div className="pm-chat-header-info">
-                    <h3 className="pm-chat-header-name">{doctorName}</h3>
-                    <p className="pm-chat-header-sub">
-                      🩺 {selectedConv.user?.specialty || 'Médecin'}
-                    </p>
-                  </div>
-                  <div className="pm-chat-header-actions">
-                    <button
-                      className="pm-chat-btn"
-                      onClick={() => fetchMessages(selectedConv.doctorId)}
-                      title="Rafraîchir"
-                    >
-                      ↻
-                    </button>
-                  </div>
+        {/* CONNECTED — écran vidéo style WhatsApp Web */}
+        {callStatus === 'connected' && (
+          <div className="pc-video-wrap">
+
+            <video ref={remoteVideoRef} autoPlay playsInline className="pc-video-remote" />
+            <video
+              ref={(el) => { localVideoRef.current = el; selfViewRef.current = el; }}
+              autoPlay playsInline muted
+              className="pc-video-local"
+              style={{
+                right: selfPos.right,
+                bottom: selfPos.bottom,
+              }}
+              onPointerDown={onSelfPointerDown}
+              onPointerMove={onSelfPointerMove}
+              onPointerUp={onSelfPointerUp}
+            />
+
+            {/* Statut haut gauche */}
+            <div className="pc-status-bar">
+              <div className="pc-pill">
+                <div className="pc-dot"></div>
+                <span>En consultation</span>
+                <span className="pc-timer-val">{formatDuration(callDuration)}</span>
+              </div>
+            </div>
+
+            {/* Panel latéral - NOUVELLE VERSION */}
+            {panel !== null && (
+              <div
+                className="pc-panel"
+                style={isMobile ? {
+                  bottom: 0,
+                  maxHeight: keyboardOpen
+                    ? `${(window.visualViewport?.height || window.innerHeight) * 0.6}px`
+                    : '55dvh',
+                } : {}}
+              >
+                <div className="pc-panel-hdr">
+                  <span className="pc-panel-title">
+                    <i className="fas fa-comment-dots"></i> Discussion
+                  </span>
+                  <button className="pc-panel-close" onClick={() => setPanel(null)}>✕</button>
                 </div>
 
-                {/* Avertissement confidentialité (une seule fois) */}
-                {messages.length === 0 && !isLoadingMsgs && (
-                  <div style={{
-                    margin: '12px 20px',
-                    padding: '10px 14px',
-                    background: 'rgba(37,99,235,0.07)',
-                    border: '1px solid rgba(37,99,235,0.15)',
-                    borderRadius: 10,
-                    fontSize: '0.78rem',
-                    color: 'var(--pm-text-secondary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    flexShrink: 0,
-                  }}>
-                    🔒 Cet échange est confidentiel et sécurisé. Commencez à écrire pour contacter votre médecin.
-                  </div>
-                )}
-
-                {/* Messages */}
-                <div className="pm-messages-wrap">
-                  {isLoadingMsgs ? (
-                    <div className="pm-loading-msgs">
-                      {[55, 70, 45].map((w, i) => (
-                        <div key={i} className={`pm-loading-row ${i % 2 === 0 ? '' : 'pm-loading-row--own'}`}>
-                          <div className="pm-skeleton" style={{ width: 30, height: 30, borderRadius: '50%', flexShrink: 0 }} />
-                          <div className="pm-skeleton" style={{ width: `${w}%`, height: 42, borderRadius: 16 }} />
-                        </div>
-                      ))}
-                    </div>
+                <div className="pc-chat-msgs">
+                  {chatMessages.length === 0 ? (
+                    <p style={{ color: '#8696a0', fontSize: '.9rem', textAlign: 'center', marginTop: '2rem' }}>
+                      Aucun message
+                    </p>
                   ) : (
-                    groupedMessages.map(item => {
-                      if (item.type === 'separator') {
+                    groupMessagesByDate(chatMessages).map((item, index) => {
+                      if (item.type === 'date') {
                         return (
-                          <div key={item.id} className="pm-date-sep">
-                            <div className="pm-date-sep-line" />
-                            <span className="pm-date-sep-label">{formatDateSeparator(item.date)}</span>
-                            <div className="pm-date-sep-line" />
+                          <div key={`date-${index}`} className="pc-chat-date">
+                            <span>{item.date}</span>
                           </div>
                         );
                       }
-                      const msg = item.data;
-                      const isOwn = msg.sender?._id === currentUserIdRef.current;
+
+                      const msg = item;
                       return (
-                        <MessageBubble
-                          key={item.id}
-                          message={msg}
-                          isOwn={isOwn}
-                          onReply={setReplyTo}
-                          doctorName={doctorName}
-                        />
+                        <div key={msg.id || msg.ts || index} className={`pc-msg ${msg.sender === 'patient' ? 'mine' : 'theirs'}`}>
+                          <div>{msg.text}</div>
+                          <div className="pc-msg-footer">
+                            <span className="pc-msg-time">{formatMessageTime(msg.ts)}</span>
+                            {getMessageStatusIcon(msg)}
+                          </div>
+                        </div>
                       );
                     })
                   )}
-
-                  {isTypingLocal && <TypingIndicator doctorName={doctorName} />}
-                  <div ref={messagesEndRef} />
+                  {isTyping && (
+                    <div style={{ alignSelf: 'flex-start', color: '#667781', fontSize: '.8rem', paddingLeft: '8px' }}>
+                      <i>Le médecin écrit...</i>
+                    </div>
+                  )}
+                  <div ref={chatEndRef} />
                 </div>
 
-                {/* Footer saisie */}
-                <div className="pm-footer">
-                  {replyTo && (
-                    <ReplyBar
-                      message={replyTo}
-                      onCancel={() => setReplyTo(null)}
-                      currentUserId={currentUserIdRef.current}
-                      doctorName={doctorName}
-                    />
-                  )}
-
-                  <AttachmentPreview files={attachments} onRemove={removeAttachment} />
-
-                  {showEmojiPicker && (
-                    <div className="pm-emoji-row">
-                      {quickEmojis.map(em => (
-                        <button
-                          key={em}
-                          className="pm-emoji-btn"
-                          onClick={() => { setNewMessage(p => p + em); setShowEmojiPicker(false); textareaRef.current?.focus(); }}
-                        >
-                          {em}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="pm-input-area">
-                    <div className="pm-input-btns">
-                      <button
-                        className="pm-input-btn"
-                        onClick={() => fileInputRef.current?.click()}
-                        title="Joindre un fichier"
-                      >
-                        📎
-                      </button>
-                      <button
-                        className="pm-input-btn"
-                        onClick={() => setShowEmojiPicker(p => !p)}
-                        title="Emojis"
-                      >
-                        😊
-                      </button>
-                    </div>
-
-                    <div className="pm-textarea-wrap">
-                      <textarea
-                        ref={textareaRef}
-                        className="pm-textarea"
-                        placeholder="Écrivez à votre médecin..."
-                        value={newMessage}
-                        onChange={e => { setNewMessage(e.target.value); handleTyping(); }}
-                        onKeyDown={handleKeyDown}
-                        disabled={isSending}
-                        rows={1}
-                      />
-                    </div>
-
-                    <button
-                      className="pm-send-btn"
-                      onClick={handleSend}
-                      disabled={isSending || (!newMessage.trim() && attachments.length === 0)}
-                      title="Envoyer (Entrée)"
-                    >
-                      {isSending ? '⏳' : '➤'}
-                    </button>
-                  </div>
-
+                <div className="pc-chat-footer">
                   <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    style={{ display: 'none' }}
-                    onChange={handleFileSelect}
-                    accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip,.mp4,.mp3"
+                    ref={chatInputRef}
+                    className="pc-chat-input"
+                    value={chatInput}
+                    onChange={e => setChatInput(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && sendChat()}
+                    placeholder="Écrivez à votre médecin..."
+                    style={{ fontSize: '16px' }}
                   />
+                  <button className="pc-chat-send" onClick={sendChat}>
+                    <i className="fas fa-paper-plane"></i>
+                  </button>
                 </div>
-              </>
-            ) : conversations.length === 0 ? (
-              <NoDoctorState />
-            ) : (
-              <EmptyChat />
+              </div>
             )}
+
+            {/* Contrôles */}
+            <div 
+              className={`pc-controls${panel !== null ? ' chat-open' : ''}`}
+              style={isMobile && panel !== null ? {
+                bottom: keyboardOpen
+                  ? `${(window.visualViewport?.height || window.innerHeight) * 0.6 + 16}px`
+                  : 'calc(55dvh + 16px)'
+              } : {}}
+            >
+              <button
+                className={`pc-ctrl ${isVideoEnabled ? 'on' : 'off'}`}
+                onClick={toggleVideo}
+                title={isVideoEnabled ? 'Couper caméra' : 'Activer caméra'}
+              >
+                <i className={`fas fa-video${!isVideoEnabled ? '-slash' : ''}`}></i>
+              </button>
+
+              <button
+                className={`pc-ctrl ${isAudioEnabled ? 'on' : 'off'}`}
+                onClick={toggleAudio}
+                title={isAudioEnabled ? 'Couper micro' : 'Activer micro'}
+              >
+                <i className={`fas fa-microphone${!isAudioEnabled ? '-slash' : ''}`}></i>
+              </button>
+
+              <div className="pc-ctrl-wrap">
+                <button
+                  className={`pc-ctrl ${panel === 'chat' ? 'panel-active' : 'on'}`}
+                  onClick={() => openPanel('chat')}
+                  title="Chat"
+                >
+                  <i className="fas fa-comments"></i>
+                </button>
+                {unread > 0 && <span className="pc-unread">{unread}</span>}
+              </div>
+
+              <button
+                className="pc-ctrl end"
+                onClick={() => _finishCall('patient')}
+                title="Terminer"
+              >
+                <i className="fas fa-phone-slash"></i>
+              </button>
+            </div>
+
           </div>
-        </div>
-      )}
+        )}
+
+        {/* ENDED — résumé */}
+        {callStatus === 'ended' && callSummary && (
+          <div className="pc-summary">
+            <div className="pc-sum-head">
+              <div className="pc-sum-icon">✅</div>
+              <h3 className="pc-sum-h3">Consultation terminée</h3>
+              {callSummary.doctor && (
+                <p className="pc-sum-sub">avec Dr. {callSummary.doctor.firstname} {callSummary.doctor.lastname}</p>
+              )}
+            </div>
+            <div className="pc-sum-grid">
+              <div className="pc-sum-card">
+                <div className="lbl">Durée</div>
+                <div className="val">{formatDuration(callSummary.duration)}</div>
+              </div>
+              <div className="pc-sum-card">
+                <div className="lbl">Spécialité</div>
+                <div className="val" style={{ fontSize:'.85rem' }}>{callSummary.doctor?.speciality || '—'}</div>
+              </div>
+            </div>
+            <div className="pc-sum-info">
+              <i className="fas fa-info-circle" style={{ marginRight:'.5rem' }}></i>
+              Votre médecin peut vous envoyer une ordonnance dans votre espace documents.
+            </div>
+            <div className="pc-sum-actions">
+              {setActiveTab && (
+                <button className="pc-sum-btn primary" onClick={() => { reset(); setActiveTab('dashboard'); }}>
+                  <i className="fas fa-home"></i> Tableau de bord
+                </button>
+              )}
+              {setActiveTab && (
+                <button className="pc-sum-btn secondary" onClick={() => { reset(); setActiveTab('documents'); }}>
+                  <i className="fas fa-folder-open"></i> Mes documents
+                </button>
+              )}
+              <button className="pc-sum-btn secondary" onClick={reset}>Fermer</button>
+            </div>
+          </div>
+        )}
+
+      </div>
     </>
   );
 };
 
-export default PatientMessaging;
+export default PatientCalling;

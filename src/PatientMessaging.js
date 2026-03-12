@@ -305,9 +305,19 @@ const PatientMessaging = () => {
   const [isSending, setIsSending] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('pm_theme') || 'light');
   const [searchTerm, setSearchTerm] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(false); // Changé: false par défaut sur mobile
+  
+  // CORRECTION ICI : Initialisation correcte de sidebarOpen
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    // Sur desktop, sidebar ouverte par défaut
+    return typeof window !== 'undefined' ? window.innerWidth >= 768 : true;
+  });
+  
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  
+  // CORRECTION ICI : Initialisation correcte de isMobile
+  const [isMobile, setIsMobile] = useState(() => {
+    return typeof window !== 'undefined' ? window.innerWidth < 768 : false;
+  });
 
   // État message
   const [newMessage, setNewMessage] = useState('');
@@ -331,13 +341,16 @@ const PatientMessaging = () => {
 
   const { playSentSound, playReceivedSound, playErrorSound, toggleMute, isMuted } = useNotificationSound();
 
-  // Détection mobile
+  // CORRECTION ICI : Détection mobile avec synchronisation
   useEffect(() => {
     const checkMobile = () => {
-      setIsMobile(window.innerWidth < 768);
-      setSidebarOpen(window.innerWidth >= 768); // Sidebar ouverte sur desktop, fermée sur mobile
+      const mobile = window.innerWidth < 768;
+      setIsMobile(mobile);
+      // Sur desktop, sidebar ouverte ; sur mobile, fermée
+      setSidebarOpen(!mobile);
     };
-    checkMobile();
+    
+    checkMobile(); // Vérifier au montage
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
   }, []);

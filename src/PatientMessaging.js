@@ -1,5 +1,4 @@
-// PatientMessaging.js — Interface de messagerie patient, version professionnelle v4
-// Corrections mobile : iOS/Android, clavier virtuel, hauteur dynamique
+// PatientMessaging.js — Interface de messagerie patient, version professionnelle v3
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -36,7 +35,9 @@ const formatTime = (dateStr) => {
     if (diffDays === 1) return 'Hier';
     if (diffDays < 7) return date.toLocaleDateString('fr-FR', { weekday: 'short' });
     return date.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
-  } catch { return ''; }
+  } catch {
+    return '';
+  }
 };
 
 const formatFullTime = (dateStr) => {
@@ -46,7 +47,9 @@ const formatFullTime = (dateStr) => {
       day: '2-digit', month: 'short', year: 'numeric',
       hour: '2-digit', minute: '2-digit'
     });
-  } catch { return ''; }
+  } catch {
+    return '';
+  }
 };
 
 const formatFileSize = (bytes) => {
@@ -94,7 +97,9 @@ const formatDateSeparator = (dateStr) => {
     if (diffDays === 0) return "Aujourd'hui";
     if (diffDays === 1) return 'Hier';
     return date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-  } catch { return ''; }
+  } catch {
+    return '';
+  }
 };
 
 // ─── HTTP helpers ──────────────────────────────────────────────────────────────
@@ -120,7 +125,6 @@ const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName }) => {
       className={`pm-msg-row ${isOwn ? 'pm-msg-row--own' : 'pm-msg-row--other'}`}
       onMouseEnter={() => setShowActions(true)}
       onMouseLeave={() => { setShowActions(false); setShowTimestamp(false); }}
-      onTouchStart={() => setShowActions(p => !p)}
     >
       {!isOwn && (
         <div className="pm-msg-avatar" title={doctorName}>
@@ -145,13 +149,20 @@ const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName }) => {
         )}
 
         <div className={`pm-msg-bubble ${isOwn ? 'pm-msg-bubble--own' : 'pm-msg-bubble--other'} ${message._isOptimistic ? 'pm-msg-bubble--pending' : ''}`}>
-          {message.content && <p className="pm-msg-text">{message.content}</p>}
+          {message.content && (
+            <p className="pm-msg-text">{message.content}</p>
+          )}
 
           {message.attachments?.length > 0 && (
             <div className="pm-msg-attachments">
               {message.attachments.map((att, i) => (
-                <a key={att._id || i} href={att.url} target="_blank" rel="noopener noreferrer"
-                  className={`pm-msg-attachment ${att.type === 'image' ? 'pm-msg-attachment--image' : ''}`}>
+                <a
+                  key={att._id || i}
+                  href={att.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`pm-msg-attachment ${att.type === 'image' ? 'pm-msg-attachment--image' : ''}`}
+                >
                   {att.type === 'image' ? (
                     <img src={att.url} alt={att.originalName} className="pm-msg-attachment-img" loading="lazy" />
                   ) : (
@@ -189,7 +200,13 @@ const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName }) => {
 
         {showActions && (
           <div className={`pm-msg-actions ${isOwn ? 'pm-msg-actions--own' : 'pm-msg-actions--other'}`}>
-            <button className="pm-msg-action-btn" onClick={() => onReply(message)} title="Répondre">↩</button>
+            <button
+              className="pm-msg-action-btn"
+              onClick={() => onReply(message)}
+              title="Répondre"
+            >
+              ↩
+            </button>
           </div>
         )}
       </div>
@@ -200,7 +217,9 @@ const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName }) => {
 // ─── TypingIndicator ──────────────────────────────────────────────────────────
 const TypingIndicator = ({ doctorName }) => (
   <div className="pm-typing">
-    <div className="pm-typing-bubble"><span /><span /><span /></div>
+    <div className="pm-typing-bubble">
+      <span /><span /><span />
+    </div>
     <span className="pm-typing-label">{doctorName} est en train d'écrire...</span>
   </div>
 );
@@ -215,7 +234,7 @@ const AttachmentPreview = ({ files, onRemove }) => {
           <span>{getFileIcon(null, f.name)}</span>
           <span className="pm-attach-chip-name">{f.name}</span>
           <span className="pm-attach-chip-size">({formatFileSize(f.size)})</span>
-          <button className="pm-attach-chip-remove" onClick={() => onRemove(i)}>✕</button>
+          <button className="pm-attach-chip-remove" onClick={() => onRemove(i)} title="Retirer">✕</button>
         </div>
       ))}
     </div>
@@ -231,13 +250,16 @@ const ReplyBar = ({ message, onCancel, currentUserId, doctorName }) => {
       <div className="pm-reply-line" />
       <div className="pm-reply-content">
         <span className="pm-reply-author">{author}</span>
-        <span className="pm-reply-text">{message.content?.substring(0, 80) || 'Pièce jointe'}</span>
+        <span className="pm-reply-text">
+          {message.content?.substring(0, 80) || 'Pièce jointe'}
+        </span>
       </div>
       <button className="pm-reply-cancel" onClick={onCancel}>✕</button>
     </div>
   );
 };
 
+// ─── EmptyChat ─────────────────────────────────────────────────────────────────
 const EmptyChat = () => (
   <div className="pm-empty">
     <div className="pm-empty-icon">
@@ -248,7 +270,9 @@ const EmptyChat = () => (
       </svg>
     </div>
     <h3 className="pm-empty-title">Votre Espace Médical</h3>
-    <p className="pm-empty-sub">Sélectionnez un médecin dans la liste pour consulter ou démarrer un échange sécurisé.</p>
+    <p className="pm-empty-sub">
+      Sélectionnez un médecin dans la liste pour consulter ou démarrer un échange sécurisé.
+    </p>
     <div className="pm-empty-hints">
       <div className="pm-hint">🔒 <span>Messages chiffrés et confidentiels</span></div>
       <div className="pm-hint">📋 <span>Partagez vos résultats et ordonnances</span></div>
@@ -257,6 +281,7 @@ const EmptyChat = () => (
   </div>
 );
 
+// ─── NoDoctorState ────────────────────────────────────────────────────────────
 const NoDoctorState = () => (
   <div className="pm-empty">
     <div className="pm-empty-icon" style={{ opacity: 0.4 }}>📭</div>
@@ -267,9 +292,12 @@ const NoDoctorState = () => (
 
 // ─── Composant principal PatientMessaging ─────────────────────────────────────
 const PatientMessaging = () => {
+  // État conversations
   const [conversations, setConversations] = useState([]);
   const [selectedConv, setSelectedConv] = useState(null);
   const [messages, setMessages] = useState([]);
+
+  // État UI
   const [isLoadingConvs, setIsLoadingConvs] = useState(true);
   const [isLoadingMsgs, setIsLoadingMsgs] = useState(false);
   const [isSending, setIsSending] = useState(false);
@@ -277,20 +305,18 @@ const PatientMessaging = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+
+  // État message
   const [newMessage, setNewMessage] = useState('');
   const [attachments, setAttachments] = useState([]);
   const [replyTo, setReplyTo] = useState(null);
   const [isTypingLocal, setIsTypingLocal] = useState(false);
+
+  // Notifications
   const [toasts, setToasts] = useState([]);
   const [connectionStatus, setConnectionStatus] = useState('connected');
 
-  // ══ CORRECTIONS MOBILE : états pour clavier et viewport ══
-  const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
-  const [viewportHeight, setViewportHeight] = useState(
-    window.visualViewport?.height || window.innerHeight
-  );
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
-
+  // Refs
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
@@ -301,79 +327,46 @@ const PatientMessaging = () => {
 
   const { playSentSound, playReceivedSound, playErrorSound, toggleMute, isMuted } = useNotificationSound();
 
-  // ══ CORRECTION : Détection resize + clavier virtuel iOS/Android ══
-  useEffect(() => {
-    const onResize = () => setIsMobile(window.innerWidth <= 768);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const onVVResize = () => {
-      const vh = vv.height;
-      setViewportHeight(vh);
-      // Clavier ouvert si viewport réduit de plus de 150px
-      setKeyboardOpen(vh < window.innerHeight - 150);
-    };
-    vv.addEventListener('resize', onVVResize);
-    vv.addEventListener('scroll', onVVResize);
-    return () => {
-      vv.removeEventListener('resize', onVVResize);
-      vv.removeEventListener('scroll', onVVResize);
-    };
-  }, []);
-
-  // ══ CORRECTION : Bloquer scroll body sur mobile SEULEMENT quand clavier ouvert ══
-  // (évite de bloquer la navigation du dashboard)
-  useEffect(() => {
-    if (!isMobile || !keyboardOpen) {
-      document.body.style.overflow = '';
-      document.body.style.position = '';
-      document.body.style.width = '';
-      return;
-    }
-    document.body.style.overflow = 'hidden';
-    document.body.style.position = 'fixed';
-    document.body.style.width = '100%';
-    return () => {
-      document.body.style.overflow = '';
-      document.body.style.position = '';
-      document.body.style.width = '';
-    };
-  }, [isMobile, keyboardOpen]);
-
+  // ── Toasts ──────────────────────────────────────────────────────────────────
   const addToast = useCallback((msg, type = 'info', duration = 3500) => {
     const id = Date.now();
     setToasts(p => [...p, { id, msg, type }]);
     setTimeout(() => setToasts(p => p.filter(t => t.id !== id)), duration);
   }, []);
 
+  // ── Thème ───────────────────────────────────────────────────────────────────
   useEffect(() => {
     document.documentElement.setAttribute('data-pm-theme', theme);
     localStorage.setItem('pm_theme', theme);
   }, [theme]);
 
+  // ── Scroll ──────────────────────────────────────────────────────────────────
   const scrollToBottom = useCallback((behavior = 'smooth') => {
     setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior }), 50);
   }, []);
 
-  useEffect(() => { scrollToBottom(); }, [messages, scrollToBottom]);
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages, scrollToBottom]);
 
+  // ── Auto-resize textarea ────────────────────────────────────────────────────
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [newMessage]);
 
+  // ── API: Conversations ──────────────────────────────────────────────────────
   const fetchConversations = useCallback(async (silent = false) => {
     try {
       if (!silent) setIsLoadingConvs(true);
       const res = await apiGet('/conversations');
       const raw = Array.isArray(res.data) ? res.data : [];
-      const data = raw.map(c => ({ ...c, doctorId: c.user?._id || c.doctorId }));
+      const data = raw.map(c => ({
+        ...c,
+        doctorId: c.user?._id || c.doctorId,
+      }));
       setConversations(data);
       setConnectionStatus('connected');
     } catch (err) {
@@ -385,14 +378,17 @@ const PatientMessaging = () => {
     }
   }, [addToast]);
 
+  // ── API: Messages ───────────────────────────────────────────────────────────
   const fetchMessages = useCallback(async (doctorId, silent = false) => {
     if (!doctorId) return;
     try {
       if (!silent) setIsLoadingMsgs(true);
       const res = await apiGet(`/conversation/${doctorId}`);
       const data = Array.isArray(res.data) ? res.data : res.data?.messages || [];
+
       const prev = prevConvMsgRef.current[doctorId] || 0;
-      if (silent && data.length > prev) {
+      const newCount = data.length;
+      if (silent && newCount > prev) {
         const newMsgs = data.slice(prev);
         const hasReceived = newMsgs.some(m => m.sender?._id !== currentUserIdRef.current);
         if (hasReceived) {
@@ -401,7 +397,8 @@ const PatientMessaging = () => {
           addToast(`Dr. ${selectedConv?.user?.lastname || ''}: ${last?.content?.substring(0, 40) || 'Pièce jointe'}`, 'received');
         }
       }
-      prevConvMsgRef.current[doctorId] = data.length;
+      prevConvMsgRef.current[doctorId] = newCount;
+
       setMessages(data);
       if (!silent) markAsRead(doctorId);
     } catch (err) {
@@ -415,47 +412,62 @@ const PatientMessaging = () => {
   const markAsRead = useCallback(async (doctorId) => {
     try {
       await apiPut(`/mark-read/${doctorId}`, {});
-      setConversations(prev => prev.map(c => c.doctorId === doctorId ? { ...c, unreadCount: 0 } : c));
+      setConversations(prev =>
+        prev.map(c => c.doctorId === doctorId ? { ...c, unreadCount: 0 } : c)
+      );
     } catch {}
   }, []);
 
-  useEffect(() => { fetchConversations(); }, []);
+  // ── Polling ─────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    fetchConversations();
+  }, []);
 
   useEffect(() => {
     if (pollingRef.current) clearInterval(pollingRef.current);
     pollingRef.current = setInterval(() => {
       fetchConversations(true);
-      if (selectedConv?.doctorId) fetchMessages(selectedConv.doctorId, true);
+      if (selectedConv?.doctorId) {
+        fetchMessages(selectedConv.doctorId, true);
+      }
     }, POLLING_INTERVAL);
     return () => clearInterval(pollingRef.current);
   }, [selectedConv, fetchConversations, fetchMessages]);
 
+  // ── Sélection conversation ──────────────────────────────────────────────────
   const handleSelectConversation = useCallback((conv) => {
     const doctorId = conv.doctorId || conv.user?._id;
-    if (!doctorId) { addToast("Impossible d'identifier ce médecin", 'error'); return; }
+    if (!doctorId) {
+      addToast("Impossible d'identifier ce médecin", 'error');
+      return;
+    }
     setSelectedConv({ ...conv, doctorId });
     setMessages([]);
     setReplyTo(null);
     setNewMessage('');
     setAttachments([]);
     fetchMessages(doctorId, false);
-    // Sur mobile : masquer sidebar pour afficher le chat
-    if (window.innerWidth <= 768) setSidebarOpen(false);
+    if (window.innerWidth < 768) setSidebarOpen(false);
   }, [fetchMessages, addToast]);
 
+  // ── Envoi message ────────────────────────────────────────────────────────────
   const handleSend = useCallback(async (e) => {
     e?.preventDefault();
     if ((!newMessage.trim() && attachments.length === 0) || isSending) return;
+
     const receiverId = selectedConv?.doctorId;
     if (!receiverId) return;
 
     const optimisticId = `opt-${Date.now()}`;
     const optimisticMsg = {
-      _id: optimisticId, _isOptimistic: true,
+      _id: optimisticId,
+      _isOptimistic: true,
       content: newMessage.trim(),
       sender: { _id: currentUserIdRef.current },
       createdAt: new Date().toISOString(),
-      attachments: [], readBy: [], replyTo: replyTo || null,
+      attachments: [],
+      readBy: [],
+      replyTo: replyTo || null,
     };
 
     setMessages(prev => [...prev, optimisticMsg]);
@@ -481,15 +493,19 @@ const PatientMessaging = () => {
         });
         uploadedAttachments.push(upRes.data.file);
       }
+
       const res = await apiPost('/send', {
-        receiverId, content: msgText,
+        receiverId,
+        content: msgText,
         attachments: uploadedAttachments,
         replyTo: replyRef?._id || null,
       });
+
       const sentMsg = res.data?.message || res.data;
       setMessages(prev => prev.map(m => m._id === optimisticId ? sentMsg : m));
       playSentSound();
       fetchConversations(true);
+
     } catch (err) {
       console.error('handleSend:', err);
       setMessages(prev => prev.filter(m => m._id !== optimisticId));
@@ -503,12 +519,14 @@ const PatientMessaging = () => {
     }
   }, [newMessage, attachments, selectedConv, isSending, replyTo, playSentSound, playErrorSound, addToast, fetchConversations]);
 
+  // ── Typing ──────────────────────────────────────────────────────────────────
   const handleTyping = useCallback(() => {
     setIsTypingLocal(true);
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => setIsTypingLocal(false), TYPING_TIMEOUT);
   }, []);
 
+  // ── Keyboard ────────────────────────────────────────────────────────────────
   const handleKeyDown = useCallback((e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -516,14 +534,17 @@ const PatientMessaging = () => {
     }
   }, [handleSend]);
 
+  // ── Fichiers ─────────────────────────────────────────────────────────────────
   const handleFileSelect = (e) => {
     const files = Array.from(e.target.files || []);
     setAttachments(prev => [...prev, ...files]);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const removeAttachment = (index) => setAttachments(prev => prev.filter((_, i) => i !== index));
+  const removeAttachment = (index) =>
+    setAttachments(prev => prev.filter((_, i) => i !== index));
 
+  // ── Filtrage conversations ───────────────────────────────────────────────────
   const filteredConversations = useMemo(() => {
     return conversations.filter(c => {
       const name = `${c.user?.firstname || ''} ${c.user?.lastname || ''}`.toLowerCase();
@@ -532,7 +553,9 @@ const PatientMessaging = () => {
   }, [conversations, searchTerm]);
 
   const totalUnread = useMemo(() =>
-    conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0), [conversations]);
+    conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0),
+    [conversations]
+  );
 
   const groupedMessages = useMemo(() => groupMessagesByDate(messages), [messages]);
 
@@ -542,27 +565,7 @@ const PatientMessaging = () => {
     ? `Dr. ${selectedConv.user?.firstname || ''} ${selectedConv.user?.lastname || ''}`.trim()
     : '';
 
-  // ══ CORRECTION : Hauteur dynamique selon viewport et clavier ══
-  // Sur mobile : hauteur = visualViewport (tient compte barre Safari/Chrome)
-  // position fixed UNIQUEMENT quand clavier ouvert (pour coller l'input au-dessus)
-  // Sinon : height normale pour ne pas bloquer la navigation du dashboard
-  const rootStyle = isMobile
-    ? keyboardOpen && selectedConv
-      ? {
-          position: 'fixed',
-          top: 0, left: 0, right: 0,
-          height: `${viewportHeight}px`,
-          zIndex: 9000,
-          borderRadius: 0,
-        }
-      : {
-          height: '100%',
-          minHeight: '60vh',
-          borderRadius: 0,
-          maxWidth: '100%',
-        }
-    : {};
-
+  // ─── Rendu ─────────────────────────────────────────────────────────────────
   return (
     <>
       <style>{`
@@ -641,14 +644,14 @@ const PatientMessaging = () => {
           --pm-doctor-avatar: linear-gradient(135deg, #1e3a8a, #2563eb);
         }
 
-        @keyframes pm-spin    { to { transform: rotate(360deg); } }
+        @keyframes pm-spin { to { transform: rotate(360deg); } }
         @keyframes pm-slide-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes pm-fade-in  { from { opacity:0; } to { opacity:1; } }
-        @keyframes pm-bounce   { 0%,80%,100%{transform:scale(0)} 40%{transform:scale(1)} }
+        @keyframes pm-fade-in { from { opacity:0; } to { opacity:1; } }
+        @keyframes pm-bounce { 0%,80%,100%{transform:scale(0)}40%{transform:scale(1)} }
         @keyframes pm-toast-in { from { opacity:0; transform:translateX(100%); } to { opacity:1; transform:translateX(0); } }
-        @keyframes pm-pulse    { 0%,100%{opacity:1} 50%{opacity:0.4} }
+        @keyframes pm-pulse { 0%,100%{opacity:1}50%{opacity:0.4} }
 
-        /* ===== Layout principal ===== */
+        /* ===== Layout ===== */
         .pm-root {
           position: relative;
           display: flex;
@@ -665,7 +668,7 @@ const PatientMessaging = () => {
 
         /* ===== Sidebar ===== */
         .pm-sidebar {
-          width: 320px;
+          width: 340px;
           min-width: 260px;
           display: flex;
           flex-direction: column;
@@ -677,7 +680,7 @@ const PatientMessaging = () => {
         .pm-sidebar--collapsed { width: 0; min-width: 0; overflow: hidden; }
 
         .pm-sidebar-header {
-          padding: 14px 16px;
+          padding: 16px 20px;
           background: var(--pm-bg-sidebar-header);
           color: var(--pm-text-header);
           display: flex;
@@ -686,30 +689,59 @@ const PatientMessaging = () => {
           flex-shrink: 0;
         }
 
-        .pm-sidebar-title-wrap { display: flex; align-items: center; gap: 10px; }
+        .pm-sidebar-title-wrap {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
 
         .pm-patient-icon {
-          width: 36px; height: 36px; border-radius: 50%;
+          width: 38px;
+          height: 38px;
+          border-radius: 50%;
           background: rgba(255,255,255,0.18);
-          display: flex; align-items: center; justify-content: center;
-          font-size: 1.1rem; flex-shrink: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 1.2rem;
         }
 
-        .pm-sidebar-title-text h3 { font-size: 0.95rem; font-weight: 700; margin: 0; }
-        .pm-sidebar-title-text p  { font-size: 0.7rem; opacity: 0.7; margin: 1px 0 0; }
+        .pm-sidebar-title-text {}
+        .pm-sidebar-title-text h3 {
+          font-size: 0.98rem;
+          font-weight: 700;
+          margin: 0;
+          letter-spacing: -0.01em;
+        }
+        .pm-sidebar-title-text p {
+          font-size: 0.7rem;
+          opacity: 0.7;
+          margin: 1px 0 0;
+        }
 
-        .pm-header-btns { display: flex; gap: 6px; flex-shrink: 0; }
+        .pm-header-btns { display: flex; gap: 6px; }
 
         .pm-icon-btn {
-          width: 32px; height: 32px; border-radius: 50%; border: none;
-          background: rgba(255,255,255,0.12); color: white; cursor: pointer;
-          display: flex; align-items: center; justify-content: center;
-          font-size: 0.95rem; transition: background 0.2s;
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          border: none;
+          background: rgba(255,255,255,0.12);
+          color: white;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 1rem;
+          transition: background 0.2s;
         }
-        .pm-icon-btn:hover, .pm-icon-btn:active { background: rgba(255,255,255,0.22); }
+        .pm-icon-btn:hover { background: rgba(255,255,255,0.22); }
         .pm-icon-btn--muted { background: rgba(255,100,100,0.2); }
 
-        .pm-search-wrap { padding: 10px 14px 6px; flex-shrink: 0; }
+        .pm-search-wrap {
+          padding: 12px 16px 8px;
+          flex-shrink: 0;
+        }
 
         .pm-search-input {
           width: 100%;
@@ -721,413 +753,708 @@ const PatientMessaging = () => {
           font-size: 0.88rem;
           outline: none;
           box-sizing: border-box;
-          /* iOS : évite le zoom au focus */
-          font-size: 16px;
+          transition: border-color 0.2s, box-shadow 0.2s;
           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='%2364748b' viewBox='0 0 16 16'%3E%3Cpath d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.099zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z'/%3E%3C/svg%3E");
           background-repeat: no-repeat;
           background-position: 12px center;
         }
-        .pm-search-input:focus { border-color: var(--pm-accent); }
+        .pm-search-input:focus { border-color: var(--pm-accent); box-shadow: 0 0 0 3px rgba(37,99,235,0.12); }
 
         .pm-conv-label {
-          padding: 4px 14px 6px;
-          font-size: 0.7rem; font-weight: 600;
+          padding: 4px 16px 8px;
+          font-size: 0.72rem;
+          font-weight: 600;
           color: var(--pm-text-secondary);
-          text-transform: uppercase; letter-spacing: 0.08em;
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
           flex-shrink: 0;
         }
 
         .pm-conv-list {
-          flex: 1; overflow-y: auto;
+          flex: 1;
+          overflow-y: auto;
           scrollbar-width: thin;
           scrollbar-color: var(--pm-border) transparent;
-          -webkit-overflow-scrolling: touch;
         }
-        .pm-conv-list::-webkit-scrollbar { width: 3px; }
+        .pm-conv-list::-webkit-scrollbar { width: 4px; }
         .pm-conv-list::-webkit-scrollbar-thumb { background: var(--pm-border); border-radius: 2px; }
 
         .pm-conv-item {
-          display: flex; align-items: center; gap: 10px;
-          padding: 12px 14px; cursor: pointer;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 12px 16px;
+          cursor: pointer;
           transition: background 0.15s;
           border-bottom: 1px solid var(--pm-border);
           animation: pm-fade-in 0.2s ease;
-          /* Touch highlight supprimé */
-          -webkit-tap-highlight-color: transparent;
         }
-        .pm-conv-item:hover, .pm-conv-item:active { background: var(--pm-bg-hover); }
+        .pm-conv-item:hover { background: var(--pm-bg-hover); }
         .pm-conv-item--active { background: var(--pm-bg-selected); }
 
         .pm-doctor-avatar {
-          width: 44px; height: 44px; border-radius: 50%;
+          width: 46px;
+          height: 46px;
+          border-radius: 50%;
           background: var(--pm-doctor-avatar);
-          display: flex; align-items: center; justify-content: center;
-          font-size: 0.82rem; font-weight: 700; color: white;
-          flex-shrink: 0; position: relative;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 0.85rem;
+          font-weight: 700;
+          color: white;
+          flex-shrink: 0;
+          position: relative;
           box-shadow: 0 2px 8px rgba(37,99,235,0.25);
         }
 
         .pm-conv-info { flex: 1; min-width: 0; }
 
         .pm-conv-name {
-          font-size: 0.88rem; font-weight: 600;
-          color: var(--pm-text-primary); margin: 0 0 2px;
-          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+          font-size: 0.9rem;
+          font-weight: 600;
+          color: var(--pm-text-primary);
+          margin: 0 0 3px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
 
         .pm-conv-specialty {
-          font-size: 0.72rem; color: var(--pm-accent);
-          margin: 0 0 2px; white-space: nowrap;
-          overflow: hidden; text-overflow: ellipsis; font-weight: 500;
+          font-size: 0.74rem;
+          color: var(--pm-accent);
+          margin: 0 0 2px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          font-weight: 500;
         }
 
         .pm-conv-preview {
-          font-size: 0.76rem; color: var(--pm-text-secondary);
-          margin: 0; white-space: nowrap;
-          overflow: hidden; text-overflow: ellipsis;
+          font-size: 0.78rem;
+          color: var(--pm-text-secondary);
+          margin: 0;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
         .pm-conv-preview--unread { color: var(--pm-text-primary); font-weight: 500; }
 
         .pm-conv-meta {
-          display: flex; flex-direction: column;
-          align-items: flex-end; gap: 4px; flex-shrink: 0;
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 5px;
+          flex-shrink: 0;
         }
 
-        .pm-conv-time { font-size: 0.7rem; color: var(--pm-text-secondary); }
+        .pm-conv-time { font-size: 0.72rem; color: var(--pm-text-secondary); }
 
         .pm-unread-badge {
-          background: var(--pm-badge); color: white;
-          font-size: 0.68rem; font-weight: 700;
-          min-width: 18px; height: 18px; border-radius: 9px;
-          display: flex; align-items: center; justify-content: center; padding: 0 4px;
+          background: var(--pm-badge);
+          color: white;
+          font-size: 0.7rem;
+          font-weight: 700;
+          min-width: 20px;
+          height: 20px;
+          border-radius: 10px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 0 5px;
         }
 
         .pm-conv-empty {
-          padding: 40px 16px; text-align: center;
-          color: var(--pm-text-secondary); font-size: 0.85rem; line-height: 1.6;
+          padding: 40px 20px;
+          text-align: center;
+          color: var(--pm-text-secondary);
+          font-size: 0.88rem;
+          line-height: 1.6;
         }
 
         /* ===== Zone chat ===== */
         .pm-chat {
-          flex: 1; display: flex; flex-direction: column;
-          background: var(--pm-bg-chat); min-width: 0;
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+          background: var(--pm-bg-chat);
+          min-width: 0;
         }
 
         .pm-chat-header {
-          display: flex; align-items: center; gap: 10px;
-          padding: 10px 16px;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 12px 20px;
           background: var(--pm-bg-chat-header);
           border-bottom: 1px solid var(--pm-border);
           box-shadow: var(--pm-shadow);
-          flex-shrink: 0; z-index: 10;
+          flex-shrink: 0;
+          z-index: 10;
         }
 
         .pm-chat-header-info { flex: 1; min-width: 0; }
 
         .pm-chat-header-name {
-          font-size: 0.92rem; font-weight: 700;
-          color: var(--pm-text-primary); margin: 0;
-          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+          font-size: 0.95rem;
+          font-weight: 700;
+          color: var(--pm-text-primary);
+          margin: 0;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
 
         .pm-chat-header-sub {
-          font-size: 0.74rem; color: var(--pm-accent);
-          margin: 1px 0 0; display: flex; align-items: center; gap: 4px; font-weight: 500;
+          font-size: 0.76rem;
+          color: var(--pm-accent);
+          margin: 2px 0 0;
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          font-weight: 500;
         }
 
         .pm-chat-header-actions { display: flex; gap: 6px; flex-shrink: 0; }
 
         .pm-chat-btn {
-          width: 34px; height: 34px; border-radius: 50%; border: none;
-          background: var(--pm-action-bg); color: var(--pm-text-secondary);
-          cursor: pointer; display: flex; align-items: center; justify-content: center;
-          font-size: 1rem; transition: all 0.2s;
-          -webkit-tap-highlight-color: transparent;
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          border: none;
+          background: var(--pm-action-bg);
+          color: var(--pm-text-secondary);
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 1.05rem;
+          transition: all 0.2s;
         }
-        .pm-chat-btn:hover, .pm-chat-btn:active { background: var(--pm-action-hover); color: var(--pm-accent); }
+        .pm-chat-btn:hover { background: var(--pm-action-hover); color: var(--pm-accent); }
 
         /* ===== Messages ===== */
         .pm-messages-wrap {
-          flex: 1; overflow-y: auto;
-          padding: 12px 14px;
-          display: flex; flex-direction: column; gap: 2px;
+          flex: 1;
+          overflow-y: auto;
+          padding: 16px 20px;
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
           scrollbar-width: thin;
           scrollbar-color: var(--pm-border) transparent;
-          -webkit-overflow-scrolling: touch;
-          overscroll-behavior: contain;
         }
-        .pm-messages-wrap::-webkit-scrollbar { width: 3px; }
+        .pm-messages-wrap::-webkit-scrollbar { width: 4px; }
         .pm-messages-wrap::-webkit-scrollbar-thumb { background: var(--pm-border); border-radius: 2px; }
 
         .pm-date-sep {
-          display: flex; align-items: center; gap: 10px; margin: 8px 0;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          margin: 10px 0;
         }
         .pm-date-sep-line { flex: 1; height: 1px; background: var(--pm-separator-bg); }
         .pm-date-sep-label {
-          font-size: 0.71rem; color: var(--pm-separator-text);
+          font-size: 0.73rem;
+          color: var(--pm-separator-text);
           background: var(--pm-separator-bg);
-          padding: 2px 10px; border-radius: 12px;
-          white-space: nowrap; font-weight: 500;
+          padding: 3px 12px;
+          border-radius: 12px;
+          white-space: nowrap;
+          font-weight: 500;
         }
 
         .pm-msg-row {
-          display: flex; align-items: flex-end; gap: 6px;
-          animation: pm-slide-in 0.18s ease; margin-bottom: 2px;
+          display: flex;
+          align-items: flex-end;
+          gap: 8px;
+          animation: pm-slide-in 0.18s ease;
+          margin-bottom: 2px;
         }
-        .pm-msg-row--own   { flex-direction: row-reverse; }
+        .pm-msg-row--own { flex-direction: row-reverse; }
         .pm-msg-row--other { flex-direction: row; }
 
         .pm-msg-avatar {
-          width: 28px; height: 28px; border-radius: 50%;
+          width: 30px;
+          height: 30px;
+          border-radius: 50%;
           background: var(--pm-doctor-avatar);
-          display: flex; align-items: center; justify-content: center;
-          font-size: 0.6rem; font-weight: 700; color: white;
-          flex-shrink: 0; align-self: flex-end;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 0.65rem;
+          font-weight: 700;
+          color: white;
+          flex-shrink: 0;
+          align-self: flex-end;
         }
 
         .pm-msg-column {
-          display: flex; flex-direction: column;
-          max-width: 72%; position: relative;
+          display: flex;
+          flex-direction: column;
+          max-width: 68%;
+          position: relative;
         }
-        .pm-msg-row--own   .pm-msg-column { align-items: flex-end; }
+        .pm-msg-row--own .pm-msg-column { align-items: flex-end; }
         .pm-msg-row--other .pm-msg-column { align-items: flex-start; }
 
         .pm-msg-reply-preview {
-          display: flex; gap: 5px;
+          display: flex;
+          gap: 6px;
           background: var(--pm-reply-bg);
-          border-radius: 8px; padding: 4px 7px;
-          margin-bottom: 3px; max-width: 100%;
+          border-radius: 8px;
+          padding: 5px 8px;
+          margin-bottom: 3px;
+          max-width: 100%;
         }
 
-        .pm-msg-reply-bar { width: 3px; border-radius: 2px; background: var(--pm-reply-bar); flex-shrink: 0; }
-        .pm-msg-reply-content { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-        .pm-msg-reply-author { font-size: 0.72rem; font-weight: 700; color: var(--pm-accent); }
+        .pm-msg-reply-bar {
+          width: 3px;
+          border-radius: 2px;
+          background: var(--pm-reply-bar);
+          flex-shrink: 0;
+        }
+
+        .pm-msg-reply-content {
+          display: flex;
+          flex-direction: column;
+          gap: 1px;
+          min-width: 0;
+        }
+
+        .pm-msg-reply-author {
+          font-size: 0.74rem;
+          font-weight: 700;
+          color: var(--pm-accent);
+        }
+
         .pm-msg-reply-text {
-          font-size: 0.75rem; color: var(--pm-text-secondary);
-          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+          font-size: 0.77rem;
+          color: var(--pm-text-secondary);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
 
         .pm-msg-bubble {
-          padding: 8px 11px 5px;
+          padding: 8px 12px 6px;
           border-radius: var(--pm-radius-msg);
           box-shadow: var(--pm-shadow-msg);
-          position: relative; transition: opacity 0.2s;
+          position: relative;
+          transition: opacity 0.2s;
         }
-        .pm-msg-bubble--own   { background: var(--pm-bg-msg-sent);     color: var(--pm-text-msg-sent);     border-bottom-right-radius: 4px; }
-        .pm-msg-bubble--other { background: var(--pm-bg-msg-received);  color: var(--pm-text-msg-received); border-bottom-left-radius: 4px; }
+        .pm-msg-bubble--own {
+          background: var(--pm-bg-msg-sent);
+          color: var(--pm-text-msg-sent);
+          border-bottom-right-radius: 4px;
+        }
+        .pm-msg-bubble--other {
+          background: var(--pm-bg-msg-received);
+          color: var(--pm-text-msg-received);
+          border-bottom-left-radius: 4px;
+        }
         .pm-msg-bubble--pending { opacity: 0.65; }
 
         .pm-msg-text {
-          margin: 0 0 3px; font-size: 0.88rem;
-          line-height: 1.5; word-break: break-word; white-space: pre-wrap;
+          margin: 0 0 4px;
+          font-size: 0.9rem;
+          line-height: 1.5;
+          word-break: break-word;
+          white-space: pre-wrap;
         }
 
-        .pm-msg-attachments { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; }
+        .pm-msg-attachments { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
 
         .pm-msg-attachment {
-          display: flex; align-items: center; gap: 7px;
-          background: rgba(0,0,0,0.05); border-radius: 8px; padding: 5px 8px;
-          text-decoration: none; color: inherit; transition: background 0.15s;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          background: rgba(0,0,0,0.05);
+          border-radius: 8px;
+          padding: 6px 10px;
+          text-decoration: none;
+          color: inherit;
+          transition: background 0.15s;
         }
         .pm-msg-attachment:hover { background: rgba(0,0,0,0.1); }
         .pm-msg-attachment--image { padding: 0; background: none; }
 
         .pm-msg-attachment-img {
-          max-width: 200px; max-height: 160px;
-          border-radius: 8px; display: block; object-fit: cover;
+          max-width: 220px;
+          max-height: 180px;
+          border-radius: 8px;
+          display: block;
+          object-fit: cover;
         }
 
-        .pm-msg-attachment-icon { font-size: 1.2rem; flex-shrink: 0; }
+        .pm-msg-attachment-icon { font-size: 1.3rem; flex-shrink: 0; }
+
         .pm-msg-attachment-info { display: flex; flex-direction: column; min-width: 0; }
-        .pm-msg-attachment-name { font-size: 0.8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .pm-msg-attachment-size { font-size: 0.7rem; opacity: 0.6; }
+
+        .pm-msg-attachment-name {
+          font-size: 0.82rem;
+          font-weight: 600;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        .pm-msg-attachment-size { font-size: 0.72rem; opacity: 0.6; }
 
         .pm-msg-meta {
-          display: flex; align-items: center; justify-content: flex-end;
-          gap: 3px; margin-top: 2px; cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          gap: 4px;
+          margin-top: 2px;
+          cursor: pointer;
         }
 
-        .pm-msg-sending { font-size: 0.7rem; opacity: 0.6; }
-        .pm-msg-time    { font-size: 0.68rem; opacity: 0.6; white-space: nowrap; }
-        .pm-msg-status  { font-size: 0.73rem; opacity: 0.5; letter-spacing: -1px; }
+        .pm-msg-sending { font-size: 0.72rem; opacity: 0.6; }
+        .pm-msg-time { font-size: 0.7rem; opacity: 0.6; white-space: nowrap; }
+        .pm-msg-status { font-size: 0.75rem; opacity: 0.5; letter-spacing: -1px; }
         .pm-msg-status--read { color: var(--pm-status-read); opacity: 1; }
 
-        .pm-msg-full-ts { font-size: 0.66rem; color: var(--pm-text-secondary); margin-top: 2px; text-align: right; }
+        .pm-msg-full-ts {
+          font-size: 0.68rem;
+          color: var(--pm-text-secondary);
+          margin-top: 2px;
+          text-align: right;
+        }
 
         .pm-msg-actions {
-          display: flex; gap: 4px; margin-top: 3px; animation: pm-fade-in 0.15s ease;
+          display: flex;
+          gap: 4px;
+          margin-top: 3px;
+          animation: pm-fade-in 0.15s ease;
         }
-        .pm-msg-actions--own   { justify-content: flex-end; }
+        .pm-msg-actions--own { justify-content: flex-end; }
         .pm-msg-actions--other { justify-content: flex-start; }
 
         .pm-msg-action-btn {
-          width: 26px; height: 26px; border-radius: 50%; border: none;
-          background: var(--pm-action-bg); color: var(--pm-text-secondary);
-          cursor: pointer; display: flex; align-items: center; justify-content: center;
-          font-size: 0.78rem; transition: all 0.2s;
+          width: 28px;
+          height: 28px;
+          border-radius: 50%;
+          border: none;
+          background: var(--pm-action-bg);
+          color: var(--pm-text-secondary);
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 0.8rem;
+          transition: all 0.2s;
         }
         .pm-msg-action-btn:hover { background: var(--pm-action-hover); color: var(--pm-accent); }
 
         /* ===== Typing ===== */
         .pm-typing {
-          display: flex; align-items: center; gap: 8px;
-          padding: 4px 0 6px; animation: pm-fade-in 0.2s ease;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 4px 0 8px;
+          animation: pm-fade-in 0.2s ease;
         }
+
         .pm-typing-bubble {
-          display: inline-flex; align-items: center; gap: 4px;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
           background: var(--pm-bg-msg-received);
-          border-radius: 16px; padding: 8px 12px;
+          border-radius: 16px;
+          padding: 10px 14px;
           box-shadow: var(--pm-shadow-msg);
         }
+
         .pm-typing-bubble span {
-          width: 5px; height: 5px; border-radius: 50%;
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
           background: var(--pm-text-secondary);
           animation: pm-bounce 1.4s ease-in-out infinite;
         }
         .pm-typing-bubble span:nth-child(2) { animation-delay: 0.16s; }
         .pm-typing-bubble span:nth-child(3) { animation-delay: 0.32s; }
-        .pm-typing-label { font-size: 0.73rem; color: var(--pm-text-secondary); font-style: italic; }
+
+        .pm-typing-label {
+          font-size: 0.75rem;
+          color: var(--pm-text-secondary);
+          font-style: italic;
+        }
 
         /* ===== Footer / saisie ===== */
         .pm-footer {
           background: var(--pm-bg-chat-header);
           border-top: 1px solid var(--pm-border);
-          flex-shrink: 0; z-index: 10;
+          flex-shrink: 0;
+          z-index: 10;
         }
 
         .pm-reply-bar {
-          display: flex; align-items: center; gap: 7px;
-          padding: 7px 14px;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 8px 16px;
           background: var(--pm-reply-bg);
           border-bottom: 1px solid var(--pm-border);
           animation: pm-slide-in 0.15s ease;
         }
-        .pm-reply-line { width: 3px; height: 32px; border-radius: 2px; background: var(--pm-reply-bar); flex-shrink: 0; }
+
+        .pm-reply-line {
+          width: 3px;
+          height: 36px;
+          border-radius: 2px;
+          background: var(--pm-reply-bar);
+          flex-shrink: 0;
+        }
+
         .pm-reply-content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-        .pm-reply-author { font-size: 0.75rem; font-weight: 700; color: var(--pm-accent); }
-        .pm-reply-text   { font-size: 0.78rem; color: var(--pm-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .pm-reply-cancel { border: none; background: none; color: var(--pm-text-secondary); cursor: pointer; font-size: 1rem; padding: 4px; border-radius: 50%; }
+        .pm-reply-author { font-size: 0.78rem; font-weight: 700; color: var(--pm-accent); }
+
+        .pm-reply-text {
+          font-size: 0.8rem;
+          color: var(--pm-text-secondary);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        .pm-reply-cancel {
+          border: none;
+          background: none;
+          color: var(--pm-text-secondary);
+          cursor: pointer;
+          font-size: 1rem;
+          padding: 4px;
+          border-radius: 50%;
+          transition: color 0.2s;
+        }
         .pm-reply-cancel:hover { color: #ef4444; }
 
         .pm-attach-bar {
-          display: flex; flex-wrap: wrap; gap: 5px;
-          padding: 6px 14px; border-bottom: 1px solid var(--pm-border);
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          padding: 8px 16px;
+          border-bottom: 1px solid var(--pm-border);
           animation: pm-slide-in 0.15s ease;
         }
 
         .pm-attach-chip {
-          display: flex; align-items: center; gap: 4px;
-          background: var(--pm-bg-hover); border: 1px solid var(--pm-border);
-          border-radius: 20px; padding: 3px 8px;
-          font-size: 0.76rem; color: var(--pm-text-primary); max-width: 200px;
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          background: var(--pm-bg-hover);
+          border: 1px solid var(--pm-border);
+          border-radius: 20px;
+          padding: 4px 10px;
+          font-size: 0.78rem;
+          color: var(--pm-text-primary);
+          max-width: 220px;
         }
-        .pm-attach-chip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
-        .pm-attach-chip-size { color: var(--pm-text-secondary); font-size: 0.7rem; }
-        .pm-attach-chip-remove { border: none; background: none; color: var(--pm-text-secondary); cursor: pointer; font-size: 0.82rem; flex-shrink: 0; }
+
+        .pm-attach-chip-name {
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          max-width: 100px;
+        }
+
+        .pm-attach-chip-size { color: var(--pm-text-secondary); font-size: 0.72rem; }
+
+        .pm-attach-chip-remove {
+          border: none;
+          background: none;
+          color: var(--pm-text-secondary);
+          cursor: pointer;
+          font-size: 0.85rem;
+          transition: color 0.2s;
+          flex-shrink: 0;
+        }
         .pm-attach-chip-remove:hover { color: #ef4444; }
 
         .pm-emoji-row {
-          display: flex; gap: 5px; padding: 6px 14px;
+          display: flex;
+          gap: 6px;
+          padding: 8px 16px;
           border-top: 1px solid var(--pm-border);
-          flex-wrap: wrap; animation: pm-slide-in 0.15s ease;
+          flex-wrap: wrap;
+          animation: pm-slide-in 0.15s ease;
         }
 
         .pm-emoji-btn {
-          width: 30px; height: 30px; border-radius: 8px; border: none;
-          background: var(--pm-bg-hover); cursor: pointer;
-          font-size: 1rem; display: flex; align-items: center; justify-content: center;
-          transition: all 0.15s; -webkit-tap-highlight-color: transparent;
+          width: 32px;
+          height: 32px;
+          border-radius: 8px;
+          border: none;
+          background: var(--pm-bg-hover);
+          cursor: pointer;
+          font-size: 1.1rem;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transition: all 0.15s;
         }
-        .pm-emoji-btn:hover, .pm-emoji-btn:active { background: var(--pm-action-hover); transform: scale(1.15); }
+        .pm-emoji-btn:hover { background: var(--pm-action-hover); transform: scale(1.15); }
 
         .pm-input-area {
-          display: flex; align-items: flex-end; gap: 6px; padding: 8px 12px;
+          display: flex;
+          align-items: flex-end;
+          gap: 8px;
+          padding: 10px 16px;
         }
 
-        .pm-input-btns { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+        .pm-input-btns { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 
         .pm-input-btn {
-          width: 36px; height: 36px; border-radius: 50%; border: none;
-          background: none; color: var(--pm-text-secondary); cursor: pointer;
-          display: flex; align-items: center; justify-content: center;
-          font-size: 1.1rem; transition: all 0.2s; flex-shrink: 0;
-          -webkit-tap-highlight-color: transparent;
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          border: none;
+          background: none;
+          color: var(--pm-text-secondary);
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 1.15rem;
+          transition: all 0.2s;
+          flex-shrink: 0;
         }
-        .pm-input-btn:hover, .pm-input-btn:active { background: var(--pm-bg-hover); color: var(--pm-accent); }
+        .pm-input-btn:hover { background: var(--pm-bg-hover); color: var(--pm-accent); }
 
         .pm-textarea-wrap { flex: 1; }
 
-        /* ══ CORRECTION iOS : font-size 16px évite le zoom automatique ══ */
         .pm-textarea {
           width: 100%;
-          min-height: 38px; max-height: 120px;
-          padding: 9px 12px;
+          min-height: 40px;
+          max-height: 140px;
+          padding: 10px 14px;
           border: 1px solid var(--pm-border);
-          border-radius: 22px;
+          border-radius: 24px;
           background: var(--pm-bg-input);
           color: var(--pm-text-primary);
-          font-size: 16px !important;
-          font-family: inherit; line-height: 1.4;
-          resize: none; outline: none;
+          font-size: 0.9rem;
+          font-family: inherit;
+          line-height: 1.45;
+          resize: none;
+          outline: none;
           box-sizing: border-box;
           transition: border-color 0.2s, box-shadow 0.2s;
-          -webkit-appearance: none;
         }
         .pm-textarea:focus { border-color: var(--pm-accent); box-shadow: 0 0 0 3px rgba(37,99,235,0.1); }
         .pm-textarea::placeholder { color: var(--pm-text-secondary); }
 
         .pm-send-btn {
-          width: 38px; height: 38px; border-radius: 50%; border: none;
-          background: var(--pm-accent); color: white; cursor: pointer;
-          display: flex; align-items: center; justify-content: center;
-          font-size: 1rem; flex-shrink: 0;
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
+          border: none;
+          background: var(--pm-accent);
+          color: white;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 1.1rem;
+          flex-shrink: 0;
           transition: all 0.2s;
           box-shadow: 0 2px 8px rgba(37,99,235,0.3);
-          -webkit-tap-highlight-color: transparent;
         }
-        .pm-send-btn:hover:not(:disabled), .pm-send-btn:active:not(:disabled) {
-          background: var(--pm-accent-hover); transform: scale(1.05);
-        }
+        .pm-send-btn:hover:not(:disabled) { background: var(--pm-accent-hover); transform: scale(1.05); }
         .pm-send-btn:disabled { background: var(--pm-border); box-shadow: none; cursor: not-allowed; }
 
         /* ===== Empty states ===== */
         .pm-empty {
-          flex: 1; display: flex; flex-direction: column;
-          align-items: center; justify-content: center;
-          padding: 32px 20px; text-align: center;
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          padding: 40px 30px;
+          text-align: center;
         }
+
         .pm-empty-icon {
-          width: 70px; height: 70px; color: var(--pm-accent);
-          margin-bottom: 16px; opacity: 0.5; font-size: 3.5rem;
-          display: flex; align-items: center; justify-content: center;
+          width: 80px;
+          height: 80px;
+          color: var(--pm-accent);
+          margin-bottom: 20px;
+          opacity: 0.5;
+          font-size: 4rem;
+          display: flex;
+          align-items: center;
+          justify-content: center;
         }
-        .pm-empty-title { font-size: 1.1rem; font-weight: 700; color: var(--pm-text-primary); margin: 0 0 8px; }
+
+        .pm-empty-title {
+          font-size: 1.15rem;
+          font-weight: 700;
+          color: var(--pm-text-primary);
+          margin: 0 0 8px;
+        }
+
         .pm-empty-sub {
-          font-size: 0.84rem; color: var(--pm-text-secondary);
-          margin: 0 0 20px; max-width: 260px; line-height: 1.6;
+          font-size: 0.87rem;
+          color: var(--pm-text-secondary);
+          margin: 0 0 24px;
+          max-width: 280px;
+          line-height: 1.6;
         }
+
         .pm-empty-hints {
-          display: flex; flex-direction: column; gap: 8px; text-align: left;
-          background: var(--pm-separator-bg); border-radius: var(--pm-radius); padding: 14px 18px;
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          text-align: left;
+          background: var(--pm-separator-bg);
+          border-radius: var(--pm-radius);
+          padding: 16px 20px;
         }
-        .pm-hint { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--pm-text-secondary); }
+
+        .pm-hint {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          font-size: 0.82rem;
+          color: var(--pm-text-secondary);
+        }
 
         /* ===== Loading ===== */
         .pm-spinner {
-          width: 38px; height: 38px; border-radius: 50%;
-          border: 3px solid var(--pm-border); border-top-color: var(--pm-accent);
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
+          border: 3px solid var(--pm-border);
+          border-top-color: var(--pm-accent);
           animation: pm-spin 0.8s linear infinite;
         }
 
         .pm-init-loading {
-          display: flex; flex-direction: column; align-items: center;
-          justify-content: center; height: 85vh; gap: 14px;
-          color: var(--pm-text-secondary); font-size: 0.88rem;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          height: 85vh;
+          gap: 16px;
+          color: var(--pm-text-secondary);
+          font-size: 0.9rem;
         }
 
-        .pm-loading-msgs { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
-        .pm-loading-row { display: flex; gap: 8px; align-items: flex-end; }
+        .pm-loading-msgs {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          padding: 16px;
+        }
+
+        .pm-loading-row {
+          display: flex;
+          gap: 10px;
+          align-items: flex-end;
+        }
         .pm-loading-row--own { flex-direction: row-reverse; }
+
         .pm-skeleton {
           background: linear-gradient(90deg, var(--pm-bg-hover) 25%, var(--pm-border) 50%, var(--pm-bg-hover) 75%);
           background-size: 200% 100%;
@@ -1137,89 +1464,56 @@ const PatientMessaging = () => {
 
         /* ===== Toasts ===== */
         .pm-toasts {
-          position: fixed; top: 16px; right: 16px;
-          display: flex; flex-direction: column; gap: 6px;
-          z-index: 99999; pointer-events: none;
+          position: fixed;
+          top: 20px;
+          right: 20px;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          z-index: 9999;
+          pointer-events: none;
         }
+
         .pm-toast {
-          padding: 9px 14px; border-radius: 10px; font-size: 0.82rem;
-          color: white; font-weight: 500; max-width: 300px;
+          padding: 10px 16px;
+          border-radius: 10px;
+          font-size: 0.84rem;
+          color: white;
+          font-weight: 500;
+          max-width: 320px;
           box-shadow: 0 4px 20px rgba(0,0,0,0.2);
           animation: pm-toast-in 0.3s ease;
         }
-        .pm-toast--info     { background: var(--pm-bg-toast-info); }
-        .pm-toast--error    { background: var(--pm-bg-toast-error); }
+        .pm-toast--info { background: var(--pm-bg-toast-info); }
+        .pm-toast--error { background: var(--pm-bg-toast-error); }
         .pm-toast--received { background: var(--pm-bg-toast-received); }
-        .pm-toast--warning  { background: var(--pm-bg-toast-warning); }
+        .pm-toast--warning { background: var(--pm-bg-toast-warning); }
 
         /* ===== Connexion bar ===== */
         .pm-connection-bar {
-          display: flex; align-items: center; justify-content: center;
-          gap: 5px; padding: 4px; font-size: 0.73rem; font-weight: 500;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          padding: 5px;
+          font-size: 0.75rem;
+          font-weight: 500;
         }
         .pm-connection-bar--error { background: #fee2e2; color: #b91c1c; }
 
-        /* ===== Responsive Mobile ===== */
+        /* ===== Responsive ===== */
         @media (max-width: 768px) {
-
-          /* ── pm-root : s'adapte au conteneur parent du dashboard ── */
-          .pm-root {
-            height: 100% !important;
-            min-height: 60vh;
-            max-width: 100%;
-            border-radius: 0;
-            margin: 0;
-          }
-
-          /* ── Sidebar : overlay plein écran sur mobile ── */
           .pm-sidebar {
             position: absolute;
             top: 0; left: 0;
-            width: 100% !important;
             height: 100%;
             z-index: 100;
-            transform: translateX(0);
-            transition: transform 0.25s ease;
+            box-shadow: 2px 0 20px rgba(0,0,0,0.2);
           }
-          .pm-sidebar--collapsed {
-            width: 0 !important;
-            transform: translateX(-100%);
-            overflow: hidden;
-          }
-
-          /* ── Bouton retour visible sur mobile ── */
+          .pm-sidebar--collapsed { width: 0; transform: translateX(-100%); }
           .pm-mobile-back { display: flex !important; }
-
-          /* ── Zone messages : scroll naturel ── */
-          .pm-messages-wrap {
-            padding: 10px 10px;
-          }
-
-          /* ── Bulles : légèrement plus larges sur petit écran ── */
-          .pm-msg-column { max-width: 80%; }
-
-          /* ── Footer : colle bien au bas ── */
-          .pm-footer { position: relative; }
-
-          /* ── Input area : padding réduit ── */
-          .pm-input-area { padding: 6px 10px; }
-
-          /* ── Images attachées ── */
-          .pm-msg-attachment-img { max-width: 160px; max-height: 130px; }
-
-          /* ── Header du chat ── */
-          .pm-chat-header { padding: 9px 12px; }
         }
-
-        /* Mobile bouton retour : caché sur desktop */
         .pm-mobile-back { display: none; }
-
-        /* Très petits écrans (iPhone SE, etc.) */
-        @media (max-width: 375px) {
-          .pm-msg-column { max-width: 85%; }
-          .pm-msg-text { font-size: 0.85rem; }
-          .pm-doctor-avatar { width: 38px; height: 38px; }
-        }
       `}</style>
 
       {/* ── Toasts ── */}
@@ -1231,14 +1525,12 @@ const PatientMessaging = () => {
 
       {/* ── Chargement initial ── */}
       {isLoadingConvs ? (
-        <div className="pm-init-loading" style={isMobile ? { height: `${viewportHeight}px` } : {}}>
+        <div className="pm-init-loading">
           <div className="pm-spinner" />
           <p>Connexion à votre espace médical...</p>
         </div>
       ) : (
-        /* ══ CORRECTION : position fixed sur mobile, hauteur = visualViewport ══ */
-        <div className="pm-root" style={rootStyle}>
-
+        <div className="pm-root">
           {/* ═══ SIDEBAR ═══ */}
           <div className={`pm-sidebar ${!sidebarOpen ? 'pm-sidebar--collapsed' : ''}`}>
             <div className="pm-sidebar-header">
@@ -1316,7 +1608,9 @@ const PatientMessaging = () => {
                         {getInitials(conv.user?.firstname, conv.user?.lastname)}
                       </div>
                       <div className="pm-conv-info">
-                        <p className="pm-conv-name">Dr. {conv.user?.firstname} {conv.user?.lastname}</p>
+                        <p className="pm-conv-name">
+                          Dr. {conv.user?.firstname} {conv.user?.lastname}
+                        </p>
                         {conv.user?.specialty && (
                           <p className="pm-conv-specialty">{conv.user.specialty}</p>
                         )}
@@ -1343,53 +1637,63 @@ const PatientMessaging = () => {
           <div className="pm-chat">
             {selectedConv ? (
               <>
-                {/* En-tête conversation */}
+                {/* En-tête */}
                 <div className="pm-chat-header">
                   <button
                     className="pm-mobile-back pm-chat-btn"
                     onClick={() => setSidebarOpen(true)}
                     title="Retour"
-                    style={{ marginRight: 2 }}
+                    style={{ marginRight: 4 }}
                   >
                     ←
                   </button>
-                  <div className="pm-doctor-avatar" style={{ width: 38, height: 38, fontSize: '0.78rem' }}>
+                  <div className="pm-doctor-avatar" style={{ width: 40, height: 40, fontSize: '0.82rem' }}>
                     {getInitials(selectedConv.user?.firstname, selectedConv.user?.lastname)}
                   </div>
                   <div className="pm-chat-header-info">
                     <h3 className="pm-chat-header-name">{doctorName}</h3>
-                    <p className="pm-chat-header-sub">🩺 {selectedConv.user?.specialty || 'Médecin'}</p>
+                    <p className="pm-chat-header-sub">
+                      🩺 {selectedConv.user?.specialty || 'Médecin'}
+                    </p>
                   </div>
                   <div className="pm-chat-header-actions">
-                    <button className="pm-chat-btn" onClick={() => fetchMessages(selectedConv.doctorId)} title="Rafraîchir">
+                    <button
+                      className="pm-chat-btn"
+                      onClick={() => fetchMessages(selectedConv.doctorId)}
+                      title="Rafraîchir"
+                    >
                       ↻
                     </button>
                   </div>
                 </div>
 
-                {/* Avertissement confidentialité */}
+                {/* Avertissement confidentialité (une seule fois) */}
                 {messages.length === 0 && !isLoadingMsgs && (
                   <div style={{
-                    margin: '10px 14px',
-                    padding: '9px 12px',
+                    margin: '12px 20px',
+                    padding: '10px 14px',
                     background: 'rgba(37,99,235,0.07)',
                     border: '1px solid rgba(37,99,235,0.15)',
-                    borderRadius: 10, fontSize: '0.76rem',
+                    borderRadius: 10,
+                    fontSize: '0.78rem',
                     color: 'var(--pm-text-secondary)',
-                    display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    flexShrink: 0,
                   }}>
                     🔒 Cet échange est confidentiel et sécurisé. Commencez à écrire pour contacter votre médecin.
                   </div>
                 )}
 
-                {/* Liste des messages */}
+                {/* Messages */}
                 <div className="pm-messages-wrap">
                   {isLoadingMsgs ? (
                     <div className="pm-loading-msgs">
                       {[55, 70, 45].map((w, i) => (
                         <div key={i} className={`pm-loading-row ${i % 2 === 0 ? '' : 'pm-loading-row--own'}`}>
-                          <div className="pm-skeleton" style={{ width: 28, height: 28, borderRadius: '50%', flexShrink: 0 }} />
-                          <div className="pm-skeleton" style={{ width: `${w}%`, height: 40, borderRadius: 16 }} />
+                          <div className="pm-skeleton" style={{ width: 30, height: 30, borderRadius: '50%', flexShrink: 0 }} />
+                          <div className="pm-skeleton" style={{ width: `${w}%`, height: 42, borderRadius: 16 }} />
                         </div>
                       ))}
                     </div>
@@ -1422,7 +1726,7 @@ const PatientMessaging = () => {
                   <div ref={messagesEndRef} />
                 </div>
 
-                {/* ══ Footer saisie ══ */}
+                {/* Footer saisie */}
                 <div className="pm-footer">
                   {replyTo && (
                     <ReplyBar
@@ -1441,11 +1745,7 @@ const PatientMessaging = () => {
                         <button
                           key={em}
                           className="pm-emoji-btn"
-                          onClick={() => {
-                            setNewMessage(p => p + em);
-                            setShowEmojiPicker(false);
-                            textareaRef.current?.focus();
-                          }}
+                          onClick={() => { setNewMessage(p => p + em); setShowEmojiPicker(false); textareaRef.current?.focus(); }}
                         >
                           {em}
                         </button>
@@ -1455,8 +1755,20 @@ const PatientMessaging = () => {
 
                   <div className="pm-input-area">
                     <div className="pm-input-btns">
-                      <button className="pm-input-btn" onClick={() => fileInputRef.current?.click()} title="Joindre un fichier">📎</button>
-                      <button className="pm-input-btn" onClick={() => setShowEmojiPicker(p => !p)} title="Emojis">😊</button>
+                      <button
+                        className="pm-input-btn"
+                        onClick={() => fileInputRef.current?.click()}
+                        title="Joindre un fichier"
+                      >
+                        📎
+                      </button>
+                      <button
+                        className="pm-input-btn"
+                        onClick={() => setShowEmojiPicker(p => !p)}
+                        title="Emojis"
+                      >
+                        😊
+                      </button>
                     </div>
 
                     <div className="pm-textarea-wrap">
@@ -1469,8 +1781,6 @@ const PatientMessaging = () => {
                         onKeyDown={handleKeyDown}
                         disabled={isSending}
                         rows={1}
-                        // iOS : empêche zoom + scroll body au focus
-                        onFocus={() => { if (isMobile) setTimeout(() => scrollToBottom('smooth'), 350); }}
                       />
                     </div>
 
@@ -1478,7 +1788,7 @@ const PatientMessaging = () => {
                       className="pm-send-btn"
                       onClick={handleSend}
                       disabled={isSending || (!newMessage.trim() && attachments.length === 0)}
-                      title="Envoyer"
+                      title="Envoyer (Entrée)"
                     >
                       {isSending ? '⏳' : '➤'}
                     </button>
@@ -1486,7 +1796,8 @@ const PatientMessaging = () => {
 
                   <input
                     ref={fileInputRef}
-                    type="file" multiple
+                    type="file"
+                    multiple
                     style={{ display: 'none' }}
                     onChange={handleFileSelect}
                     accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip,.mp4,.mp3"

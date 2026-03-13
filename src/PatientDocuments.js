@@ -867,12 +867,27 @@ const PatientDocuments = () => {
           responseType: 'blob'
         }
       );
-      
-      const url = window.URL.createObjectURL(response.data);
+
+      const blob = response.data;
+      const blobUrl = window.URL.createObjectURL(blob);
+
+      // ✅ CORRECTION ANDROID : convertir blob en base64 data URL
+      // Les blob URLs ne peuvent pas être ouverts dans un nouvel onglet ou iframe sur Android Chrome
+      let base64Url = null;
+      if (document.fileType === 'application/pdf') {
+        base64Url = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result); // "data:application/pdf;base64,..."
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(blob);
+        });
+      }
+
       setPreviewFile({
         name: document.fileName,
         type: document.fileType,
-        url: url,
+        url: blobUrl,
+        base64Url: base64Url, // utilisé sur Android pour l'iframe
         document: document
       });
       setShowPreview(true);
@@ -2893,109 +2908,47 @@ const PatientDocuments = () => {
             <div className="pd-preview-body">
               {previewFile.type === 'application/pdf' ? (
                 <div style={{ width: '100%', minHeight: '600px' }}>
-                  {/* DÉTECTION ANDROID - Solution spécifique */}
+                  {/* ✅ CORRECTION ANDROID — iframe base64 ou fallback téléchargement */}
                   {isAndroid ? (
-                    <div style={{ 
-                      display: 'flex', 
-                      flexDirection: 'column', 
-                      alignItems: 'center', 
-                      justifyContent: 'center',
-                      height: '100%',
-                      minHeight: '500px',
-                      background: darkMode ? '#374151' : '#F3F4F6',
-                      borderRadius: '12px',
-                      padding: '2rem'
-                    }}>
-                      <div style={{ 
-                        fontSize: '5rem', 
-                        marginBottom: '1rem',
-                        color: '#EF4444'
+                    previewFile.base64Url ? (
+                      // ✅ Chrome Android supporte les data URLs dans un iframe
+                      <iframe
+                        src={previewFile.base64Url}
+                        style={{
+                          width: '100%',
+                          height: '600px',
+                          border: 'none',
+                          borderRadius: '8px'
+                        }}
+                        title="PDF Preview"
+                      />
+                    ) : (
+                      // Fallback si base64 a échoué : téléchargement direct
+                      <div style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        minHeight: '300px',
+                        gap: '1rem',
+                        padding: '2rem'
                       }}>
-                        📄
-                      </div>
-                      <h3 style={{ 
-                        marginBottom: '0.5rem',
-                        color: darkMode ? '#F9FAFB' : '#111827'
-                      }}>
-                        Document PDF
-                      </h3>
-                      <p style={{ 
-                        marginBottom: '1.5rem', 
-                        textAlign: 'center', 
-                        color: darkMode ? '#9CA3AF' : '#6B7280',
-                        maxWidth: '400px'
-                      }}>
-                        Sur Android, veuillez télécharger le PDF ou l'ouvrir dans une application externe pour le visualiser.
-                      </p>
-                      <div style={{ 
-                        display: 'flex', 
-                        gap: '1rem', 
-                        flexWrap: 'wrap', 
-                        justifyContent: 'center' 
-                      }}>
-                        <a
-                          href={previewFile.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="pd-btn pd-btn-primary"
-                          style={{ 
-                            padding: '0.75rem 1.5rem',
-                            fontSize: '1rem'
-                          }}
-                          onClick={(e) => {
-                            // Sur Android, on laisse le comportement par défaut
-                            console.log('Ouverture du PDF sur Android');
-                          }}
-                        >
-                          <i className="fas fa-external-link-alt"></i>
-                          Ouvrir dans le navigateur
-                        </a>
+                        <div style={{ fontSize: '4rem' }}>📄</div>
+                        <p style={{ color: darkMode ? '#9CA3AF' : '#6B7280', textAlign: 'center' }}>
+                          L'aperçu n'est pas disponible. Téléchargez le fichier pour le consulter.
+                        </p>
                         <a
                           href={previewFile.url}
                           download={previewFile.name}
                           className="pd-btn pd-btn-success"
-                          style={{ 
-                            padding: '0.75rem 1.5rem',
-                            fontSize: '1rem'
-                          }}
+                          style={{ padding: '0.75rem 1.5rem', fontSize: '1rem' }}
                         >
-                          <i className="fas fa-download"></i>
-                          Télécharger
+                          <i className="fas fa-download"></i> Télécharger
                         </a>
                       </div>
-                      
-                      {/* Instructions supplémentaires pour Android */}
-                      <div style={{
-                        marginTop: '2rem',
-                        padding: '1rem',
-                        background: darkMode ? '#1F2937' : 'white',
-                        borderRadius: '8px',
-                        width: '100%',
-                        maxWidth: '400px'
-                      }}>
-                        <p style={{
-                          fontSize: '0.8rem',
-                          color: darkMode ? '#9CA3AF' : '#6B7280',
-                          marginBottom: '0.5rem',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.5rem'
-                        }}>
-                          <i className="fas fa-info-circle" style={{ color: '#3B82F6' }}></i>
-                          <strong>Conseil :</strong>
-                        </p>
-                        <p style={{
-                          fontSize: '0.75rem',
-                          color: darkMode ? '#9CA3AF' : '#6B7280',
-                          margin: 0
-                        }}>
-                          Si vous avez une application de lecture PDF installée (Google PDF Viewer, Adobe Acrobat, etc.), 
-                          le fichier s'ouvrira automatiquement après téléchargement.
-                        </p>
-                      </div>
-                    </div>
+                    )
                   ) : (
-                    /* Version normale pour iOS et Desktop */
+                    /* iOS et Desktop — blob URL fonctionne nativement */
                     <iframe
                       src={previewFile.url}
                       style={{

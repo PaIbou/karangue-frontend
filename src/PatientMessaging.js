@@ -1,4 +1,4 @@
-// PatientMessaging.js — Version mobile optimisée style WhatsApp/Telegram
+// PatientMessaging.js - Version mobile style Telegram
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
@@ -110,28 +110,31 @@ const apiPost = (path, data, config = {}) =>
 const apiPut = (path, data) =>
   axios.put(`${API_BASE}${path}`, data, { headers: { Authorization: `Bearer ${getToken()}` } });
 
-// ─── Composant MessageBubble optimisé pour mobile ────────────────────────────
-const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName, onImageClick }) => {
+// ─── Composant MessageBubble style Telegram ───────────────────────────────────
+const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName }) => {
   const [showActions, setShowActions] = useState(false);
   const [showTimestamp, setShowTimestamp] = useState(false);
 
   return (
     <div
-      className={`msg-row ${isOwn ? 'msg-row--own' : 'msg-row--other'}`}
-      onTouchStart={() => setShowActions(true)}
-      onTouchEnd={() => setTimeout(() => setShowActions(false), 2000)}
-      onMouseEnter={() => setShowActions(true)}
-      onMouseLeave={() => { setShowActions(false); setShowTimestamp(false); }}
+      className={`pm-msg-row ${isOwn ? 'pm-msg-row--own' : 'pm-msg-row--other'}`}
+      onClick={() => setShowTimestamp(!showTimestamp)}
     >
-      <div className="msg-column">
+      {!isOwn && (
+        <div className="pm-msg-avatar" title={doctorName}>
+          {getInitials(doctorName.split(' ')[1] || 'Dr', doctorName.split(' ')[2] || '').toUpperCase() || 'Dr'}
+        </div>
+      )}
+
+      <div className="pm-msg-column">
         {message.replyTo && (
-          <div className="msg-reply-preview">
-            <div className="msg-reply-bar" />
-            <div className="msg-reply-content">
-              <span className="msg-reply-author">
+          <div className="pm-msg-reply-preview">
+            <div className="pm-msg-reply-bar" />
+            <div className="pm-msg-reply-content">
+              <span className="pm-msg-reply-author">
                 {message.replyTo.sender?._id === getCurrentUserId() ? 'Vous' : doctorName}
               </span>
-              <span className="msg-reply-text">
+              <span className="pm-msg-reply-text">
                 {message.replyTo.content?.substring(0, 80) || 'Pièce jointe'}
                 {(message.replyTo.content?.length || 0) > 80 ? '...' : ''}
               </span>
@@ -139,69 +142,60 @@ const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName, onImage
           </div>
         )}
 
-        <div className={`msg-bubble ${isOwn ? 'msg-bubble--own' : 'msg-bubble--other'} ${message._isOptimistic ? 'msg-bubble--pending' : ''}`}>
+        <div className={`pm-msg-bubble ${isOwn ? 'pm-msg-bubble--own' : 'pm-msg-bubble--other'} ${message._isOptimistic ? 'pm-msg-bubble--pending' : ''}`}>
           {message.content && (
-            <p className="msg-text">{message.content}</p>
+            <p className="pm-msg-text">{message.content}</p>
           )}
 
           {message.attachments?.length > 0 && (
-            <div className="msg-attachments">
+            <div className="pm-msg-attachments">
               {message.attachments.map((att, i) => (
-                att.type === 'image' ? (
-                  <div 
-                    key={att._id || i} 
-                    className="msg-attachment-image-wrapper"
-                    onClick={() => onImageClick && onImageClick(att.url)}
-                  >
-                    <img 
-                      src={att.url} 
-                      alt={att.originalName} 
-                      className="msg-attachment-img" 
-                      loading="lazy"
-                    />
-                  </div>
-                ) : (
-                  <a
-                    key={att._id || i}
-                    href={att.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="msg-attachment-file"
-                  >
-                    <span className="msg-attachment-icon">{getFileIcon(att.type, att.originalName)}</span>
-                    <div className="msg-attachment-info">
-                      <span className="msg-attachment-name">{att.originalName}</span>
-                      <span className="msg-attachment-size">{formatFileSize(att.size)}</span>
-                    </div>
-                  </a>
-                )
+                <a
+                  key={att._id || i}
+                  href={att.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`pm-msg-attachment ${att.type === 'image' ? 'pm-msg-attachment--image' : ''}`}
+                >
+                  {att.type === 'image' ? (
+                    <img src={att.url} alt={att.originalName} className="pm-msg-attachment-img" loading="lazy" />
+                  ) : (
+                    <>
+                      <span className="pm-msg-attachment-icon">{getFileIcon(att.type, att.originalName)}</span>
+                      <div className="pm-msg-attachment-info">
+                        <span className="pm-msg-attachment-name">{att.originalName}</span>
+                        <span className="pm-msg-attachment-size">{formatFileSize(att.size)}</span>
+                      </div>
+                    </>
+                  )}
+                </a>
               ))}
             </div>
           )}
 
-          <div className="msg-meta" onClick={() => setShowTimestamp(p => !p)}>
-            {message._isOptimistic && <span className="msg-sending">⏳</span>}
+          <div className="pm-msg-meta">
+            {message._isOptimistic && <span className="pm-msg-sending">⏳</span>}
             {!message._isOptimistic && (
-              <span className="msg-time" title={formatFullTime(message.createdAt)}>
+              <span className="pm-msg-time" title={formatFullTime(message.createdAt)}>
                 {formatTime(message.createdAt)}
               </span>
             )}
             {isOwn && !message._isOptimistic && (
-              <span className={`msg-status ${message.readBy?.length > 1 ? 'msg-status--read' : ''}`}>
+              <span className={`pm-msg-status ${message.readBy?.length > 1 ? 'pm-msg-status--read' : ''}`}>
                 {message.readBy?.length > 1 ? '✓✓' : '✓'}
               </span>
             )}
           </div>
 
           {showTimestamp && (
-            <div className="msg-full-ts">{formatFullTime(message.createdAt)}</div>
+            <div className="pm-msg-full-ts">{formatFullTime(message.createdAt)}</div>
           )}
         </div>
 
         {showActions && (
-          <div className={`msg-actions ${isOwn ? 'msg-actions--own' : 'msg-actions--other'}`}>
+          <div className={`pm-msg-actions ${isOwn ? 'pm-msg-actions--own' : 'pm-msg-actions--other'}`}>
             <button
-              className="msg-action-btn"
+              className="pm-msg-action-btn"
               onClick={() => onReply(message)}
               title="Répondre"
             >
@@ -216,47 +210,62 @@ const MessageBubble = React.memo(({ message, isOwn, onReply, doctorName, onImage
 
 // ─── TypingIndicator ──────────────────────────────────────────────────────────
 const TypingIndicator = ({ doctorName }) => (
-  <div className="typing-indicator">
-    <div className="typing-bubble">
+  <div className="pm-typing">
+    <div className="pm-typing-bubble">
       <span /><span /><span />
     </div>
-    <span className="typing-label">{doctorName} écrit...</span>
+    <span className="pm-typing-label">{doctorName} écrit...</span>
   </div>
 );
 
-// ─── ImageViewer Modal ────────────────────────────────────────────────────────
-const ImageViewer = ({ url, onClose }) => {
-  useEffect(() => {
-    const handleEsc = (e) => e.key === 'Escape' && onClose();
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [onClose]);
-
+// ─── AttachmentPreview ────────────────────────────────────────────────────────
+const AttachmentPreview = ({ files, onRemove }) => {
+  if (!files.length) return null;
   return (
-    <div className="image-viewer-overlay" onClick={onClose}>
-      <div className="image-viewer-content" onClick={e => e.stopPropagation()}>
-        <img src={url} alt="Agrandissement" className="image-viewer-img" />
-        <button className="image-viewer-close" onClick={onClose}>✕</button>
-      </div>
+    <div className="pm-attach-bar">
+      {files.map((f, i) => (
+        <div key={`${f.name}-${i}`} className="pm-attach-chip">
+          <span>{getFileIcon(null, f.name)}</span>
+          <span className="pm-attach-chip-name">{f.name}</span>
+          <span className="pm-attach-chip-size">({formatFileSize(f.size)})</span>
+          <button className="pm-attach-chip-remove" onClick={() => onRemove(i)} title="Retirer">✕</button>
+        </div>
+      ))}
     </div>
   );
 };
 
-// ─── Composant principal PatientMessaging ─────────────────────────────────────
+// ─── ReplyBar ─────────────────────────────────────────────────────────────────
+const ReplyBar = ({ message, onCancel, currentUserId, doctorName }) => {
+  if (!message) return null;
+  const author = message.sender?._id === currentUserId ? 'Vous' : doctorName;
+  return (
+    <div className="pm-reply-bar">
+      <div className="pm-reply-line" />
+      <div className="pm-reply-content">
+        <span className="pm-reply-author">{author}</span>
+        <span className="pm-reply-text">
+          {message.content?.substring(0, 80) || 'Pièce jointe'}
+        </span>
+      </div>
+      <button className="pm-reply-cancel" onClick={onCancel}>✕</button>
+    </div>
+  );
+};
+
+// ─── Composant principal PatientMessaging style Telegram ─────────────────────
 const PatientMessaging = () => {
   // État conversations
   const [conversations, setConversations] = useState([]);
   const [selectedConv, setSelectedConv] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [showSidebar, setShowSidebar] = useState(true);
 
   // État UI
   const [isLoadingConvs, setIsLoadingConvs] = useState(true);
   const [isLoadingMsgs, setIsLoadingMsgs] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [showSidebar, setShowSidebar] = useState(true);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [selectedImage, setSelectedImage] = useState(null);
 
   // État message
   const [newMessage, setNewMessage] = useState('');
@@ -276,22 +285,8 @@ const PatientMessaging = () => {
   const pollingRef = useRef(null);
   const prevConvMsgRef = useRef({});
   const currentUserIdRef = useRef(getCurrentUserId());
-  const messagesContainerRef = useRef(null);
 
-  const { playSentSound, playReceivedSound, playErrorSound, toggleMute, isMuted } = useNotificationSound();
-
-  // Détection mobile
-  const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
-  
-  useEffect(() => {
-    const handleResize = () => {
-      const mobile = window.innerWidth <= 768;
-      setIsMobile(mobile);
-      if (!mobile) setShowSidebar(true);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  const { playSentSound, playReceivedSound, playErrorSound } = useNotificationSound();
 
   // ── Toasts ──────────────────────────────────────────────────────────────────
   const addToast = useCallback((msg, type = 'info', duration = 3500) => {
@@ -353,6 +348,8 @@ const PatientMessaging = () => {
         const hasReceived = newMsgs.some(m => m.sender?._id !== currentUserIdRef.current);
         if (hasReceived) {
           playReceivedSound();
+          const last = newMsgs.filter(m => m.sender?._id !== currentUserIdRef.current).pop();
+          addToast(`Dr. ${selectedConv?.user?.lastname || ''}: ${last?.content?.substring(0, 40) || 'Pièce jointe'}`, 'received');
         }
       }
       prevConvMsgRef.current[doctorId] = newCount;
@@ -365,7 +362,7 @@ const PatientMessaging = () => {
     } finally {
       if (!silent) setIsLoadingMsgs(false);
     }
-  }, [playReceivedSound, addToast]);
+  }, [playReceivedSound, addToast, selectedConv]);
 
   const markAsRead = useCallback(async (doctorId) => {
     try {
@@ -404,10 +401,11 @@ const PatientMessaging = () => {
     setReplyTo(null);
     setNewMessage('');
     setAttachments([]);
+    setShowSidebar(false);
     fetchMessages(doctorId, false);
-    if (isMobile) setShowSidebar(false);
-  }, [fetchMessages, addToast, isMobile]);
+  }, [fetchMessages, addToast]);
 
+  // ── Retour à la liste ──────────────────────────────────────────────────────
   const handleBackToList = useCallback(() => {
     setShowSidebar(true);
     setSelectedConv(null);
@@ -522,617 +520,570 @@ const PatientMessaging = () => {
 
   const groupedMessages = useMemo(() => groupMessagesByDate(messages), [messages]);
 
-  const quickEmojis = ['👍', '❤️', '😊', '🙏', '✅', '🤔', '😷', '💊'];
+  const quickEmojis = ['👍', '❤️', '😊', '🙏', '✅', '🤔', '😷', '💊', '😂', '🥲'];
 
   const doctorName = selectedConv
     ? `Dr. ${selectedConv.user?.firstname || ''} ${selectedConv.user?.lastname || ''}`.trim()
     : '';
 
-  // ─── Rendu ─────────────────────────────────────────────────────────────────
+  // ─── Rendu style Telegram Mobile ─────────────────────────────────────────────────
   return (
     <>
       <style>{`
-        /* ===== Reset et variables ===== */
+        /* ===== Reset et base ===== */
         * {
+          margin: 0;
+          padding: 0;
           box-sizing: border-box;
         }
 
-        .pm-container {
-          position: relative;
-          height: 85vh;
-          min-height: 500px;
-          max-width: 1400px;
-          margin: 0 auto;
-          border-radius: 12px;
-          overflow: hidden;
-          box-shadow: 0 8px 30px rgba(0,0,0,0.12);
+        body {
+          background: #0b141a;
           font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-          background: #f0f2f5;
         }
 
-        /* ===== Layout principal ===== */
-        .pm-main {
-          display: flex;
-          height: 100%;
-          width: 100%;
-          position: relative;
-        }
-
-        /* ===== Sidebar (liste des conversations) ===== */
-        .pm-sidebar {
-          width: 350px;
-          min-width: 300px;
-          background: white;
-          border-right: 1px solid #e9edef;
+        /* ===== Container principal plein écran ===== */
+        .pm-telegram-container {
+          position: fixed;
+          top: 0;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          background: #0b141a;
           display: flex;
           flex-direction: column;
-          transition: transform 0.3s ease;
+          overflow: hidden;
+        }
+
+        /* ===== Barre de statut / header Telegram ===== */
+        .pm-telegram-header {
+          background: #1f2c34;
+          color: white;
+          padding: 12px 16px;
+          display: flex;
+          align-items: center;
+          gap: 16px;
+          flex-shrink: 0;
+          box-shadow: 0 1px 3px rgba(0,0,0,0.3);
           z-index: 10;
         }
 
-        .pm-sidebar.pm-sidebar--hidden {
-          transform: translateX(-100%);
-        }
-
-        .pm-sidebar-header {
-          background: #008069;
+        .pm-telegram-back-btn {
+          background: none;
+          border: none;
           color: white;
-          padding: 10px 16px;
+          font-size: 24px;
+          cursor: pointer;
+          width: 32px;
+          height: 32px;
           display: flex;
           align-items: center;
-          justify-content: space-between;
-          height: 60px;
+          justify-content: center;
+          border-radius: 50%;
         }
 
-        .pm-sidebar-title {
-          font-weight: 600;
-          font-size: 1.2rem;
+        .pm-telegram-back-btn:hover {
+          background: rgba(255,255,255,0.1);
         }
 
-        .pm-sidebar-actions {
+        .pm-telegram-header-title {
+          flex: 1;
+          font-size: 18px;
+          font-weight: 500;
+        }
+
+        .pm-telegram-header-status {
+          font-size: 13px;
+          color: #8696a0;
+        }
+
+        .pm-telegram-header-actions {
           display: flex;
           gap: 8px;
         }
 
-        .pm-sidebar-btn {
+        .pm-telegram-header-btn {
           background: none;
           border: none;
-          color: white;
-          font-size: 1.2rem;
-          width: 40px;
-          height: 40px;
-          border-radius: 50%;
+          color: #8696a0;
+          font-size: 20px;
+          cursor: pointer;
+          width: 36px;
+          height: 36px;
           display: flex;
           align-items: center;
           justify-content: center;
-          cursor: pointer;
-        }
-
-        .pm-sidebar-btn:hover {
-          background: rgba(255,255,255,0.15);
-        }
-
-        .pm-search-container {
-          padding: 8px 12px;
-          background: white;
-          border-bottom: 1px solid #e9edef;
-        }
-
-        .pm-search-input {
-          width: 100%;
-          padding: 8px 12px 8px 35px;
-          border: none;
-          border-radius: 8px;
-          background: #f0f2f5;
-          font-size: 0.95rem;
-          outline: none;
-          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='%23667184' viewBox='0 0 16 16'%3E%3Cpath d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.099zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z'/%3E%3C/svg%3E");
-          background-repeat: no-repeat;
-          background-position: 12px center;
-        }
-
-        .pm-conv-list {
-          flex: 1;
-          overflow-y: auto;
-          background: white;
-        }
-
-        .pm-conv-item {
-          display: flex;
-          align-items: center;
-          padding: 12px 16px;
-          gap: 12px;
-          cursor: pointer;
-          border-bottom: 1px solid #f0f2f5;
-          transition: background 0.15s;
-        }
-
-        .pm-conv-item:hover {
-          background: #f5f6f6;
-        }
-
-        .pm-conv-item.pm-conv-item--active {
-          background: #e7f0ff;
-        }
-
-        .pm-conv-avatar {
-          width: 50px;
-          height: 50px;
           border-radius: 50%;
-          background: linear-gradient(135deg, #008069, #00a884);
+        }
+
+        .pm-telegram-header-btn:hover {
+          background: rgba(255,255,255,0.1);
           color: white;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-weight: 600;
-          font-size: 1.1rem;
-          flex-shrink: 0;
         }
 
-        .pm-conv-info {
+        /* ===== Zone principale ===== */
+        .pm-telegram-main {
           flex: 1;
-          min-width: 0;
-        }
-
-        .pm-conv-name {
-          font-weight: 600;
-          color: #111b21;
-          margin: 0 0 4px;
-          font-size: 1rem;
-        }
-
-        .pm-conv-specialty {
-          font-size: 0.8rem;
-          color: #008069;
-          margin: 0 0 2px;
-        }
-
-        .pm-conv-preview {
-          font-size: 0.85rem;
-          color: #667781;
-          margin: 0;
-          white-space: nowrap;
+          display: flex;
+          flex-direction: column;
           overflow: hidden;
-          text-overflow: ellipsis;
-        }
-
-        .pm-conv-meta {
-          display: flex;
-          flex-direction: column;
-          align-items: flex-end;
-          gap: 4px;
-        }
-
-        .pm-conv-time {
-          font-size: 0.7rem;
-          color: #667781;
-        }
-
-        .pm-unread-badge {
-          background: #25d366;
-          color: white;
-          font-size: 0.7rem;
-          font-weight: 600;
-          min-width: 20px;
-          height: 20px;
-          border-radius: 10px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 0 5px;
-        }
-
-        /* ===== Zone de chat ===== */
-        .pm-chat {
-          flex: 1;
-          display: flex;
-          flex-direction: column;
-          background: #efeae2;
           position: relative;
         }
 
-        /* Fond d'écran type WhatsApp */
-        .pm-chat::before {
-          content: '';
+        /* ===== Liste des conversations ===== */
+        .pm-telegram-sidebar {
           position: absolute;
           top: 0;
           left: 0;
           right: 0;
           bottom: 0;
-          background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" opacity="0.04"><path fill="%23333" d="M0 0h32v32H0z"/></svg>');
-          pointer-events: none;
+          background: #17212b;
+          z-index: 20;
+          transform: translateX(0);
+          transition: transform 0.3s ease;
+          overflow-y: auto;
         }
 
-        .pm-chat-header {
-          background: #f0f2f5;
-          padding: 10px 16px;
+        .pm-telegram-sidebar.hidden {
+          transform: translateX(-100%);
+        }
+
+        .pm-telegram-search {
+          padding: 8px 12px;
+          background: #1f2c34;
+          position: sticky;
+          top: 0;
+          z-index: 2;
+        }
+
+        .pm-telegram-search-input {
+          width: 100%;
+          padding: 10px 16px 10px 44px;
+          background: #242f3d;
+          border: none;
+          border-radius: 22px;
+          color: white;
+          font-size: 15px;
+          outline: none;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='%238696a0' viewBox='0 0 16 16'%3E%3Cpath d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.099zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z'/%3E%3C/svg%3E");
+          background-repeat: no-repeat;
+          background-position: 16px center;
+        }
+
+        .pm-telegram-search-input::placeholder {
+          color: #8696a0;
+        }
+
+        /* Conversation item style Telegram */
+        .pm-telegram-conv-item {
           display: flex;
           align-items: center;
           gap: 12px;
-          border-bottom: 1px solid #e9edef;
-          height: 60px;
-          z-index: 5;
-          position: relative;
-        }
-
-        .pm-back-btn {
-          background: none;
-          border: none;
-          font-size: 1.4rem;
-          width: 40px;
-          height: 40px;
-          border-radius: 50%;
-          display: flex;
-          align-items: center;
-          justify-content: center;
+          padding: 12px 16px;
+          border-bottom: 1px solid #1f2c34;
           cursor: pointer;
-          color: #54656f;
+          transition: background 0.2s;
         }
 
-        .pm-back-btn:hover {
-          background: #e9edef;
+        .pm-telegram-conv-item:hover {
+          background: #1f2c34;
         }
 
-        .pm-chat-avatar {
-          width: 40px;
-          height: 40px;
+        .pm-telegram-conv-avatar {
+          width: 54px;
+          height: 54px;
           border-radius: 50%;
-          background: linear-gradient(135deg, #008069, #00a884);
-          color: white;
+          background: linear-gradient(135deg, #2b5278, #1e3a5f);
           display: flex;
           align-items: center;
           justify-content: center;
+          color: white;
+          font-size: 18px;
           font-weight: 600;
           flex-shrink: 0;
         }
 
-        .pm-chat-info {
+        .pm-telegram-conv-info {
           flex: 1;
           min-width: 0;
         }
 
-        .pm-chat-name {
-          font-weight: 600;
-          color: #111b21;
-          margin: 0;
-          font-size: 1rem;
-        }
-
-        .pm-chat-status {
-          font-size: 0.8rem;
-          color: #667781;
-          margin: 2px 0 0;
-        }
-
-        .pm-chat-actions {
+        .pm-telegram-conv-name-row {
           display: flex;
+          align-items: center;
+          justify-content: space-between;
+          margin-bottom: 4px;
+        }
+
+        .pm-telegram-conv-name {
+          color: white;
+          font-size: 16px;
+          font-weight: 500;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        .pm-telegram-conv-time {
+          color: #8696a0;
+          font-size: 12px;
+        }
+
+        .pm-telegram-conv-last-msg {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          color: #8696a0;
+          font-size: 14px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        .pm-telegram-conv-last-msg.unread {
+          color: white;
+        }
+
+        .pm-telegram-unread-badge {
+          background: #4fae4e;
+          color: white;
+          font-size: 12px;
+          font-weight: 600;
+          min-width: 22px;
+          height: 22px;
+          border-radius: 11px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin-left: 8px;
+          padding: 0 5px;
+        }
+
+        /* ===== Zone de chat ===== */
+        .pm-telegram-chat {
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+          background: #0b141a;
+          position: relative;
+        }
+
+        /* Messages area */
+        .pm-telegram-messages {
+          flex: 1;
+          overflow-y: auto;
+          padding: 12px 8px;
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          background: #0b141a;
+          background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" opacity="0.05"><path fill="white" d="M8 4L4 8v16l4 4h16l4-4V8l-4-4H8z"/></svg>');
+        }
+
+        /* Date separator */
+        .pm-telegram-date-sep {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin: 16px 0;
+        }
+
+        .pm-telegram-date-sep span {
+          background: #1f2c34;
+          color: #8696a0;
+          padding: 6px 14px;
+          border-radius: 18px;
+          font-size: 13px;
+          font-weight: 500;
+          box-shadow: 0 1px 2px rgba(0,0,0,0.3);
+        }
+
+        /* Message row */
+        .pm-msg-row {
+          display: flex;
+          align-items: flex-end;
+          gap: 6px;
+          margin-bottom: 4px;
+        }
+        .pm-msg-row--own {
+          flex-direction: row-reverse;
+        }
+
+        .pm-msg-avatar {
+          width: 32px;
+          height: 32px;
+          border-radius: 50%;
+          background: linear-gradient(135deg, #2b5278, #1e3a5f);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: white;
+          font-size: 12px;
+          font-weight: 600;
+          flex-shrink: 0;
+          align-self: flex-end;
+        }
+
+        .pm-msg-column {
+          max-width: 85%;
+        }
+
+        .pm-msg-bubble {
+          padding: 8px 12px 6px;
+          border-radius: 16px;
+          position: relative;
+          word-break: break-word;
+        }
+
+        .pm-msg-bubble--own {
+          background: #2b5278;
+          color: white;
+          border-bottom-right-radius: 4px;
+        }
+
+        .pm-msg-bubble--other {
+          background: #1f2c34;
+          color: white;
+          border-bottom-left-radius: 4px;
+        }
+
+        .pm-msg-bubble--pending {
+          opacity: 0.7;
+        }
+
+        .pm-msg-text {
+          font-size: 15px;
+          line-height: 1.5;
+          margin-bottom: 4px;
+          white-space: pre-wrap;
+        }
+
+        .pm-msg-meta {
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          gap: 4px;
+          font-size: 11px;
+          color: rgba(255,255,255,0.6);
+        }
+
+        .pm-msg-status {
+          font-size: 13px;
+          letter-spacing: -1px;
+        }
+        .pm-msg-status--read {
+          color: #4fae4e;
+        }
+
+        .pm-msg-full-ts {
+          font-size: 11px;
+          color: rgba(255,255,255,0.5);
+          margin-top: 2px;
+          text-align: right;
+        }
+
+        /* Reply preview */
+        .pm-msg-reply-preview {
+          display: flex;
+          gap: 6px;
+          background: rgba(255,255,255,0.1);
+          border-radius: 12px;
+          padding: 6px 10px;
+          margin-bottom: 4px;
+          border-left: 3px solid #4fae4e;
+        }
+
+        .pm-msg-reply-author {
+          font-size: 12px;
+          font-weight: 600;
+          color: #4fae4e;
+          display: block;
+        }
+
+        .pm-msg-reply-text {
+          font-size: 12px;
+          color: rgba(255,255,255,0.7);
+          display: block;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        /* Attachments */
+        .pm-msg-attachments {
+          margin-top: 6px;
+        }
+
+        .pm-msg-attachment {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 6px 10px;
+          background: rgba(0,0,0,0.2);
+          border-radius: 8px;
+          text-decoration: none;
+          color: white;
+          margin-bottom: 4px;
+        }
+
+        .pm-msg-attachment-img {
+          max-width: 200px;
+          max-height: 150px;
+          border-radius: 8px;
+        }
+
+        .pm-msg-attachment-info {
+          display: flex;
+          flex-direction: column;
+        }
+
+        .pm-msg-attachment-name {
+          font-size: 13px;
+          font-weight: 500;
+        }
+
+        .pm-msg-attachment-size {
+          font-size: 11px;
+          opacity: 0.7;
+        }
+
+        /* Typing indicator */
+        .pm-typing {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 8px 0;
+        }
+
+        .pm-typing-bubble {
+          background: #1f2c34;
+          border-radius: 18px;
+          padding: 12px 16px;
+          display: inline-flex;
           gap: 4px;
         }
 
-        .pm-chat-action-btn {
+        .pm-typing-bubble span {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: #8696a0;
+          animation: pm-bounce 1.4s infinite;
+        }
+        .pm-typing-bubble span:nth-child(2) { animation-delay: 0.2s; }
+        .pm-typing-bubble span:nth-child(3) { animation-delay: 0.4s; }
+
+        @keyframes pm-bounce {
+          0%, 80%, 100% { transform: scale(0.8); opacity: 0.5; }
+          40% { transform: scale(1.2); opacity: 1; }
+        }
+
+        .pm-typing-label {
+          color: #8696a0;
+          font-size: 13px;
+          font-style: italic;
+        }
+
+        /* Input area */
+        .pm-telegram-input-area {
+          background: #1f2c34;
+          padding: 8px 12px;
+          display: flex;
+          align-items: flex-end;
+          gap: 8px;
+          flex-shrink: 0;
+          border-top: 1px solid #2b3945;
+        }
+
+        .pm-telegram-input-btn {
           background: none;
           border: none;
+          color: #8696a0;
+          font-size: 24px;
+          cursor: pointer;
+          width: 40px;
+          height: 40px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 50%;
+          flex-shrink: 0;
+          transition: background 0.2s;
+        }
+
+        .pm-telegram-input-btn:hover {
+          background: #2b3945;
+          color: #4fae4e;
+        }
+
+        .pm-telegram-textarea {
+          flex: 1;
+          background: #2b3945;
+          border: none;
+          border-radius: 22px;
+          padding: 10px 16px;
+          color: white;
+          font-size: 15px;
+          font-family: inherit;
+          resize: none;
+          max-height: 100px;
+          outline: none;
+        }
+
+        .pm-telegram-textarea::placeholder {
+          color: #8696a0;
+        }
+
+        .pm-telegram-send-btn {
+          background: #4fae4e;
+          border: none;
+          color: white;
           width: 40px;
           height: 40px;
           border-radius: 50%;
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: 1.2rem;
+          font-size: 20px;
           cursor: pointer;
-          color: #54656f;
+          flex-shrink: 0;
+          transition: background 0.2s;
         }
 
-        .pm-chat-action-btn:hover {
-          background: #e9edef;
-        }
-
-        /* ===== Messages container (scrollable) ===== */
-        .pm-messages-container {
-          flex: 1;
-          overflow-y: auto;
-          padding: 16px 12px;
-          display: flex;
-          flex-direction: column;
-          gap: 2px;
-          position: relative;
-          z-index: 2;
-        }
-
-        /* ===== Date separator ===== */
-        .pm-date-sep {
-          display: flex;
-          justify-content: center;
-          margin: 10px 0;
-        }
-
-        .pm-date-sep-label {
-          background: rgba(225, 245, 254, 0.92);
-          padding: 5px 12px;
-          border-radius: 16px;
-          font-size: 0.75rem;
-          color: #1f2a36;
-          font-weight: 500;
-          box-shadow: 0 1px 2px rgba(0,0,0,0.1);
-        }
-
-        /* ===== Message row ===== */
-        .msg-row {
-          display: flex;
-          margin-bottom: 2px;
-        }
-
-        .msg-row--own {
-          justify-content: flex-end;
-        }
-
-        .msg-row--other {
-          justify-content: flex-start;
-        }
-
-        .msg-column {
-          max-width: 85%;
-          position: relative;
-        }
-
-        /* ===== Message bubble ===== */
-        .msg-bubble {
-          padding: 6px 8px 4px;
-          border-radius: 7.5px;
-          position: relative;
-          word-wrap: break-word;
-          box-shadow: 0 1px 1px rgba(0,0,0,0.13);
-        }
-
-        .msg-bubble--own {
-          background: #d9fdd3;
-          border-top-right-radius: 2px;
-        }
-
-        .msg-bubble--other {
-          background: white;
-          border-top-left-radius: 2px;
-        }
-
-        .msg-bubble--pending {
-          opacity: 0.7;
-        }
-
-        .msg-text {
-          margin: 0 0 2px;
-          font-size: 0.95rem;
-          line-height: 1.4;
-          color: #111b21;
-          white-space: pre-wrap;
-        }
-
-        /* ===== Attachments ===== */
-        .msg-attachments {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-          margin-top: 4px;
-        }
-
-        .msg-attachment-image-wrapper {
-          max-width: 250px;
-          border-radius: 7.5px;
-          overflow: hidden;
-          cursor: pointer;
-        }
-
-        .msg-attachment-img {
-          width: 100%;
-          height: auto;
-          display: block;
-          border-radius: 7.5px;
-        }
-
-        .msg-attachment-file {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          background: rgba(0,0,0,0.03);
-          border-radius: 7.5px;
-          padding: 6px 8px;
-          text-decoration: none;
-          color: inherit;
-        }
-
-        .msg-attachment-icon {
-          font-size: 1.3rem;
-        }
-
-        .msg-attachment-info {
-          display: flex;
-          flex-direction: column;
-          min-width: 0;
-        }
-
-        .msg-attachment-name {
-          font-size: 0.85rem;
-          font-weight: 500;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-
-        .msg-attachment-size {
-          font-size: 0.7rem;
-          color: #667781;
-        }
-
-        /* ===== Message meta (time & status) ===== */
-        .msg-meta {
-          display: flex;
-          align-items: center;
-          justify-content: flex-end;
-          gap: 3px;
-          margin-top: 2px;
-          cursor: pointer;
-        }
-
-        .msg-time {
-          font-size: 0.65rem;
-          color: #667781;
-        }
-
-        .msg-status {
-          font-size: 0.7rem;
+        .pm-telegram-send-btn:disabled {
+          background: #2b3945;
           color: #8696a0;
+          cursor: not-allowed;
         }
 
-        .msg-status--read {
-          color: #53bdeb;
+        .pm-telegram-send-btn:hover:not(:disabled) {
+          background: #60b95f;
         }
 
-        .msg-sending {
-          font-size: 0.65rem;
-          color: #667781;
-        }
-
-        .msg-full-ts {
-          font-size: 0.6rem;
-          color: #667781;
-          text-align: right;
-          margin-top: 2px;
-        }
-
-        /* ===== Reply preview ===== */
-        .msg-reply-preview {
-          display: flex;
-          gap: 4px;
-          background: rgba(0,0,0,0.03);
-          border-radius: 4px;
-          padding: 4px 6px;
-          margin-bottom: 2px;
-        }
-
-        .msg-reply-bar {
-          width: 3px;
-          background: #25d366;
-          border-radius: 2px;
-        }
-
-        .msg-reply-author {
-          font-size: 0.7rem;
-          font-weight: 600;
-          color: #008069;
-        }
-
-        .msg-reply-text {
-          font-size: 0.7rem;
-          color: #667781;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-
-        /* ===== Message actions ===== */
-        .msg-actions {
-          display: flex;
-          gap: 4px;
-          margin-top: 2px;
-        }
-
-        .msg-actions--own {
-          justify-content: flex-end;
-        }
-
-        .msg-actions--other {
-          justify-content: flex-start;
-        }
-
-        .msg-action-btn {
-          background: white;
-          border: none;
-          width: 28px;
-          height: 28px;
-          border-radius: 50%;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 0.9rem;
-          cursor: pointer;
-          box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-        }
-
-        /* ===== Typing indicator ===== */
-        .typing-indicator {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          padding: 4px 0;
-        }
-
-        .typing-bubble {
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          background: white;
-          border-radius: 18px;
-          padding: 10px 14px;
-        }
-
-        .typing-bubble span {
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
-          background: #667781;
-          animation: typingBounce 1.4s infinite;
-        }
-
-        .typing-bubble span:nth-child(2) { animation-delay: 0.2s; }
-        .typing-bubble span:nth-child(3) { animation-delay: 0.4s; }
-
-        @keyframes typingBounce {
-          0%, 60%, 100% { transform: translateY(0); }
-          30% { transform: translateY(-6px); }
-        }
-
-        .typing-label {
-          font-size: 0.75rem;
-          color: #667781;
-        }
-
-        /* ===== Footer ===== */
-        .pm-footer {
-          background: #f0f2f5;
-          z-index: 5;
-          position: relative;
-        }
-
+        /* Reply bar */
         .pm-reply-bar {
+          background: #2b3945;
+          padding: 8px 12px;
           display: flex;
           align-items: center;
-          gap: 8px;
-          padding: 8px 12px;
-          background: #e5e9ed;
-          border-top: 1px solid #d1d7db;
-        }
-
-        .pm-reply-line {
-          width: 3px;
-          height: 32px;
-          background: #25d366;
-          border-radius: 2px;
+          gap: 10px;
+          border-left: 3px solid #4fae4e;
         }
 
         .pm-reply-content {
           flex: 1;
-          min-width: 0;
         }
 
         .pm-reply-author {
-          font-size: 0.75rem;
+          color: #4fae4e;
+          font-size: 13px;
           font-weight: 600;
-          color: #008069;
-          display: block;
         }
 
         .pm-reply-text {
-          font-size: 0.8rem;
-          color: #3b4a54;
+          color: #8696a0;
+          font-size: 13px;
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -1141,567 +1092,349 @@ const PatientMessaging = () => {
         .pm-reply-cancel {
           background: none;
           border: none;
-          font-size: 1.1rem;
-          cursor: pointer;
           color: #8696a0;
-          width: 32px;
-          height: 32px;
-          border-radius: 50%;
+          font-size: 18px;
+          cursor: pointer;
+          width: 30px;
+          height: 30px;
           display: flex;
           align-items: center;
           justify-content: center;
         }
 
-        .pm-reply-cancel:hover {
-          background: #d1d7db;
-        }
-
+        /* Attachments preview */
         .pm-attach-bar {
+          background: #1f2c34;
+          padding: 8px 12px;
           display: flex;
           flex-wrap: wrap;
-          gap: 6px;
-          padding: 8px 12px;
-          background: #f0f2f5;
-          border-top: 1px solid #e9edef;
+          gap: 8px;
+          border-top: 1px solid #2b3945;
         }
 
         .pm-attach-chip {
+          background: #2b3945;
+          border-radius: 18px;
+          padding: 6px 12px;
           display: flex;
           align-items: center;
-          gap: 4px;
-          background: white;
-          border: 1px solid #e9edef;
-          border-radius: 16px;
-          padding: 4px 8px;
-          font-size: 0.8rem;
+          gap: 6px;
+          font-size: 13px;
+          color: white;
         }
 
         .pm-attach-chip-remove {
           background: none;
           border: none;
-          cursor: pointer;
           color: #8696a0;
-          font-size: 0.9rem;
-          padding: 0 2px;
+          cursor: pointer;
+          font-size: 14px;
+          margin-left: 4px;
         }
 
+        /* Emoji row */
         .pm-emoji-row {
-          display: flex;
-          gap: 4px;
+          background: #1f2c34;
           padding: 8px 12px;
-          background: #f0f2f5;
-          border-top: 1px solid #e9edef;
-          overflow-x: auto;
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          border-top: 1px solid #2b3945;
         }
 
         .pm-emoji-btn {
-          background: white;
-          border: none;
-          width: 36px;
-          height: 36px;
-          border-radius: 50%;
-          font-size: 1.2rem;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-
-        .pm-input-area {
-          display: flex;
-          align-items: flex-end;
-          gap: 6px;
-          padding: 8px 12px;
-          background: #f0f2f5;
-        }
-
-        .pm-input-btns {
-          display: flex;
-          gap: 2px;
-        }
-
-        .pm-input-btn {
           background: none;
           border: none;
+          font-size: 24px;
+          cursor: pointer;
           width: 40px;
           height: 40px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
           border-radius: 50%;
-          font-size: 1.3rem;
-          cursor: pointer;
-          color: #54656f;
-          display: flex;
-          align-items: center;
-          justify-content: center;
+          transition: background 0.2s;
         }
 
-        .pm-input-btn:hover {
-          background: #e9edef;
+        .pm-emoji-btn:hover {
+          background: #2b3945;
         }
 
-        .pm-textarea-wrap {
-          flex: 1;
-        }
-
-        .pm-textarea {
-          width: 100%;
-          min-height: 42px;
-          max-height: 120px;
-          padding: 10px 12px;
-          border: none;
-          border-radius: 21px;
-          background: white;
-          font-size: 0.95rem;
-          font-family: inherit;
-          line-height: 1.4;
-          resize: none;
-          outline: none;
-        }
-
-        .pm-send-btn {
-          width: 42px;
-          height: 42px;
-          border-radius: 50%;
-          border: none;
-          background: #008069;
-          color: white;
-          font-size: 1.1rem;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-
-        .pm-send-btn:disabled {
-          background: #8696a0;
-          cursor: not-allowed;
-        }
-
-        /* ===== Empty states ===== */
-        .pm-empty {
-          flex: 1;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          padding: 30px;
-          text-align: center;
-          background: white;
-        }
-
-        .pm-empty-icon {
-          font-size: 4rem;
-          margin-bottom: 16px;
-          opacity: 0.5;
-        }
-
-        .pm-empty-title {
-          font-size: 1.1rem;
-          font-weight: 600;
-          color: #3b4a54;
-          margin: 0 0 8px;
-        }
-
-        .pm-empty-sub {
-          font-size: 0.9rem;
-          color: #667781;
-          margin: 0;
-        }
-
-        /* ===== Image viewer ===== */
-        .image-viewer-overlay {
-          position: fixed;
-          top: 0;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          background: rgba(0,0,0,0.8);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          z-index: 10000;
-        }
-
-        .image-viewer-content {
-          position: relative;
-          max-width: 90vw;
-          max-height: 90vh;
-        }
-
-        .image-viewer-img {
-          max-width: 100%;
-          max-height: 90vh;
-          object-fit: contain;
-          border-radius: 8px;
-        }
-
-        .image-viewer-close {
-          position: absolute;
-          top: 10px;
-          right: 10px;
-          width: 40px;
-          height: 40px;
-          border-radius: 50%;
-          background: rgba(0,0,0,0.5);
-          color: white;
-          border: none;
-          font-size: 1.2rem;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-
-        /* ===== Toasts ===== */
+        /* Toasts */
         .pm-toasts {
           position: fixed;
-          top: 20px;
-          right: 20px;
-          z-index: 10001;
+          top: 16px;
+          left: 16px;
+          right: 16px;
+          z-index: 9999;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          pointer-events: none;
         }
 
         .pm-toast {
-          padding: 12px 16px;
-          border-radius: 8px;
+          background: #1f2c34;
           color: white;
-          font-size: 0.85rem;
-          margin-bottom: 8px;
-          box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+          padding: 12px 16px;
+          border-radius: 10px;
+          font-size: 14px;
+          box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+          animation: pm-toast-in 0.3s ease;
+          border-left: 3px solid;
         }
 
-        .pm-toast--info { background: #008069; }
-        .pm-toast--error { background: #dc3545; }
-        .pm-toast--received { background: #25d366; }
-        .pm-toast--warning { background: #ffc107; color: #333; }
+        .pm-toast--info { border-color: #4fae4e; }
+        .pm-toast--error { border-color: #e53e3e; }
+        .pm-toast--received { border-color: #4fae4e; }
+        .pm-toast--warning { border-color: #fbbf24; }
 
-        /* ===== Loading ===== */
-        .pm-spinner {
-          width: 40px;
-          height: 40px;
-          border: 3px solid #e9edef;
-          border-top-color: #008069;
-          border-radius: 50%;
-          animation: spin 0.8s linear infinite;
+        @keyframes pm-toast-in {
+          from { opacity: 0; transform: translateY(-20px); }
+          to { opacity: 1; transform: translateY(0); }
         }
 
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-
-        .pm-init-loading {
+        /* Loading */
+        .pm-loading {
           display: flex;
-          flex-direction: column;
           align-items: center;
           justify-content: center;
-          height: 85vh;
-          gap: 16px;
-          color: #667781;
+          height: 100%;
+          color: #8696a0;
+          font-size: 15px;
+          gap: 10px;
         }
 
-        /* ===== Responsive ===== */
-        @media (max-width: 768px) {
-          .pm-container {
-            height: 100vh;
-            border-radius: 0;
-          }
+        .pm-spinner {
+          width: 24px;
+          height: 24px;
+          border: 2px solid #2b3945;
+          border-top-color: #4fae4e;
+          border-radius: 50%;
+          animation: pm-spin 0.8s linear infinite;
+        }
 
-          .pm-sidebar {
-            position: absolute;
-            left: 0;
-            top: 0;
-            bottom: 0;
-            width: 100%;
-            transform: translateX(0);
-          }
-
-          .pm-sidebar.pm-sidebar--hidden {
-            transform: translateX(-100%);
-          }
-
-          .pm-chat {
-            width: 100%;
-          }
-
-          .msg-column {
-            max-width: 90%;
-          }
+        @keyframes pm-spin {
+          to { transform: rotate(360deg); }
         }
       `}</style>
 
-      {/* ── Toasts ── */}
-      <div className="pm-toasts">
-        {toasts.map(t => (
-          <div key={t.id} className={`pm-toast pm-toast--${t.type}`}>{t.msg}</div>
-        ))}
-      </div>
-
-      {/* ── Image Viewer ── */}
-      {selectedImage && (
-        <ImageViewer url={selectedImage} onClose={() => setSelectedImage(null)} />
-      )}
-
-      {/* ── Chargement initial ── */}
-      {isLoadingConvs ? (
-        <div className="pm-init-loading">
-          <div className="pm-spinner" />
-          <p>Chargement de vos conversations...</p>
+      <div className="pm-telegram-container">
+        {/* Header Telegram */}
+        <div className="pm-telegram-header">
+          {selectedConv ? (
+            <>
+              <button className="pm-telegram-back-btn" onClick={handleBackToList}>←</button>
+              <div className="pm-telegram-header-title">{doctorName}</div>
+              <div className="pm-telegram-header-status">en ligne</div>
+              <div className="pm-telegram-header-actions">
+                <button className="pm-telegram-header-btn">📞</button>
+                <button className="pm-telegram-header-btn">⋮</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="pm-telegram-header-title">Messagerie médicale</div>
+              <div className="pm-telegram-header-actions">
+                <button className="pm-telegram-header-btn">🔍</button>
+                <button className="pm-telegram-header-btn">⋮</button>
+              </div>
+            </>
+          )}
         </div>
-      ) : (
-        <div className="pm-container">
-          <div className="pm-main">
-            {/* ═══ SIDEBAR ═══ */}
-            <div className={`pm-sidebar ${!showSidebar ? 'pm-sidebar--hidden' : ''}`}>
-              <div className="pm-sidebar-header">
-                <span className="pm-sidebar-title">Discussions</span>
-                <div className="pm-sidebar-actions">
-                  <button className="pm-sidebar-btn" onClick={toggleMute}>
-                    {isMuted ? '🔇' : '🔔'}
-                  </button>
-                  <button className="pm-sidebar-btn">⋯</button>
-                </div>
-              </div>
 
-              <div className="pm-search-container">
-                <input
-                  type="text"
-                  className="pm-search-input"
-                  placeholder="Rechercher un médecin..."
-                  value={searchTerm}
-                  onChange={e => setSearchTerm(e.target.value)}
-                />
-              </div>
-
-              <div className="pm-conv-list">
-                {filteredConversations.length === 0 ? (
-                  <div className="pm-empty">
-                    <div className="pm-empty-icon">📭</div>
-                    <h3 className="pm-empty-title">Aucune discussion</h3>
-                    <p className="pm-empty-sub">
-                      {searchTerm 
-                        ? `Aucun médecin trouvé pour "${searchTerm}"`
-                        : 'Vous n\'avez pas encore de conversations'}
-                    </p>
-                  </div>
-                ) : (
-                  filteredConversations.map(conv => {
-                    const isActive = selectedConv?.doctorId === conv.doctorId;
-                    const hasUnread = (conv.unreadCount || 0) > 0 && !isActive;
-                    const preview = conv.lastMessage
-                      ? `${conv.lastMessage.sender?._id === conv.doctorId ? '' : 'Vous: '}${conv.lastMessage.content || '📎 Pièce jointe'}`
-                      : 'Démarrer une conversation';
-
-                    return (
-                      <div
-                        key={conv.doctorId}
-                        className={`pm-conv-item ${isActive ? 'pm-conv-item--active' : ''}`}
-                        onClick={() => handleSelectConversation(conv)}
-                      >
-                        <div className="pm-conv-avatar">
-                          {getInitials(conv.user?.firstname, conv.user?.lastname)}
-                        </div>
-                        <div className="pm-conv-info">
-                          <p className="pm-conv-name">
-                            Dr. {conv.user?.firstname} {conv.user?.lastname}
-                          </p>
-                          {conv.user?.specialty && (
-                            <p className="pm-conv-specialty">{conv.user.specialty}</p>
-                          )}
-                          <p className="pm-conv-preview">
-                            {preview.substring(0, 50)}{preview.length > 50 ? '...' : ''}
-                          </p>
-                        </div>
-                        <div className="pm-conv-meta">
-                          <span className="pm-conv-time">
-                            {formatTime(conv.lastMessage?.createdAt || conv.updatedAt)}
-                          </span>
-                          {hasUnread && (
-                            <span className="pm-unread-badge">{conv.unreadCount}</span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
+        <div className="pm-telegram-main">
+          {/* Sidebar des conversations */}
+          <div className={`pm-telegram-sidebar ${!showSidebar ? 'hidden' : ''}`}>
+            <div className="pm-telegram-search">
+              <input
+                type="text"
+                className="pm-telegram-search-input"
+                placeholder="Rechercher..."
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+              />
             </div>
 
-            {/* ═══ ZONE CHAT ═══ */}
-            <div className="pm-chat">
-              {selectedConv ? (
-                <>
-                  {/* En-tête du chat */}
-                  <div className="pm-chat-header">
-                    {isMobile && (
-                      <button className="pm-back-btn" onClick={handleBackToList}>
-                        ←
-                      </button>
-                    )}
-                    <div className="pm-chat-avatar">
-                      {getInitials(selectedConv.user?.firstname, selectedConv.user?.lastname)}
-                    </div>
-                    <div className="pm-chat-info">
-                      <h3 className="pm-chat-name">{doctorName}</h3>
-                      <p className="pm-chat-status">
-                        {connectionStatus === 'error' ? '⚠️ Hors ligne' : '🟢 En ligne'}
-                      </p>
-                    </div>
-                    <div className="pm-chat-actions">
-                      <button className="pm-chat-action-btn" onClick={() => fetchMessages(selectedConv.doctorId)}>
-                        ↻
-                      </button>
-                      <button className="pm-chat-action-btn">⋮</button>
-                    </div>
-                  </div>
+            {isLoadingConvs ? (
+              <div className="pm-loading">
+                <div className="pm-spinner" />
+                Chargement...
+              </div>
+            ) : filteredConversations.length === 0 ? (
+              <div style={{ color: '#8696a0', textAlign: 'center', padding: 40 }}>
+                {searchTerm ? 'Aucun médecin trouvé' : 'Aucune conversation'}
+              </div>
+            ) : (
+              filteredConversations.map(conv => {
+                const hasUnread = (conv.unreadCount || 0) > 0;
+                const preview = conv.lastMessage
+                  ? `${conv.lastMessage.sender?._id === conv.doctorId ? '' : 'Vous: '}${conv.lastMessage.content || '📎 Pièce jointe'}`
+                  : 'Démarrer une conversation';
 
-                  {/* Messages */}
-                  <div className="pm-messages-container" ref={messagesContainerRef}>
-                    {isLoadingMsgs ? (
-                      <div style={{ textAlign: 'center', padding: '20px' }}>
-                        <div className="pm-spinner" style={{ margin: '0 auto' }} />
+                return (
+                  <div
+                    key={conv.doctorId}
+                    className="pm-telegram-conv-item"
+                    onClick={() => handleSelectConversation(conv)}
+                  >
+                    <div className="pm-telegram-conv-avatar">
+                      {getInitials(conv.user?.firstname, conv.user?.lastname)}
+                    </div>
+                    <div className="pm-telegram-conv-info">
+                      <div className="pm-telegram-conv-name-row">
+                        <span className="pm-telegram-conv-name">
+                          Dr. {conv.user?.firstname} {conv.user?.lastname}
+                        </span>
+                        <span className="pm-telegram-conv-time">
+                          {formatTime(conv.lastMessage?.createdAt || conv.updatedAt)}
+                        </span>
                       </div>
-                    ) : (
-                      groupedMessages.map(item => {
-                        if (item.type === 'separator') {
-                          return (
-                            <div key={item.id} className="pm-date-sep">
-                              <span className="pm-date-sep-label">
-                                {formatDateSeparator(item.date)}
-                              </span>
-                            </div>
-                          );
-                        }
-                        const msg = item.data;
-                        const isOwn = msg.sender?._id === currentUserIdRef.current;
+                      <div className={`pm-telegram-conv-last-msg ${hasUnread ? 'unread' : ''}`}>
+                        {preview.substring(0, 40)}{preview.length > 40 ? '...' : ''}
+                      </div>
+                    </div>
+                    {hasUnread && (
+                      <span className="pm-telegram-unread-badge">{conv.unreadCount}</span>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Chat */}
+          <div className="pm-telegram-chat" style={{ display: showSidebar ? 'none' : 'flex' }}>
+            {selectedConv ? (
+              <>
+                {/* Messages */}
+                <div className="pm-telegram-messages" id="messages-container">
+                  {isLoadingMsgs ? (
+                    <div className="pm-loading">
+                      <div className="pm-spinner" />
+                    </div>
+                  ) : (
+                    groupedMessages.map(item => {
+                      if (item.type === 'separator') {
                         return (
-                          <MessageBubble
-                            key={item.id}
-                            message={msg}
-                            isOwn={isOwn}
-                            onReply={setReplyTo}
-                            doctorName={doctorName}
-                            onImageClick={setSelectedImage}
-                          />
-                        );
-                      })
-                    )}
-
-                    {isTypingLocal && <TypingIndicator doctorName={doctorName} />}
-                    <div ref={messagesEndRef} />
-                  </div>
-
-                  {/* Footer */}
-                  <div className="pm-footer">
-                    {replyTo && (
-                      <div className="pm-reply-bar">
-                        <div className="pm-reply-line" />
-                        <div className="pm-reply-content">
-                          <span className="pm-reply-author">
-                            {replyTo.sender?._id === currentUserIdRef.current ? 'Vous' : doctorName}
-                          </span>
-                          <span className="pm-reply-text">
-                            {replyTo.content?.substring(0, 50) || 'Pièce jointe'}
-                          </span>
-                        </div>
-                        <button className="pm-reply-cancel" onClick={() => setReplyTo(null)}>
-                          ✕
-                        </button>
-                      </div>
-                    )}
-
-                    {attachments.length > 0 && (
-                      <div className="pm-attach-bar">
-                        {attachments.map((file, i) => (
-                          <div key={i} className="pm-attach-chip">
-                            <span>{getFileIcon(null, file.name)}</span>
-                            <span>{file.name.substring(0, 15)}</span>
-                            <button className="pm-attach-chip-remove" onClick={() => removeAttachment(i)}>
-                              ✕
-                            </button>
+                          <div key={item.id} className="pm-telegram-date-sep">
+                            <span>{formatDateSeparator(item.date)}</span>
                           </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {showEmojiPicker && (
-                      <div className="pm-emoji-row">
-                        {quickEmojis.map(em => (
-                          <button
-                            key={em}
-                            className="pm-emoji-btn"
-                            onClick={() => {
-                              setNewMessage(p => p + em);
-                              setShowEmojiPicker(false);
-                              textareaRef.current?.focus();
-                            }}
-                          >
-                            {em}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="pm-input-area">
-                      <div className="pm-input-btns">
-                        <button
-                          className="pm-input-btn"
-                          onClick={() => fileInputRef.current?.click()}
-                          title="Joindre un fichier"
-                        >
-                          📎
-                        </button>
-                        <button
-                          className="pm-input-btn"
-                          onClick={() => setShowEmojiPicker(p => !p)}
-                          title="Emojis"
-                        >
-                          😊
-                        </button>
-                      </div>
-
-                      <div className="pm-textarea-wrap">
-                        <textarea
-                          ref={textareaRef}
-                          className="pm-textarea"
-                          placeholder="Écrivez un message..."
-                          value={newMessage}
-                          onChange={e => { setNewMessage(e.target.value); handleTyping(); }}
-                          onKeyDown={handleKeyDown}
-                          disabled={isSending}
-                          rows={1}
+                        );
+                      }
+                      const msg = item.data;
+                      const isOwn = msg.sender?._id === currentUserIdRef.current;
+                      return (
+                        <MessageBubble
+                          key={item.id}
+                          message={msg}
+                          isOwn={isOwn}
+                          onReply={setReplyTo}
+                          doctorName={doctorName}
                         />
-                      </div>
-
-                      <button
-                        className="pm-send-btn"
-                        onClick={handleSend}
-                        disabled={isSending || (!newMessage.trim() && attachments.length === 0)}
-                      >
-                        {isSending ? '⏳' : '➤'}
-                      </button>
-                    </div>
-
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      style={{ display: 'none' }}
-                      onChange={handleFileSelect}
-                      accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip,.mp4,.mp3"
-                    />
-                  </div>
-                </>
-              ) : (
-                <div className="pm-empty">
-                  <div className="pm-empty-icon">💬</div>
-                  <h3 className="pm-empty-title">Messagerie sécurisée</h3>
-                  <p className="pm-empty-sub">
-                    Sélectionnez un médecin pour commencer une conversation
-                  </p>
+                      );
+                    })
+                  )}
+                  
+                  {isTypingLocal && <TypingIndicator doctorName={doctorName} />}
+                  <div ref={messagesEndRef} />
                 </div>
-              )}
-            </div>
+
+                {/* Reply bar */}
+                {replyTo && (
+                  <ReplyBar
+                    message={replyTo}
+                    onCancel={() => setReplyTo(null)}
+                    currentUserId={currentUserIdRef.current}
+                    doctorName={doctorName}
+                  />
+                )}
+
+                {/* Attachments preview */}
+                <AttachmentPreview files={attachments} onRemove={removeAttachment} />
+
+                {/* Emoji picker */}
+                {showEmojiPicker && (
+                  <div className="pm-emoji-row">
+                    {quickEmojis.map(em => (
+                      <button
+                        key={em}
+                        className="pm-emoji-btn"
+                        onClick={() => { setNewMessage(p => p + em); setShowEmojiPicker(false); }}
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Input area */}
+                <div className="pm-telegram-input-area">
+                  <button
+                    className="pm-telegram-input-btn"
+                    onClick={() => setShowEmojiPicker(p => !p)}
+                  >
+                    😊
+                  </button>
+                  <button
+                    className="pm-telegram-input-btn"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    📎
+                  </button>
+                  
+                  <textarea
+                    ref={textareaRef}
+                    className="pm-telegram-textarea"
+                    placeholder="Message"
+                    value={newMessage}
+                    onChange={e => { setNewMessage(e.target.value); handleTyping(); }}
+                    onKeyDown={handleKeyDown}
+                    disabled={isSending}
+                    rows={1}
+                  />
+
+                  <button
+                    className="pm-telegram-send-btn"
+                    onClick={handleSend}
+                    disabled={isSending || (!newMessage.trim() && attachments.length === 0)}
+                  >
+                    ➤
+                  </button>
+                </div>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  style={{ display: 'none' }}
+                  onChange={handleFileSelect}
+                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip,.mp4,.mp3"
+                />
+              </>
+            ) : (
+              <div style={{ 
+                flex: 1, 
+                display: 'flex', 
+                alignItems: 'center', 
+                justifyContent: 'center',
+                color: '#8696a0',
+                textAlign: 'center',
+                padding: 20
+              }}>
+                Sélectionnez un médecin pour démarrer une conversation
+              </div>
+            )}
           </div>
         </div>
-      )}
+
+        {/* Toasts */}
+        <div className="pm-toasts">
+          {toasts.map(t => (
+            <div key={t.id} className={`pm-toast pm-toast--${t.type}`}>{t.msg}</div>
+          ))}
+        </div>
+      </div>
     </>
   );
 };

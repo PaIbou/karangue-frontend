@@ -852,20 +852,29 @@ const PatientDocuments = () => {
     }
   };
 
-  const previewDocument = (document) => {
-    // filePath = URL Cloudinary directe — fonctionne iOS, Android, Desktop
-    // Plus de blob : Android Chrome ne peut pas afficher les blob URLs PDF dans iframe
-    if (!document.filePath) {
-      showMessage('❌ URL du document non disponible', 'error');
-      return;
+  const previewDocument = async (document) => {
+    try {
+      const token = localStorage.getItem('token');
+      const response = await axios.get(
+        `${API_BASE_URL}/documents/download/${document._id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          responseType: 'blob'
+        }
+      );
+      
+      const url = window.URL.createObjectURL(response.data);
+      setPreviewFile({
+        name: document.fileName,
+        type: document.fileType,
+        url: url,
+        document: document
+      });
+      setShowPreview(true);
+    } catch (error) {
+      console.error('❌ Erreur prévisualisation:', error);
+      showMessage('❌ Erreur lors de l\'ouverture du document', 'error');
     }
-    setPreviewFile({
-      name: document.fileName,
-      type: document.fileType,
-      url: document.filePath,
-      document: document
-    });
-    setShowPreview(true);
   };
 
   // ===== UTILITY FUNCTIONS =====

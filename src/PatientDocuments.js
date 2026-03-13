@@ -1,4 +1,4 @@
-// PatientDocuments.js - VERSION ENHANCED avec correction Android FINALE
+// PatientDocuments.js - VERSION ENHANCED avec correction Android
 // ✅ Design aligné sur les versions doctor (maintenant au même niveau)
 // ✅ Mode sombre/clair
 // ✅ Sauvegarde silencieuse des brouillons
@@ -11,11 +11,71 @@
 // ✅ Badge "uploadedByType" pour identifier la source
 // ✅ CORRECTION: Un seul bouton "Voir" qui ouvre la prévisualisation
 // ✅ CORRECTION: Chargement initial des données corrigé
-// ✅ CORRECTION ANDROID: Affichage amélioré des PDF avec fallback intelligent
+// ✅ CORRECTION ANDROID: Affichage alternatif pour les PDF sur Android
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
+
+// ============================================================
+// COMPOSANT ANDROID PDF VIEWER
+// Chrome Android bloque les data: URLs dans les iframes (depuis Chrome 60).
+// Strategie : essayer object, puis embed, puis telechargement auto.
+// ============================================================
+const AndroidPdfViewer = ({ url, name, darkMode }) => {
+  const containerRef = React.useRef(null);
+  const [failed, setFailed] = React.useState(false);
+  const [autoDownloaded, setAutoDownloaded] = React.useState(false);
+
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      if (containerRef.current) {
+        const obj = containerRef.current.querySelector('object');
+        if (obj && obj.offsetHeight < 10) setFailed(true);
+      }
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const triggerDownload = () => {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setAutoDownloaded(true);
+  };
+
+  if (failed) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '300px', gap: '1rem', padding: '2rem', background: darkMode ? '#374151' : '#F3F4F6', borderRadius: '12px' }}>
+        <div style={{ fontSize: '3.5rem' }}>📄</div>
+        <p style={{ color: darkMode ? '#D1D5DB' : '#374151', textAlign: 'center', fontWeight: 600 }}>{name}</p>
+        <p style={{ color: darkMode ? '#9CA3AF' : '#6B7280', textAlign: 'center', fontSize: '0.9rem' }}>L'apercu PDF n'est pas disponible sur cet appareil.</p>
+        {!autoDownloaded ? (
+          <button onClick={triggerDownload} className="pd-btn pd-btn-success" style={{ padding: '0.75rem 1.5rem', fontSize: '1rem' }}>
+            <i className="fas fa-download"></i> Telecharger le PDF
+          </button>
+        ) : (
+          <p style={{ color: '#10B981', fontWeight: 600 }}>Telechargement lance !</p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div ref={containerRef} style={{ width: '100%', height: '600px', position: 'relative' }}>
+      <object data={url} type="application/pdf" style={{ width: '100%', height: '100%', border: 'none', borderRadius: '8px' }} onError={() => setFailed(true)}>
+        <embed src={url} type="application/pdf" style={{ width: '100%', height: '100%', border: 'none' }} />
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: '1rem', padding: '2rem' }}>
+          <p style={{ color: darkMode ? '#9CA3AF' : '#6B7280', textAlign: 'center' }}>Apercu non disponible</p>
+          <button onClick={triggerDownload} className="pd-btn pd-btn-success" style={{ padding: '0.75rem 1.5rem' }}><i className="fas fa-download"></i> Telecharger</button>
+        </div>
+      </object>
+    </div>
+  );
+};
 
 const PatientDocuments = () => {
   // ===== CONFIGURATIONS =====
@@ -28,45 +88,9 @@ const PatientDocuments = () => {
     'image/gif'
   ];
 
-  // ===== DÉTECTION ANDROID AMÉLIORÉE =====
-  const isAndroid = useRef(() => {
-    if (typeof navigator === 'undefined') return false;
-    
-    const ua = navigator.userAgent.toLowerCase();
-    // Détection plus précise : Android ET pas un appareil iOS
-    const isAndroidOS = ua.includes('android');
-    const isIOS = /ipad|iphone|ipod/.test(ua);
-    
-    console.log('🔍 Détection appareil:', { 
-      ua, 
-      isAndroid: isAndroidOS, 
-      isIOS,
-      platform: navigator.platform 
-    });
-    
-    // Retourne true seulement si c'est Android ET que ce n'est pas iOS
-    return isAndroidOS && !isIOS;
-  }).current;
-
-  // ===== DÉTECTION DES CAPACITÉS PDF =====
-  const [pdfSupported, setPdfSupported] = useState(true);
-
-  useEffect(() => {
-    const checkPDFSupport = () => {
-      if (typeof navigator === 'undefined') return true;
-      
-      const ua = navigator.userAgent.toLowerCase();
-      const isChrome = ua.includes('chrome');
-      const isFirefox = ua.includes('firefox');
-      const isSamsung = ua.includes('samsungbrowser');
-      const isEdge = ua.includes('edg');
-      
-      // La plupart des navigateurs modernes supportent l'affichage PDF
-      return isChrome || isFirefox || isSamsung || isEdge;
-    };
-    
-    setPdfSupported(checkPDFSupport());
-  }, []);
+  // ===== DÉTECTION ANDROID =====
+  const isAndroid = useRef(typeof navigator !== 'undefined' && 
+    navigator.userAgent.toLowerCase().includes('android')).current;
 
   // ===== TYPES DE DOCUMENTS =====
   const DOCUMENT_TYPES = [
@@ -903,12 +927,27 @@ const PatientDocuments = () => {
           responseType: 'blob'
         }
       );
-      
-      const url = window.URL.createObjectURL(response.data);
+
+      const blob = response.data;
+      const blobUrl = window.URL.createObjectURL(blob);
+
+      // ✅ CORRECTION ANDROID : convertir blob en base64 data URL
+      // Les blob URLs ne peuvent pas être ouverts dans un nouvel onglet ou iframe sur Android Chrome
+      let base64Url = null;
+      if (document.fileType === 'application/pdf') {
+        base64Url = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result); // "data:application/pdf;base64,..."
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(blob);
+        });
+      }
+
       setPreviewFile({
         name: document.fileName,
         type: document.fileType,
-        url: url,
+        url: blobUrl,
+        base64Url: base64Url, // utilisé sur Android pour l'iframe
         document: document
       });
       setShowPreview(true);
@@ -2912,7 +2951,7 @@ const PatientDocuments = () => {
         </div>
       )}
 
-      {/* ===== MODALE DE PRÉVISUALISATION - CORRECTION ANDROID FINALE ===== */}
+      {/* ===== MODALE DE PRÉVISUALISATION - CORRECTION ANDROID ===== */}
       {showPreview && previewFile && (
         <div className="pd-preview-modal" onClick={() => setShowPreview(false)}>
           <div className="pd-preview-content" onClick={(e) => e.stopPropagation()}>
@@ -2929,86 +2968,15 @@ const PatientDocuments = () => {
             <div className="pd-preview-body">
               {previewFile.type === 'application/pdf' ? (
                 <div style={{ width: '100%', minHeight: '600px' }}>
-                  {/* VERSION AMÉLIORÉE POUR ANDROID */}
+                  {/* ✅ CORRECTION ANDROID — object+embed au lieu d'iframe */}
                   {isAndroid ? (
-                    <>
-                      {/* Tentative 1: Embed natif (certains navigateurs Android le supportent) */}
-                      <embed
-                        src={previewFile.url}
-                        type="application/pdf"
-                        style={{
-                          width: '100%',
-                          height: '600px',
-                          border: 'none',
-                          borderRadius: '8px',
-                          marginBottom: '1rem'
-                        }}
-                      />
-                      
-                      {/* Message de fallback qui s'affiche si l'embed ne fonctionne pas */}
-                      <div style={{ 
-                        marginTop: '1rem',
-                        padding: '1.5rem',
-                        background: darkMode ? '#374151' : '#F3F4F6',
-                        borderRadius: '12px',
-                        textAlign: 'center'
-                      }}>
-                        <p style={{ 
-                          marginBottom: '1rem',
-                          color: darkMode ? '#F9FAFB' : '#111827',
-                          fontSize: '1rem'
-                        }}>
-                          ⚡ Si le PDF ne s'affiche pas correctement, utilisez ces options :
-                        </p>
-                        <div style={{ 
-                          display: 'flex', 
-                          gap: '1rem', 
-                          flexWrap: 'wrap', 
-                          justifyContent: 'center' 
-                        }}>
-                          <a
-                            href={previewFile.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="pd-btn pd-btn-primary"
-                            style={{ padding: '0.75rem 1.5rem' }}
-                          >
-                            <i className="fas fa-external-link-alt"></i>
-                            Ouvrir dans le navigateur
-                          </a>
-                          <a
-                            href={previewFile.url}
-                            download={previewFile.name}
-                            className="pd-btn pd-btn-success"
-                            style={{ padding: '0.75rem 1.5rem' }}
-                          >
-                            <i className="fas fa-download"></i>
-                            Télécharger
-                          </a>
-                        </div>
-                        
-                        {/* Instructions supplémentaires pour Android */}
-                        <div style={{
-                          marginTop: '1.5rem',
-                          padding: '1rem',
-                          background: darkMode ? '#1F2937' : 'white',
-                          borderRadius: '8px',
-                          fontSize: '0.8rem',
-                          color: darkMode ? '#9CA3AF' : '#6B7280'
-                        }}>
-                          <p style={{ marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <i className="fas fa-info-circle" style={{ color: '#3B82F6' }}></i>
-                            <strong>Conseil :</strong>
-                          </p>
-                          <p style={{ margin: 0 }}>
-                            Si vous avez une application de lecture PDF installée (Google PDF Viewer, Adobe Acrobat, etc.), 
-                            le fichier s'ouvrira automatiquement après téléchargement.
-                          </p>
-                        </div>
-                      </div>
-                    </>
+                    <AndroidPdfViewer
+                      url={previewFile.url}
+                      name={previewFile.name}
+                      darkMode={darkMode}
+                    />
                   ) : (
-                    /* Version normale pour iOS et Desktop */
+                    /* iOS et Desktop — blob URL fonctionne nativement */
                     <iframe
                       src={previewFile.url}
                       style={{

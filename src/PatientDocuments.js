@@ -1,4 +1,4 @@
-// PatientDocuments.js - VERSION ENHANCED
+// PatientDocuments.js - VERSION ENHANCED avec correction Android
 // ✅ Design aligné sur les versions doctor (maintenant au même niveau)
 // ✅ Mode sombre/clair
 // ✅ Sauvegarde silencieuse des brouillons
@@ -11,6 +11,7 @@
 // ✅ Badge "uploadedByType" pour identifier la source
 // ✅ CORRECTION: Un seul bouton "Voir" qui ouvre la prévisualisation
 // ✅ CORRECTION: Chargement initial des données corrigé
+// ✅ CORRECTION ANDROID: Affichage alternatif pour les PDF sur Android
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
@@ -26,6 +27,10 @@ const PatientDocuments = () => {
     'image/png',
     'image/gif'
   ];
+
+  // ===== DÉTECTION ANDROID =====
+  const isAndroid = useRef(typeof navigator !== 'undefined' && 
+    navigator.userAgent.toLowerCase().includes('android')).current;
 
   // ===== TYPES DE DOCUMENTS =====
   const DOCUMENT_TYPES = [
@@ -363,7 +368,7 @@ const PatientDocuments = () => {
         setIsLoading(false);
       }
     }
-  }, [API_BASE_URL]);
+  }, []);
 
   const fetchDoctors = useCallback(async () => {
     try {
@@ -386,7 +391,7 @@ const PatientDocuments = () => {
     } catch (error) {
       console.error('❌ Erreur récupération médecins:', error);
     }
-  }, [API_BASE_URL]);
+  }, []);
 
   const fetchDocumentRequests = useCallback(async (silent = false) => {
     try {
@@ -401,7 +406,7 @@ const PatientDocuments = () => {
     } catch (error) {
       console.error('❌ Erreur récupération demandes:', error);
     }
-  }, [API_BASE_URL]);
+  }, []);
 
   // ===== STATS CALCULATION - SÉPARÉ DU FETCH =====
   useEffect(() => {
@@ -2871,7 +2876,7 @@ const PatientDocuments = () => {
         </div>
       )}
 
-      {/* ===== MODALE DE PRÉVISUALISATION ===== */}
+      {/* ===== MODALE DE PRÉVISUALISATION - CORRECTION ANDROID ===== */}
       {showPreview && previewFile && (
         <div className="pd-preview-modal" onClick={() => setShowPreview(false)}>
           <div className="pd-preview-content" onClick={(e) => e.stopPropagation()}>
@@ -2887,16 +2892,122 @@ const PatientDocuments = () => {
             
             <div className="pd-preview-body">
               {previewFile.type === 'application/pdf' ? (
-                <iframe
-                  src={previewFile.url}
-                  style={{
-                    width: '100%',
-                    height: '600px',
-                    border: 'none',
-                    borderRadius: '8px'
-                  }}
-                  title="PDF Preview"
-                />
+                <div style={{ width: '100%', minHeight: '600px' }}>
+                  {/* DÉTECTION ANDROID - Solution spécifique */}
+                  {isAndroid ? (
+                    <div style={{ 
+                      display: 'flex', 
+                      flexDirection: 'column', 
+                      alignItems: 'center', 
+                      justifyContent: 'center',
+                      height: '100%',
+                      minHeight: '500px',
+                      background: darkMode ? '#374151' : '#F3F4F6',
+                      borderRadius: '12px',
+                      padding: '2rem'
+                    }}>
+                      <div style={{ 
+                        fontSize: '5rem', 
+                        marginBottom: '1rem',
+                        color: '#EF4444'
+                      }}>
+                        📄
+                      </div>
+                      <h3 style={{ 
+                        marginBottom: '0.5rem',
+                        color: darkMode ? '#F9FAFB' : '#111827'
+                      }}>
+                        Document PDF
+                      </h3>
+                      <p style={{ 
+                        marginBottom: '1.5rem', 
+                        textAlign: 'center', 
+                        color: darkMode ? '#9CA3AF' : '#6B7280',
+                        maxWidth: '400px'
+                      }}>
+                        Sur Android, veuillez télécharger le PDF ou l'ouvrir dans une application externe pour le visualiser.
+                      </p>
+                      <div style={{ 
+                        display: 'flex', 
+                        gap: '1rem', 
+                        flexWrap: 'wrap', 
+                        justifyContent: 'center' 
+                      }}>
+                        <a
+                          href={previewFile.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="pd-btn pd-btn-primary"
+                          style={{ 
+                            padding: '0.75rem 1.5rem',
+                            fontSize: '1rem'
+                          }}
+                          onClick={(e) => {
+                            // Sur Android, on laisse le comportement par défaut
+                            console.log('Ouverture du PDF sur Android');
+                          }}
+                        >
+                          <i className="fas fa-external-link-alt"></i>
+                          Ouvrir dans le navigateur
+                        </a>
+                        <a
+                          href={previewFile.url}
+                          download={previewFile.name}
+                          className="pd-btn pd-btn-success"
+                          style={{ 
+                            padding: '0.75rem 1.5rem',
+                            fontSize: '1rem'
+                          }}
+                        >
+                          <i className="fas fa-download"></i>
+                          Télécharger
+                        </a>
+                      </div>
+                      
+                      {/* Instructions supplémentaires pour Android */}
+                      <div style={{
+                        marginTop: '2rem',
+                        padding: '1rem',
+                        background: darkMode ? '#1F2937' : 'white',
+                        borderRadius: '8px',
+                        width: '100%',
+                        maxWidth: '400px'
+                      }}>
+                        <p style={{
+                          fontSize: '0.8rem',
+                          color: darkMode ? '#9CA3AF' : '#6B7280',
+                          marginBottom: '0.5rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.5rem'
+                        }}>
+                          <i className="fas fa-info-circle" style={{ color: '#3B82F6' }}></i>
+                          <strong>Conseil :</strong>
+                        </p>
+                        <p style={{
+                          fontSize: '0.75rem',
+                          color: darkMode ? '#9CA3AF' : '#6B7280',
+                          margin: 0
+                        }}>
+                          Si vous avez une application de lecture PDF installée (Google PDF Viewer, Adobe Acrobat, etc.), 
+                          le fichier s'ouvrira automatiquement après téléchargement.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    /* Version normale pour iOS et Desktop */
+                    <iframe
+                      src={previewFile.url}
+                      style={{
+                        width: '100%',
+                        height: '600px',
+                        border: 'none',
+                        borderRadius: '8px'
+                      }}
+                      title="PDF Preview"
+                    />
+                  )}
+                </div>
               ) : previewFile.type?.startsWith('image/') ? (
                 <img
                   src={previewFile.url}
@@ -2927,20 +3038,15 @@ const PatientDocuments = () => {
             </div>
             
             <div className="pd-preview-footer">
-              <button
+              <a
+                href={previewFile.url}
+                download={previewFile.name}
                 className="pd-btn pd-btn-success"
-                onClick={() => {
-                  const link = document.createElement('a');
-                  link.href = previewFile.url;
-                  link.setAttribute('download', previewFile.name);
-                  document.body.appendChild(link);
-                  link.click();
-                  link.remove();
-                }}
+                style={{ textDecoration: 'none' }}
               >
                 <i className="fas fa-download"></i>
                 Télécharger
-              </button>
+              </a>
               <button
                 className="pd-btn pd-btn-outline"
                 onClick={() => setShowPreview(false)}

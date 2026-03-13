@@ -33,19 +33,19 @@ const PatientDocuments = () => {
     if (typeof navigator === 'undefined') return false;
     
     const ua = navigator.userAgent.toLowerCase();
-    // Détection plus précise : Android ET pas un appareil iOS
+    // Détection plus précise
     const isAndroidOS = ua.includes('android');
-    const isIOS = /ipad|iphone|ipod/.test(ua);
+    const isAndroidApp = ua.includes('wv') || ua.includes('; wv');
+    const isMobileAndroid = isAndroidOS && !/ipad|iphone|ipod/.test(ua);
     
     console.log('🔍 Détection appareil:', { 
       ua, 
-      isAndroid: isAndroidOS, 
-      isIOS,
+      isAndroid: isMobileAndroid,
+      isAndroidApp,
       platform: navigator.platform 
     });
     
-    // Retourne true seulement si c'est Android ET que ce n'est pas iOS
-    return isAndroidOS && !isIOS;
+    return isMobileAndroid;
   }).current;
 
   // ===== DÉTECTION DES CAPACITÉS PDF =====
@@ -234,6 +234,7 @@ const PatientDocuments = () => {
   // ===== ÉTATS POUR LA VISUALISATION =====
   const [showPreview, setShowPreview] = useState(false);
   const [previewFile, setPreviewFile] = useState(null);
+  const [pdfLoadError, setPdfLoadError] = useState(false);
 
   // ===== REFS =====
   const fileInputRef = useRef(null);
@@ -895,6 +896,7 @@ const PatientDocuments = () => {
 
   const previewDocument = async (document) => {
     try {
+      setPdfLoadError(false);
       const token = localStorage.getItem('token');
       const response = await axios.get(
         `${API_BASE_URL}/documents/download/${document._id}`,
@@ -2914,14 +2916,24 @@ const PatientDocuments = () => {
 
       {/* ===== MODALE DE PRÉVISUALISATION - CORRECTION ANDROID FINALE ===== */}
       {showPreview && previewFile && (
-        <div className="pd-preview-modal" onClick={() => setShowPreview(false)}>
+        <div className="pd-preview-modal" onClick={() => {
+          setShowPreview(false);
+          if (previewFile.url) {
+            window.URL.revokeObjectURL(previewFile.url);
+          }
+        }}>
           <div className="pd-preview-content" onClick={(e) => e.stopPropagation()}>
             <div className="pd-preview-header">
               <h5>
                 <i className="fas fa-file"></i>
                 {previewFile.name}
               </h5>
-              <button className="pd-close-btn" onClick={() => setShowPreview(false)}>
+              <button className="pd-close-btn" onClick={() => {
+                setShowPreview(false);
+                if (previewFile.url) {
+                  window.URL.revokeObjectURL(previewFile.url);
+                }
+              }}>
                 <i className="fas fa-times"></i>
               </button>
             </div>
@@ -2929,82 +2941,120 @@ const PatientDocuments = () => {
             <div className="pd-preview-body">
               {previewFile.type === 'application/pdf' ? (
                 <div style={{ width: '100%', minHeight: '600px' }}>
-                  {/* VERSION AMÉLIORÉE POUR ANDROID */}
+                  {/* VERSION AMÉLIORÉE POUR ANDROID AVEC DÉTECTION D'ERREUR */}
                   {isAndroid ? (
                     <>
-                      {/* Tentative 1: Embed natif (certains navigateurs Android le supportent) */}
-                      <embed
+                      {/* Essayer d'abord avec iframe (meilleur support qu'embed) */}
+                      <iframe
                         src={previewFile.url}
-                        type="application/pdf"
                         style={{
                           width: '100%',
                           height: '600px',
                           border: 'none',
                           borderRadius: '8px',
-                          marginBottom: '1rem'
+                          marginBottom: '1rem',
+                          display: pdfLoadError ? 'none' : 'block'
+                        }}
+                        title="PDF Preview Android"
+                        onError={() => {
+                          console.log('❌ Iframe PDF failed on Android');
+                          setPdfLoadError(true);
+                        }}
+                        onLoad={() => {
+                          console.log('✅ Iframe PDF loaded successfully on Android');
+                          setPdfLoadError(false);
                         }}
                       />
                       
-                      {/* Message de fallback qui s'affiche si l'embed ne fonctionne pas */}
+                      {/* Fallback qui s'affiche seulement si l'iframe échoue */}
+                      {pdfLoadError && (
+                        <div 
+                          style={{ 
+                            marginTop: '1rem',
+                            padding: '1.5rem',
+                            background: darkMode ? '#374151' : '#F3F4F6',
+                            borderRadius: '12px',
+                            textAlign: 'center'
+                          }}
+                        >
+                          <p style={{ 
+                            marginBottom: '1rem',
+                            color: darkMode ? '#F9FAFB' : '#111827',
+                            fontSize: '1rem'
+                          }}>
+                            ⚡ Le PDF ne peut pas être affiché directement sur cet appareil.
+                          </p>
+                          <div style={{ 
+                            display: 'flex', 
+                            gap: '1rem', 
+                            flexWrap: 'wrap', 
+                            justifyContent: 'center' 
+                          }}>
+                            <a
+                              href={previewFile.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="pd-btn pd-btn-primary"
+                              style={{ padding: '0.75rem 1.5rem' }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                              }}
+                            >
+                              <i className="fas fa-external-link-alt"></i>
+                              Ouvrir dans le navigateur
+                            </a>
+                            <a
+                              href={previewFile.url}
+                              download={previewFile.name}
+                              className="pd-btn pd-btn-success"
+                              style={{ padding: '0.75rem 1.5rem', textDecoration: 'none' }}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <i className="fas fa-download"></i>
+                              Télécharger
+                            </a>
+                          </div>
+                          
+                          {/* Instructions spécifiques Android */}
+                          <div style={{
+                            marginTop: '1.5rem',
+                            padding: '1rem',
+                            background: darkMode ? '#1F2937' : 'white',
+                            borderRadius: '8px',
+                            fontSize: '0.8rem',
+                            color: darkMode ? '#9CA3AF' : '#6B7280',
+                            textAlign: 'left'
+                          }}>
+                            <p style={{ marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                              <i className="fas fa-info-circle" style={{ color: '#3B82F6' }}></i>
+                              <strong>Astuce Android :</strong>
+                            </p>
+                            <ul style={{ margin: '0.5rem 0 0 1.5rem', padding: 0 }}>
+                              <li>Chrome pour Android peut ouvrir les PDF directement</li>
+                              <li>Google PDF Viewer est recommandé</li>
+                              <li>Le téléchargement fonctionne toujours</li>
+                            </ul>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Bouton pour forcer l'ouverture dans une nouvelle fenêtre */}
                       <div style={{ 
-                        marginTop: '1rem',
-                        padding: '1.5rem',
-                        background: darkMode ? '#374151' : '#F3F4F6',
-                        borderRadius: '12px',
-                        textAlign: 'center'
+                        marginTop: '0.5rem', 
+                        display: 'flex', 
+                        justifyContent: 'center',
+                        gap: '0.5rem'
                       }}>
-                        <p style={{ 
-                          marginBottom: '1rem',
-                          color: darkMode ? '#F9FAFB' : '#111827',
-                          fontSize: '1rem'
-                        }}>
-                          ⚡ Si le PDF ne s'affiche pas correctement, utilisez ces options :
-                        </p>
-                        <div style={{ 
-                          display: 'flex', 
-                          gap: '1rem', 
-                          flexWrap: 'wrap', 
-                          justifyContent: 'center' 
-                        }}>
-                          <a
-                            href={previewFile.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="pd-btn pd-btn-primary"
-                            style={{ padding: '0.75rem 1.5rem' }}
-                          >
-                            <i className="fas fa-external-link-alt"></i>
-                            Ouvrir dans le navigateur
-                          </a>
-                          <a
-                            href={previewFile.url}
-                            download={previewFile.name}
-                            className="pd-btn pd-btn-success"
-                            style={{ padding: '0.75rem 1.5rem' }}
-                          >
-                            <i className="fas fa-download"></i>
-                            Télécharger
-                          </a>
-                        </div>
-                        
-                        {/* Instructions supplémentaires pour Android */}
-                        <div style={{
-                          marginTop: '1.5rem',
-                          padding: '1rem',
-                          background: darkMode ? '#1F2937' : 'white',
-                          borderRadius: '8px',
-                          fontSize: '0.8rem',
-                          color: darkMode ? '#9CA3AF' : '#6B7280'
-                        }}>
-                          <p style={{ marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <i className="fas fa-info-circle" style={{ color: '#3B82F6' }}></i>
-                            <strong>Conseil :</strong>
-                          </p>
-                          <p style={{ margin: 0 }}>
-                            Si vous avez une application de lecture PDF installée (Google PDF Viewer, Adobe Acrobat, etc.), 
-                            le fichier s'ouvrira automatiquement après téléchargement.
-                          </p>
-                        </div>
+                        <button
+                          className="pd-btn pd-btn-outline"
+                          onClick={() => {
+                            window.open(previewFile.url, '_blank');
+                          }}
+                          style={{ fontSize: '0.8rem' }}
+                        >
+                          <i className="fas fa-external-link-alt"></i>
+                          Forcer l'ouverture externe
+                        </button>
                       </div>
                     </>
                   ) : (
@@ -3056,13 +3106,19 @@ const PatientDocuments = () => {
                 download={previewFile.name}
                 className="pd-btn pd-btn-success"
                 style={{ textDecoration: 'none' }}
+                onClick={(e) => e.stopPropagation()}
               >
                 <i className="fas fa-download"></i>
                 Télécharger
               </a>
               <button
                 className="pd-btn pd-btn-outline"
-                onClick={() => setShowPreview(false)}
+                onClick={() => {
+                  setShowPreview(false);
+                  if (previewFile.url) {
+                    window.URL.revokeObjectURL(previewFile.url);
+                  }
+                }}
               >
                 <i className="fas fa-times"></i>
                 Fermer

@@ -1206,7 +1206,7 @@ const PatientDashboard = () => {
 
   // Rendu des onglets standards
   const renderMessagingTab = useCallback(() => (
-    <div className="tab-content">
+    <div className="messaging-fullscreen-wrapper">
       <PatientMessaging />
     </div>
   ), []);
@@ -1347,6 +1347,30 @@ const PatientDashboard = () => {
         .specialty-card:hover, .doctor-card:hover { border-color: #3B82F6; background-color: #EBF4FF; color: #3B82F6; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
         .slots-grid button:hover { background-color: #C3DAFF !important; }
         .appointments-list { display: flex; flex-direction: column; gap: 1rem; }
+
+        /* ── Messagerie : structure Telegram (plein écran fixe sur mobile) ── */
+        .messaging-fullscreen-wrapper {
+          /* Desktop : conteneur normal avec hauteur fixe */
+          height: calc(100vh - 180px);
+          min-height: 500px;
+          border-radius: 12px;
+          overflow: hidden;
+        }
+        @media (max-width: 768px) {
+          /* Mobile : plein écran comme Telegram, par-dessus tout */
+          .messaging-fullscreen-wrapper {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            height: 100% !important;
+            width: 100% !important;
+            z-index: 9999 !important;
+            border-radius: 0 !important;
+            overflow: hidden !important;
+          }
+        }
         .appointment-card { background: white; border: 1px solid #E5E7EB; border-radius: 8px; padding: 1.5rem; display: flex; justify-content: space-between; align-items: center; transition: all 0.3s ease; } 
         .appointment-card:hover { box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
         .appointment-info { flex: 1; }

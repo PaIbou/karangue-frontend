@@ -327,6 +327,40 @@ const PatientMessaging = () => {
 
   const { playSentSound, playReceivedSound, playErrorSound, toggleMute, isMuted } = useNotificationSound();
 
+  // ══ Gestion clavier virtuel iOS/Android (visualViewport) ══
+  // Sur iOS Safari : quand le clavier s'ouvre, il réduit le viewport.
+  // On applique la vraie hauteur au wrapper pour que le footer reste visible.
+  useEffect(() => {
+    const el = document.querySelector('.messaging-fullscreen-wrapper');
+    const vv = window.visualViewport;
+    if (!vv || !el) return;
+    const onVVChange = () => {
+      if (window.innerWidth <= 768) {
+        // Hauteur réelle disponible = ce que voit l'utilisateur
+        el.style.height = `${vv.height}px`;
+        el.style.top = `${vv.offsetTop}px`;
+      } else {
+        el.style.height = '';
+        el.style.top = '';
+      }
+    };
+    vv.addEventListener('resize', onVVChange);
+    vv.addEventListener('scroll', onVVChange);
+    // Appliquer au montage
+    onVVChange();
+    return () => {
+      vv.removeEventListener('resize', onVVChange);
+      vv.removeEventListener('scroll', onVVChange);
+    };
+  }, []);
+
+  // ── Scroll au focus textarea sur mobile ──────────────────────────────────────
+  const handleTextareaFocus = useCallback(() => {
+    if (window.innerWidth <= 768) {
+      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 350);
+    }
+  }, []);
+
   // ── Toasts ──────────────────────────────────────────────────────────────────
   const addToast = useCallback((msg, type = 'info', duration = 3500) => {
     const id = Date.now();
@@ -651,15 +685,14 @@ const PatientMessaging = () => {
         @keyframes pm-toast-in { from { opacity:0; transform:translateX(100%); } to { opacity:1; transform:translateX(0); } }
         @keyframes pm-pulse { 0%,100%{opacity:1}50%{opacity:0.4} }
 
-        /* ===== Layout ===== */
+        /* ===== Layout principal — structure Telegram ===== */
         .pm-root {
           position: relative;
           display: flex;
-          height: 85vh;
-          min-height: 500px;
-          max-width: 1400px;
-          margin: 0 auto;
-          border-radius: var(--pm-radius);
+          /* Remplit le wrapper fourni par PatientDashboard */
+          width: 100%;
+          height: 100%;
+          border-radius: inherit;
           overflow: hidden;
           box-shadow: 0 8px 40px rgba(0,0,0,0.15);
           font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
@@ -1435,7 +1468,9 @@ const PatientMessaging = () => {
           flex-direction: column;
           align-items: center;
           justify-content: center;
-          height: 85vh;
+          width: 100%;
+          height: 100%;
+          min-height: 400px;
           gap: 16px;
           color: var(--pm-text-secondary);
           font-size: 0.9rem;
@@ -1501,18 +1536,78 @@ const PatientMessaging = () => {
         }
         .pm-connection-bar--error { background: #fee2e2; color: #b91c1c; }
 
-        /* ===== Responsive ===== */
+        /* ===== Responsive mobile — Structure Telegram ===== */
         @media (max-width: 768px) {
+
+          /* Sidebar : overlay plein écran par-dessus le chat */
           .pm-sidebar {
             position: absolute;
             top: 0; left: 0;
+            width: 100% !important;
             height: 100%;
-            z-index: 100;
-            box-shadow: 2px 0 20px rgba(0,0,0,0.2);
+            z-index: 200;
+            transform: translateX(0);
+            transition: transform 0.25s ease;
+            box-shadow: none;
           }
-          .pm-sidebar--collapsed { width: 0; transform: translateX(-100%); }
+          .pm-sidebar--collapsed {
+            width: 100% !important;
+            transform: translateX(-100%);
+            pointer-events: none;
+          }
+
+          /* Chat : flex colonne qui remplit tout */
+          .pm-chat {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+          }
+
+          /* Header : fixe en haut */
+          .pm-chat-header {
+            flex-shrink: 0;
+            padding: 10px 12px;
+          }
+
+          /* Messages : scrolle entre header et footer */
+          .pm-messages-wrap {
+            flex: 1;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
+            padding: 10px 10px;
+          }
+
+          /* Footer : colle en bas, ne bouge pas */
+          .pm-footer {
+            flex-shrink: 0;
+            /* Empêche le clavier de passer par-dessus */
+            position: relative;
+            z-index: 10;
+          }
+
+          /* Bulles légèrement plus larges */
+          .pm-msg-column { max-width: 80%; }
+
+          /* Images attachées plus petites */
+          .pm-msg-attachment-img { max-width: 180px; max-height: 140px; }
+
+          /* Input : taille 16px pour éviter zoom iOS */
+          .pm-textarea { font-size: 16px !important; }
+          .pm-search-input { font-size: 16px !important; }
+
+          /* Bouton retour visible */
           .pm-mobile-back { display: flex !important; }
         }
+
+        /* Très petits écrans */
+        @media (max-width: 375px) {
+          .pm-msg-column { max-width: 85%; }
+          .pm-msg-text { font-size: 0.85rem; }
+        }
+
+        /* Desktop : bouton retour caché */
         .pm-mobile-back { display: none; }
       `}</style>
 
@@ -1779,6 +1874,7 @@ const PatientMessaging = () => {
                         value={newMessage}
                         onChange={e => { setNewMessage(e.target.value); handleTyping(); }}
                         onKeyDown={handleKeyDown}
+                        onFocus={handleTextareaFocus}
                         disabled={isSending}
                         rows={1}
                       />

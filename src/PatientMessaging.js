@@ -291,7 +291,7 @@ const NoDoctorState = () => (
 );
 
 // ─── Composant principal PatientMessaging ─────────────────────────────────────
-const PatientMessaging = () => {
+const PatientMessaging = ({ onChatOpen = null }) => {
   // État conversations
   const [conversations, setConversations] = useState([]);
   const [selectedConv, setSelectedConv] = useState(null);
@@ -481,8 +481,12 @@ const PatientMessaging = () => {
     setNewMessage('');
     setAttachments([]);
     fetchMessages(doctorId, false);
-    if (window.innerWidth < 768) setSidebarOpen(false);
-  }, [fetchMessages, addToast]);
+    if (window.innerWidth <= 768) {
+      setSidebarOpen(false);
+      // Notifier le dashboard : passer en plein écran
+      if (onChatOpen) onChatOpen(true);
+    }
+  }, [fetchMessages, addToast, onChatOpen]);
 
   // ── Envoi message ────────────────────────────────────────────────────────────
   const handleSend = useCallback(async (e) => {
@@ -1736,7 +1740,11 @@ const PatientMessaging = () => {
                 <div className="pm-chat-header">
                   <button
                     className="pm-mobile-back pm-chat-btn"
-                    onClick={() => setSidebarOpen(true)}
+                    onClick={() => {
+                      setSidebarOpen(true);
+                      // Notifier le dashboard : quitter plein écran
+                      if (onChatOpen) onChatOpen(false);
+                    }}
                     title="Retour"
                     style={{ marginRight: 4 }}
                   >

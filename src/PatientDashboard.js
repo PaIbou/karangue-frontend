@@ -41,6 +41,7 @@ const PatientDashboard = () => {
   // PatientCalling appelle onCallStatusChange(status) à chaque changement.
   // On masque seulement quand status === 'connected' (pas idle, calling, ended).
   const [callActive, setCallActive] = useState(false);
+  const [chatFullscreen, setChatFullscreen] = useState(false);
   const handleCallStatusChange = useCallback((status) => {
     setCallActive(status === 'connected');
   }, []);
@@ -1206,10 +1207,10 @@ const PatientDashboard = () => {
 
   // Rendu des onglets standards
   const renderMessagingTab = useCallback(() => (
-    <div className="messaging-fullscreen-wrapper">
-      <PatientMessaging />
+    <div className={`messaging-fullscreen-wrapper${chatFullscreen ? ' messaging-fullscreen-wrapper--active' : ''}`}>
+      <PatientMessaging onChatOpen={(isOpen) => setChatFullscreen(isOpen)} />
     </div>
-  ), []);
+  ), [chatFullscreen]);
 
   // Rendu de l'onglet téléconsultation
   const renderTeleconsultationTab = useCallback(() => {
@@ -1348,17 +1349,24 @@ const PatientDashboard = () => {
         .slots-grid button:hover { background-color: #C3DAFF !important; }
         .appointments-list { display: flex; flex-direction: column; gap: 1rem; }
 
-        /* ── Messagerie : structure Telegram (plein écran fixe sur mobile) ── */
+        /* ── Messagerie : structure Telegram ── */
         .messaging-fullscreen-wrapper {
-          /* Desktop : conteneur normal avec hauteur fixe */
+          /* Desktop : hauteur fixe dans le dashboard */
           height: calc(100vh - 180px);
           min-height: 500px;
           border-radius: 12px;
           overflow: hidden;
         }
         @media (max-width: 768px) {
-          /* Mobile : plein écran comme Telegram, par-dessus tout */
+          /* Mobile liste : hauteur normale, dashboard accessible */
           .messaging-fullscreen-wrapper {
+            height: calc(100vh - 160px);
+            min-height: 400px;
+            border-radius: 8px;
+            overflow: hidden;
+          }
+          /* Mobile conversation ouverte : plein écran comme Telegram */
+          .messaging-fullscreen-wrapper--active {
             position: fixed !important;
             top: 0 !important;
             left: 0 !important;
@@ -1368,7 +1376,6 @@ const PatientDashboard = () => {
             width: 100% !important;
             z-index: 9999 !important;
             border-radius: 0 !important;
-            overflow: hidden !important;
           }
         }
         .appointment-card { background: white; border: 1px solid #E5E7EB; border-radius: 8px; padding: 1.5rem; display: flex; justify-content: space-between; align-items: center; transition: all 0.3s ease; } 

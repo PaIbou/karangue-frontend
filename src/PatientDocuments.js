@@ -1,4 +1,4 @@
-// PatientDocuments.js - VERSION ENHANCED avec correction Android
+// PatientDocuments.js - VERSION ENHANCED avec correction Android FINALE
 // ✅ Design aligné sur les versions doctor (maintenant au même niveau)
 // ✅ Mode sombre/clair
 // ✅ Sauvegarde silencieuse des brouillons
@@ -11,7 +11,7 @@
 // ✅ Badge "uploadedByType" pour identifier la source
 // ✅ CORRECTION: Un seul bouton "Voir" qui ouvre la prévisualisation
 // ✅ CORRECTION: Chargement initial des données corrigé
-// ✅ CORRECTION ANDROID: Affichage alternatif pour les PDF sur Android
+// ✅ CORRECTION ANDROID: Affichage amélioré des PDF avec fallback intelligent
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
@@ -28,9 +28,45 @@ const PatientDocuments = () => {
     'image/gif'
   ];
 
-  // ===== DÉTECTION ANDROID =====
-  const isAndroid = useRef(typeof navigator !== 'undefined' && 
-    navigator.userAgent.toLowerCase().includes('android')).current;
+  // ===== DÉTECTION ANDROID AMÉLIORÉE =====
+  const isAndroid = useRef(() => {
+    if (typeof navigator === 'undefined') return false;
+    
+    const ua = navigator.userAgent.toLowerCase();
+    // Détection plus précise : Android ET pas un appareil iOS
+    const isAndroidOS = ua.includes('android');
+    const isIOS = /ipad|iphone|ipod/.test(ua);
+    
+    console.log('🔍 Détection appareil:', { 
+      ua, 
+      isAndroid: isAndroidOS, 
+      isIOS,
+      platform: navigator.platform 
+    });
+    
+    // Retourne true seulement si c'est Android ET que ce n'est pas iOS
+    return isAndroidOS && !isIOS;
+  }).current;
+
+  // ===== DÉTECTION DES CAPACITÉS PDF =====
+  const [pdfSupported, setPdfSupported] = useState(true);
+
+  useEffect(() => {
+    const checkPDFSupport = () => {
+      if (typeof navigator === 'undefined') return true;
+      
+      const ua = navigator.userAgent.toLowerCase();
+      const isChrome = ua.includes('chrome');
+      const isFirefox = ua.includes('firefox');
+      const isSamsung = ua.includes('samsungbrowser');
+      const isEdge = ua.includes('edg');
+      
+      // La plupart des navigateurs modernes supportent l'affichage PDF
+      return isChrome || isFirefox || isSamsung || isEdge;
+    };
+    
+    setPdfSupported(checkPDFSupport());
+  }, []);
 
   // ===== TYPES DE DOCUMENTS =====
   const DOCUMENT_TYPES = [
@@ -2876,7 +2912,7 @@ const PatientDocuments = () => {
         </div>
       )}
 
-      {/* ===== MODALE DE PRÉVISUALISATION - CORRECTION ANDROID ===== */}
+      {/* ===== MODALE DE PRÉVISUALISATION - CORRECTION ANDROID FINALE ===== */}
       {showPreview && previewFile && (
         <div className="pd-preview-modal" onClick={() => setShowPreview(false)}>
           <div className="pd-preview-content" onClick={(e) => e.stopPropagation()}>
@@ -2893,107 +2929,84 @@ const PatientDocuments = () => {
             <div className="pd-preview-body">
               {previewFile.type === 'application/pdf' ? (
                 <div style={{ width: '100%', minHeight: '600px' }}>
-                  {/* DÉTECTION ANDROID - Solution spécifique */}
+                  {/* VERSION AMÉLIORÉE POUR ANDROID */}
                   {isAndroid ? (
-                    <div style={{ 
-                      display: 'flex', 
-                      flexDirection: 'column', 
-                      alignItems: 'center', 
-                      justifyContent: 'center',
-                      height: '100%',
-                      minHeight: '500px',
-                      background: darkMode ? '#374151' : '#F3F4F6',
-                      borderRadius: '12px',
-                      padding: '2rem'
-                    }}>
-                      <div style={{ 
-                        fontSize: '5rem', 
-                        marginBottom: '1rem',
-                        color: '#EF4444'
-                      }}>
-                        📄
-                      </div>
-                      <h3 style={{ 
-                        marginBottom: '0.5rem',
-                        color: darkMode ? '#F9FAFB' : '#111827'
-                      }}>
-                        Document PDF
-                      </h3>
-                      <p style={{ 
-                        marginBottom: '1.5rem', 
-                        textAlign: 'center', 
-                        color: darkMode ? '#9CA3AF' : '#6B7280',
-                        maxWidth: '400px'
-                      }}>
-                        Sur Android, veuillez télécharger le PDF ou l'ouvrir dans une application externe pour le visualiser.
-                      </p>
-                      <div style={{ 
-                        display: 'flex', 
-                        gap: '1rem', 
-                        flexWrap: 'wrap', 
-                        justifyContent: 'center' 
-                      }}>
-                        <a
-                          href={previewFile.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="pd-btn pd-btn-primary"
-                          style={{ 
-                            padding: '0.75rem 1.5rem',
-                            fontSize: '1rem'
-                          }}
-                          onClick={(e) => {
-                            // Sur Android, on laisse le comportement par défaut
-                            console.log('Ouverture du PDF sur Android');
-                          }}
-                        >
-                          <i className="fas fa-external-link-alt"></i>
-                          Ouvrir dans le navigateur
-                        </a>
-                        <a
-                          href={previewFile.url}
-                          download={previewFile.name}
-                          className="pd-btn pd-btn-success"
-                          style={{ 
-                            padding: '0.75rem 1.5rem',
-                            fontSize: '1rem'
-                          }}
-                        >
-                          <i className="fas fa-download"></i>
-                          Télécharger
-                        </a>
-                      </div>
+                    <>
+                      {/* Tentative 1: Embed natif (certains navigateurs Android le supportent) */}
+                      <embed
+                        src={previewFile.url}
+                        type="application/pdf"
+                        style={{
+                          width: '100%',
+                          height: '600px',
+                          border: 'none',
+                          borderRadius: '8px',
+                          marginBottom: '1rem'
+                        }}
+                      />
                       
-                      {/* Instructions supplémentaires pour Android */}
-                      <div style={{
-                        marginTop: '2rem',
-                        padding: '1rem',
-                        background: darkMode ? '#1F2937' : 'white',
-                        borderRadius: '8px',
-                        width: '100%',
-                        maxWidth: '400px'
+                      {/* Message de fallback qui s'affiche si l'embed ne fonctionne pas */}
+                      <div style={{ 
+                        marginTop: '1rem',
+                        padding: '1.5rem',
+                        background: darkMode ? '#374151' : '#F3F4F6',
+                        borderRadius: '12px',
+                        textAlign: 'center'
                       }}>
-                        <p style={{
+                        <p style={{ 
+                          marginBottom: '1rem',
+                          color: darkMode ? '#F9FAFB' : '#111827',
+                          fontSize: '1rem'
+                        }}>
+                          ⚡ Si le PDF ne s'affiche pas correctement, utilisez ces options :
+                        </p>
+                        <div style={{ 
+                          display: 'flex', 
+                          gap: '1rem', 
+                          flexWrap: 'wrap', 
+                          justifyContent: 'center' 
+                        }}>
+                          <a
+                            href={previewFile.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="pd-btn pd-btn-primary"
+                            style={{ padding: '0.75rem 1.5rem' }}
+                          >
+                            <i className="fas fa-external-link-alt"></i>
+                            Ouvrir dans le navigateur
+                          </a>
+                          <a
+                            href={previewFile.url}
+                            download={previewFile.name}
+                            className="pd-btn pd-btn-success"
+                            style={{ padding: '0.75rem 1.5rem' }}
+                          >
+                            <i className="fas fa-download"></i>
+                            Télécharger
+                          </a>
+                        </div>
+                        
+                        {/* Instructions supplémentaires pour Android */}
+                        <div style={{
+                          marginTop: '1.5rem',
+                          padding: '1rem',
+                          background: darkMode ? '#1F2937' : 'white',
+                          borderRadius: '8px',
                           fontSize: '0.8rem',
-                          color: darkMode ? '#9CA3AF' : '#6B7280',
-                          marginBottom: '0.5rem',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.5rem'
+                          color: darkMode ? '#9CA3AF' : '#6B7280'
                         }}>
-                          <i className="fas fa-info-circle" style={{ color: '#3B82F6' }}></i>
-                          <strong>Conseil :</strong>
-                        </p>
-                        <p style={{
-                          fontSize: '0.75rem',
-                          color: darkMode ? '#9CA3AF' : '#6B7280',
-                          margin: 0
-                        }}>
-                          Si vous avez une application de lecture PDF installée (Google PDF Viewer, Adobe Acrobat, etc.), 
-                          le fichier s'ouvrira automatiquement après téléchargement.
-                        </p>
+                          <p style={{ marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <i className="fas fa-info-circle" style={{ color: '#3B82F6' }}></i>
+                            <strong>Conseil :</strong>
+                          </p>
+                          <p style={{ margin: 0 }}>
+                            Si vous avez une application de lecture PDF installée (Google PDF Viewer, Adobe Acrobat, etc.), 
+                            le fichier s'ouvrira automatiquement après téléchargement.
+                          </p>
+                        </div>
                       </div>
-                    </div>
+                    </>
                   ) : (
                     /* Version normale pour iOS et Desktop */
                     <iframe

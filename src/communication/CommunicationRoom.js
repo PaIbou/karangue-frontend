@@ -2068,19 +2068,12 @@ const CommunicationRoom = ({ user }) => {
       transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
       will-change: grid-template-columns;
     }
-
-    /* ✅ Tuiles — s'adaptent à la cellule grid sans déborder */
     .grid-video, .compact-video, .participant-grid > div {
       position: relative;
-      min-height: 0; /* crucial pour grid-template-rows */
+      min-height: 0;
       overflow: hidden;
       border-radius: 8px;
       background: #0f172a;
-    }
-    .grid-video video, .compact-video video {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
     }
     
     .session-card {
@@ -2923,10 +2916,10 @@ const CommunicationRoom = ({ user }) => {
           )}
         </div>
         
-        {/* En-tête amélioré */}
+        {/* En-tête — compact sur mobile */}
         <div style={{
           background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
-          padding: isFullscreen ? '1rem 1.5rem' : '1.5rem 2rem',
+          padding: isFullscreen ? '0.5rem 1rem' : (window.innerWidth < 768 ? '0.5rem 0.75rem' : '1.5rem 2rem'),
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -2934,7 +2927,10 @@ const CommunicationRoom = ({ user }) => {
           backdropFilter: 'blur(10px)',
           position: 'relative',
           overflow: 'hidden',
-          flexShrink: 0
+          flexShrink: 0,
+          // ✅ Mobile : hauteur max fixe pour laisser de la place aux vidéos
+          maxHeight: window.innerWidth < 768 ? '56px' : 'none',
+          minHeight: window.innerWidth < 768 ? '56px' : 'auto'
         }}>
           <div style={{
             position: 'absolute',
@@ -2949,14 +2945,14 @@ const CommunicationRoom = ({ user }) => {
           <div style={{ flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.5rem', position: 'relative', zIndex: 1 }}>
               <div style={{
-                width: isFullscreen ? '40px' : '52px',
-                height: isFullscreen ? '40px' : '52px',
-                borderRadius: isFullscreen ? '10px' : '14px',
+                width: isFullscreen ? '32px' : (window.innerWidth < 768 ? '32px' : '52px'),
+                height: isFullscreen ? '32px' : (window.innerWidth < 768 ? '32px' : '52px'),
+                borderRadius: isFullscreen ? '8px' : (window.innerWidth < 768 ? '8px' : '14px'),
                 background: 'rgba(255,255,255,0.2)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: isFullscreen ? '1.25rem' : '1.75rem',
+                fontSize: isFullscreen ? '1rem' : (window.innerWidth < 768 ? '1rem' : '1.75rem'),
                 color: 'white',
                 backdropFilter: 'blur(10px)',
                 border: '1px solid rgba(255,255,255,0.3)',
@@ -2967,18 +2963,20 @@ const CommunicationRoom = ({ user }) => {
               <div style={{ overflow: 'hidden' }}>
                 <h2 style={{ 
                   color: 'white', 
-                  fontSize: isFullscreen ? '1.5rem' : '1.875rem', 
-                  fontWeight: '800', 
+                  fontSize: isFullscreen ? '1rem' : (window.innerWidth < 768 ? '0.9rem' : '1.875rem'), 
+                  fontWeight: '700', 
                   margin: 0,
                   textShadow: '0 2px 8px rgba(0,0,0,0.3)',
-                  letterSpacing: '-0.5px',
+                  letterSpacing: '-0.3px',
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
-                  textOverflow: 'ellipsis'
+                  textOverflow: 'ellipsis',
+                  maxWidth: window.innerWidth < 768 ? '150px' : 'none'
                 }}>
                   {selectedSession.title}
                 </h2>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                {/* ✅ Badges infos — masqués sur mobile pour gagner de la place */}
+                <div style={{ display: window.innerWidth < 768 ? 'none' : 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
                   <div style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -3091,14 +3089,16 @@ const CommunicationRoom = ({ user }) => {
             </div>
           </div>
           
-          <div style={{ display: 'flex', gap: '0.75rem', position: 'relative', zIndex: 1, flexShrink: 0 }}>
+          <div style={{ display: 'flex', gap: '0.5rem', position: 'relative', zIndex: 1, flexShrink: 0 }}>
             {/* ✅ NOUVEAU: Boutons de contrôle du layout */}
+            {/* Boutons layout — masqués sur mobile */}
+            {window.innerWidth >= 768 && (
             <button
               onClick={() => videoLayoutManagerRef.current?.setLayout('grid')}
               className="btn-tertiary"
               style={{
-                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                padding: isFullscreen ? '0.5rem 0.75rem' : '0.5rem 0.75rem',
+                fontSize: '0.8rem',
                 background: currentLayout === 'grid' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
               }}
               title="Vue en grille"
@@ -3111,8 +3111,8 @@ const CommunicationRoom = ({ user }) => {
               onClick={() => videoLayoutManagerRef.current?.setLayout('spotlight')}
               className="btn-tertiary"
               style={{
-                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                padding: '0.5rem 0.75rem',
+                fontSize: '0.8rem',
                 background: currentLayout === 'spotlight' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
               }}
               title="Vue orateur"
@@ -3125,8 +3125,8 @@ const CommunicationRoom = ({ user }) => {
               onClick={() => videoLayoutManagerRef.current?.setLayout('sidebar')}
               className="btn-tertiary"
               style={{
-                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                padding: '0.5rem 0.75rem',
+                fontSize: '0.8rem',
                 background: currentLayout === 'sidebar' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
               }}
               title="Vue avec barre latérale"
@@ -3134,6 +3134,7 @@ const CommunicationRoom = ({ user }) => {
               <i className="fas fa-columns"></i>
               {!isFullscreen && 'Sidebar'}
             </button>
+            )}
             
             {/* NOUVEAU: Bouton pour la salle d'attente (médecin seulement) */}
             {userRole === 'host' && waitingRoomUsers.length > 0 && (
@@ -3159,57 +3160,47 @@ const CommunicationRoom = ({ user }) => {
                 background: isRecording ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.1)',
                 color: isRecording ? '#FECACA' : 'white',
                 borderColor: isRecording ? 'rgba(239, 68, 68, 0.3)' : 'rgba(255, 255, 255, 0.2)',
-                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
+                padding: '0.5rem 0.6rem',
+                fontSize: '0.8rem'
               }}
               title={isRecording ? 'Arrêter l\'enregistrement' : 'Démarrer l\'enregistrement'}
             >
               <i className={`fas ${isRecording ? 'fa-stop-circle' : 'fa-circle'}`}></i>
-              {!isFullscreen && (isRecording ? 'Arrêter' : 'Enregistrer')}
+              {window.innerWidth >= 768 && !isFullscreen && (isRecording ? ' Arrêter' : ' Rec')}
             </button>
             
             <button
               onClick={toggleFullscreen}
               className="btn-tertiary"
-              style={{
-                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
-              }}
+              style={{ padding: '0.5rem 0.6rem', fontSize: '0.8rem' }}
               title={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
             >
               <i className={`fas fa-${isFullscreen ? 'compress' : 'expand'}`}></i>
-              {!isFullscreen && 'Plein écran'}
             </button>
             
             <button
               onClick={() => setIsChatOpen(!isChatOpen)}
               className="btn-tertiary"
-              style={{
-                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
-              }}
+              style={{ padding: '0.5rem 0.6rem', fontSize: '0.8rem' }}
               title={isChatOpen ? 'Masquer le chat' : 'Afficher le chat'}
             >
               <i className={`fas fa-${isChatOpen ? 'comments' : 'comment-alt'}`}></i>
-              {!isFullscreen && 'Chat'}
+              {window.innerWidth >= 768 && !isFullscreen && ' Chat'}
             </button>
             
             <button
               onClick={leaveRoom}
               className="btn-danger"
-              style={{
-                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
-              }}
+              style={{ padding: '0.5rem 0.75rem', fontSize: '0.8rem' }}
               title="Quitter la conférence"
             >
               <i className="fas fa-sign-out-alt"></i>
-              {!isFullscreen && 'Quitter'}
+              {window.innerWidth >= 768 && !isFullscreen && ' Quitter'}
             </button>
           </div>
         </div>
 
-        {/* Contenu principal avec vidéos et chat - STRUCTURE RESPONSIVE */}
+        {/* Contenu principal avec vidéos et chat */}
         <div style={{ 
           flex: 1,
           display: 'flex',
@@ -3219,22 +3210,15 @@ const CommunicationRoom = ({ user }) => {
           flexDirection: window.innerWidth < 768 ? 'column' : 'row',
           minHeight: 0
         }}>
-          {/* Zone vidéos — prend l'espace restant */}
           <div 
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
-              // Desktop : flex row, chat à droite
-              // Mobile  : flex column, vidéos en haut, chat en bas
               flex: window.innerWidth < 768 ? '1 1 auto' : (isChatOpen ? 3 : 1),
               position: 'relative',
               overflow: 'hidden',
               background: '#1E293B',
-              minHeight: 0,
-              // ✅ Mobile : ne pas laisser le contenu dépasser
-              maxHeight: window.innerWidth < 768
-                ? (isChatOpen ? 'calc(100% - 220px)' : '100%')
-                : 'none'
+              minHeight: 0
             }}
           >
             {/* ✅ Grille React principale — toujours affichée */}
@@ -3415,7 +3399,7 @@ const CommunicationRoom = ({ user }) => {
                     )}
                   </>
                 ) : (
-                  // ✅ MODE GRID — pixel-perfect, occupe tout l'espace dispo
+                  // ✅ Grille pixel-perfect — occupe tout l'espace dispo
                   <div 
                     className="participant-grid"
                     style={{
@@ -3483,11 +3467,10 @@ const CommunicationRoom = ({ user }) => {
             flexDirection: 'column',
             backdropFilter: 'blur(10px)',
             transition: 'all 0.3s ease',
-            // ✅ Mobile : pleine largeur, hauteur fixe en bas (pas absolute)
+            // ✅ Mobile: largeur 100%, hauteur fixe 200px en bas
             width: window.innerWidth < 768 ? '100%' : (isChatOpen ? (window.innerWidth < 1024 ? '320px' : '380px') : '0'),
-            height: window.innerWidth < 768 ? '220px' : 'auto',
+            height: window.innerWidth < 768 ? '200px' : 'auto',
             flexShrink: 0,
-            // Desktop : toujours relative
             position: 'relative',
             zIndex: 10,
             overflow: 'hidden'

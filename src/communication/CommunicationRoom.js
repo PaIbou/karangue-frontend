@@ -3180,35 +3180,37 @@ const CommunicationRoom = ({ user }) => {
             {/* ✅ NOUVEAU: Boutons de contrôle du layout */}
             {/* Boutons layout — masqués sur mobile */}
             {window.innerWidth >= 768 && (
-            <button
-              onClick={() => videoLayoutManagerRef.current?.setLayout('grid')}
-              className="btn-tertiary"
-              style={{ padding: '0.4rem 0.7rem', fontSize: '0.8rem', background: currentLayout === 'grid' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)' }}
-              title="Vue en grille"
-            >
-              <i className="fas fa-th"></i>
-              {!isFullscreen && ' Grille'}
-            </button>
-            
-            <button
-              onClick={() => videoLayoutManagerRef.current?.setLayout('spotlight')}
-              className="btn-tertiary"
-              style={{ padding: '0.4rem 0.7rem', fontSize: '0.8rem', background: currentLayout === 'spotlight' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)' }}
-              title="Vue orateur"
-            >
-              <i className="fas fa-user"></i>
-              {!isFullscreen && ' Orateur'}
-            </button>
-            
-            <button
-              onClick={() => videoLayoutManagerRef.current?.setLayout('sidebar')}
-              className="btn-tertiary"
-              style={{ padding: '0.4rem 0.7rem', fontSize: '0.8rem', background: currentLayout === 'sidebar' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)' }}
-              title="Vue avec barre latérale"
-            >
-              <i className="fas fa-columns"></i>
-              {!isFullscreen && ' Sidebar'}
-            </button>
+              <>
+                <button
+                  onClick={() => videoLayoutManagerRef.current?.setLayout('grid')}
+                  className="btn-tertiary"
+                  style={{ padding: '0.4rem 0.7rem', fontSize: '0.8rem', background: currentLayout === 'grid' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)' }}
+                  title="Vue en grille"
+                >
+                  <i className="fas fa-th"></i>
+                  {!isFullscreen && ' Grille'}
+                </button>
+                
+                <button
+                  onClick={() => videoLayoutManagerRef.current?.setLayout('spotlight')}
+                  className="btn-tertiary"
+                  style={{ padding: '0.4rem 0.7rem', fontSize: '0.8rem', background: currentLayout === 'spotlight' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)' }}
+                  title="Vue orateur"
+                >
+                  <i className="fas fa-user"></i>
+                  {!isFullscreen && ' Orateur'}
+                </button>
+                
+                <button
+                  onClick={() => videoLayoutManagerRef.current?.setLayout('sidebar')}
+                  className="btn-tertiary"
+                  style={{ padding: '0.4rem 0.7rem', fontSize: '0.8rem', background: currentLayout === 'sidebar' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)' }}
+                  title="Vue avec barre latérale"
+                >
+                  <i className="fas fa-columns"></i>
+                  {!isFullscreen && ' Sidebar'}
+                </button>
+              </>
             )}
             
             {/* NOUVEAU: Bouton pour la salle d'attente (médecin seulement) */}

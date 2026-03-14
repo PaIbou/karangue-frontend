@@ -3093,6 +3093,7 @@ const CommunicationRoom = ({ user }) => {
             {/* ✅ NOUVEAU: Boutons de contrôle du layout */}
             {/* Boutons layout — masqués sur mobile */}
             {window.innerWidth >= 768 && (
+            <>
             <button
               onClick={() => videoLayoutManagerRef.current?.setLayout('grid')}
               className="btn-tertiary"
@@ -3134,6 +3135,7 @@ const CommunicationRoom = ({ user }) => {
               <i className="fas fa-columns"></i>
               {!isFullscreen && 'Sidebar'}
             </button>
+            </>
             )}
             
             {/* NOUVEAU: Bouton pour la salle d'attente (médecin seulement) */}

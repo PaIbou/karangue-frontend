@@ -77,7 +77,6 @@ const CommunicationRoom = ({ user }) => {
   const fullscreenRef = useRef(null);
   const animationFrameRef = useRef(null);
   const videoContainerRef = useRef(null); // NOUVEAU: Container pour VideoLayoutManager
-  const pendingCandidatesRef = useRef({}); // ✅ ICE queue par peer
 
   // ✅ NOUVEAU: Références aux managers professionnels
   const reconnectionManagerRef = useRef(null);
@@ -950,28 +949,11 @@ const CommunicationRoom = ({ user }) => {
         }]);
       });
 
-      // ✅ Helper — vide la queue ICE pour un peer
-      const flushIceCandidates = async (peerId, pc) => {
-        const queue = pendingCandidatesRef.current[peerId] || [];
-        if (queue.length === 0) return;
-        console.log(`🧊 Flush ${queue.length} ICE candidates pour ${peerId}`);
-        for (const candidate of queue) {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(candidate));
-          } catch (err) {
-            console.warn(`⚠️ ICE candidate ignoré [${peerId}]:`, err.message);
-          }
-        }
-        pendingCandidatesRef.current[peerId] = [];
-      };
-
       // Offres WebRTC
       socket.on('offer', async ({ peerId, offer }) => {
         const pc = createPeerConnection(peerId, stream, false, sessionId);
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(offer));
-          // ✅ Vider la queue ICE accumulée avant setRemoteDescription
-          await flushIceCandidates(peerId, pc);
           const answer = await pc.createAnswer({
             offerToReceiveAudio: true,
             offerToReceiveVideo: true
@@ -989,39 +971,21 @@ const CommunicationRoom = ({ user }) => {
         if (pc) {
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(answer));
-            // ✅ Vider la queue ICE accumulée avant setRemoteDescription
-            await flushIceCandidates(peerId, pc);
           } catch (error) {
             console.error('Erreur traitement answer:', error);
           }
         }
       });
 
-      // ✅ Candidats ICE avec queue — arrivée avant setRemoteDescription possible
+      // Candidats ICE
       socket.on('ice-candidate', async ({ peerId, candidate }) => {
-        if (!candidate) return;
         const pc = peersRef.current[peerId]?.connection;
-        if (!pc) {
-          // Peer pas encore créé — mettre en queue
-          if (!pendingCandidatesRef.current[peerId]) {
-            pendingCandidatesRef.current[peerId] = [];
+        if (pc && candidate) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          } catch (error) {
+            console.error('Erreur ajout ICE candidate:', error);
           }
-          pendingCandidatesRef.current[peerId].push(candidate);
-          return;
-        }
-        // Peer existe mais remoteDescription pas encore posée
-        if (!pc.remoteDescription || !pc.remoteDescription.type) {
-          if (!pendingCandidatesRef.current[peerId]) {
-            pendingCandidatesRef.current[peerId] = [];
-          }
-          pendingCandidatesRef.current[peerId].push(candidate);
-          return;
-        }
-        // Tout est prêt — ajouter directement
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(candidate));
-        } catch (error) {
-          console.warn('⚠️ ICE candidate ignoré:', error.message);
         }
       });
 
@@ -2048,8 +2012,10 @@ const CommunicationRoom = ({ user }) => {
     const isTablet = window.innerWidth < 1024;
     
     if (isMobile) {
-      // Mobile: 1 colonne
-      return { mode: 'grid', columns: 1, rows: participantCount, isCompact: false, isMobile: true };
+      // ✅ Mobile: 2 colonnes (pixel-perfect) — jamais de colonne unique qui déborde
+      const cols = participantCount <= 1 ? 1 : 2;
+      const rows = Math.ceil(participantCount / cols);
+      return { mode: 'grid', columns: cols, rows, isCompact: true, isMobile: true };
     } else if (isTablet) {
       // Tablet: 2 colonnes max
       if (participantCount <= 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
@@ -2101,6 +2067,21 @@ const CommunicationRoom = ({ user }) => {
       gap: 1rem;
       transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
       will-change: grid-template-columns;
+    }
+
+    /* ✅ Tuiles vidéo — s'adaptent au container grid */
+    .grid-video, .compact-video {
+      position: relative;
+      overflow: hidden;
+      border-radius: 10px;
+      background: #0f172a;
+      min-height: 0; /* crucial pour que grid-template-rows fonctionne */
+    }
+    
+    .grid-video video, .compact-video video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
     }
     
     .session-card {
@@ -2591,8 +2572,8 @@ const CommunicationRoom = ({ user }) => {
     /* Responsive Design - Correction des problèmes */
     @media (max-width: 768px) {
       .video-grid {
-        grid-template-columns: 1fr !important;
-        gap: 1rem;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 0.5rem;
       }
       
       .modal-content {
@@ -3246,7 +3227,13 @@ const CommunicationRoom = ({ user }) => {
               flex: isChatOpen ? 3 : 1,
               position: 'relative',
               overflow: 'hidden',
-              background: '#1E293B'
+              background: '#1E293B',
+              // ✅ Mobile : hauteur fixe pour éviter le débordement
+              ...(window.innerWidth < 768 && {
+                height: isChatOpen ? 'calc(100dvh - 300px)' : 'calc(100dvh - 160px)',
+                minHeight: '200px',
+                flex: 'none'
+              })
             }}
           >
             {/* Fallback: Utiliser l'ancien système si le layout manager n'est pas encore prêt */}
@@ -3434,10 +3421,17 @@ const CommunicationRoom = ({ user }) => {
                       display: 'grid',
                       gridTemplateColumns: `repeat(${gridConfig.columns || 2}, 1fr)`,
                       gridTemplateRows: `repeat(${gridConfig.rows || 1}, 1fr)`,
-                      gap: isFullscreen ? '0.5rem' : '1rem',
+                      gap: isFullscreen ? '0.25rem' : (gridConfig.isMobile ? '0.4rem' : '1rem'),
                       width: '100%',
-                      height: '100%',
-                      padding: isFullscreen ? '0.5rem' : '1rem'
+                      // ✅ Mobile : hauteur calculée pour tenir dans l'écran sans scroll
+                      // 100dvh - header(~80px) - barre contrôles(~80px) - gap(16px)
+                      height: gridConfig.isMobile
+                        ? 'calc(100dvh - 160px)'
+                        : '100%',
+                      maxHeight: gridConfig.isMobile ? 'calc(100dvh - 160px)' : 'none',
+                      padding: isFullscreen ? '0.25rem' : (gridConfig.isMobile ? '0.4rem' : '1rem'),
+                      boxSizing: 'border-box',
+                      overflow: 'hidden'
                     }}
                   >
                     {/* Vidéo locale */}

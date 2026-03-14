@@ -355,7 +355,7 @@ const CommunicationRoom = ({ user }) => {
     },
     onParticipantCountChanged: (sessionId, currentParticipants) => {
       setSessions(prev => prev.map(s =>
-        (s.sessionId === sessionId || s.id === sessionId) ? { ...s, currentParticipants } : s
+        (s.sessionId === sessionId || s.id === session.id) ? { ...s, currentParticipants } : s
       ));
     }
   });
@@ -1964,10 +1964,7 @@ const CommunicationRoom = ({ user }) => {
     if (presenterId) {
       const totalParticipants = participantCount;
       
-      // Configuration responsive
-      const isMobile = window.innerWidth < 768;
-      const isTablet = window.innerWidth < 1024;
-      
+      // Configuration responsive - UTILISER les variables isMobile/isTablet déjà déclarées
       if (isMobile) {
         return { 
           mode: 'presenter',
@@ -2026,9 +2023,6 @@ const CommunicationRoom = ({ user }) => {
     }
     
     // Mode grille normale avec responsive
-    const isMobile = window.innerWidth < 768;
-    const isTablet = window.innerWidth < 1024;
-    
     if (isMobile) {
       // ✅ Mobile: 1 colonne — jamais de débordement horizontal
       return { mode: 'grid', columns: 1, rows: participantCount, isCompact: true, isMobile: true };

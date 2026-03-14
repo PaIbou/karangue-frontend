@@ -3419,7 +3419,6 @@ const CommunicationRoom = ({ user }) => {
                     )}
                   </>
                 ) : (
-                  {/* ═══ GRILLE PIXEL-PERFECT — style Google Meet ═══ */}
                   <div
                     className="participant-grid"
                     style={{

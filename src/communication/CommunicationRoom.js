@@ -2012,7 +2012,7 @@ const CommunicationRoom = ({ user }) => {
     const isTablet = window.innerWidth < 1024;
     
     if (isMobile) {
-      // ✅ Mobile: 2 colonnes (pixel-perfect) — jamais de colonne unique qui déborde
+      // ✅ Mobile: 2 colonnes — jamais de scroll vertical
       const cols = participantCount <= 1 ? 1 : 2;
       const rows = Math.ceil(participantCount / cols);
       return { mode: 'grid', columns: cols, rows, isCompact: true, isMobile: true };
@@ -2069,15 +2069,14 @@ const CommunicationRoom = ({ user }) => {
       will-change: grid-template-columns;
     }
 
-    /* ✅ Tuiles vidéo — s'adaptent au container grid */
-    .grid-video, .compact-video {
+    /* ✅ Tuiles — s'adaptent à la cellule grid sans déborder */
+    .grid-video, .compact-video, .participant-grid > div {
       position: relative;
+      min-height: 0; /* crucial pour grid-template-rows */
       overflow: hidden;
-      border-radius: 10px;
+      border-radius: 8px;
       background: #0f172a;
-      min-height: 0; /* crucial pour que grid-template-rows fonctionne */
     }
-    
     .grid-video video, .compact-video video {
       width: 100%;
       height: 100%;
@@ -2573,7 +2572,7 @@ const CommunicationRoom = ({ user }) => {
     @media (max-width: 768px) {
       .video-grid {
         grid-template-columns: repeat(2, 1fr) !important;
-        gap: 0.5rem;
+        gap: 0.4rem !important;
       }
       
       .modal-content {
@@ -3212,32 +3211,34 @@ const CommunicationRoom = ({ user }) => {
 
         {/* Contenu principal avec vidéos et chat - STRUCTURE RESPONSIVE */}
         <div style={{ 
-          flex: 1, 
+          flex: 1,
           display: 'flex',
           overflow: 'hidden',
           background: '#1E293B',
           position: 'relative',
-          flexDirection: window.innerWidth < 768 ? 'column' : 'row'
+          flexDirection: window.innerWidth < 768 ? 'column' : 'row',
+          minHeight: 0
         }}>
-          {/* ✅ NOUVEAU: Container pour VideoLayoutManager */}
+          {/* Zone vidéos — prend l'espace restant */}
           <div 
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
-              flex: isChatOpen ? 3 : 1,
+              // Desktop : flex row, chat à droite
+              // Mobile  : flex column, vidéos en haut, chat en bas
+              flex: window.innerWidth < 768 ? '1 1 auto' : (isChatOpen ? 3 : 1),
               position: 'relative',
               overflow: 'hidden',
               background: '#1E293B',
-              // ✅ Mobile : hauteur fixe pour éviter le débordement
-              ...(window.innerWidth < 768 && {
-                height: isChatOpen ? 'calc(100dvh - 300px)' : 'calc(100dvh - 160px)',
-                minHeight: '200px',
-                flex: 'none'
-              })
+              minHeight: 0,
+              // ✅ Mobile : ne pas laisser le contenu dépasser
+              maxHeight: window.innerWidth < 768
+                ? (isChatOpen ? 'calc(100% - 220px)' : '100%')
+                : 'none'
             }}
           >
-            {/* Fallback: Utiliser l'ancien système si le layout manager n'est pas encore prêt */}
-            {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
+            {/* ✅ Grille React principale — toujours affichée */}
+            {(true) && (
               <>
                 {gridConfig.mode === 'presenter' ? (
                   // MODE PRÉSENTATEUR (Stage Mode) OPTIMISÉ - Fallback
@@ -3414,24 +3415,19 @@ const CommunicationRoom = ({ user }) => {
                     )}
                   </>
                 ) : (
-                  // MODE GRID NORMAL avec responsive - Fallback
+                  // ✅ MODE GRID — pixel-perfect, occupe tout l'espace dispo
                   <div 
                     className="participant-grid"
                     style={{
                       display: 'grid',
                       gridTemplateColumns: `repeat(${gridConfig.columns || 2}, 1fr)`,
                       gridTemplateRows: `repeat(${gridConfig.rows || 1}, 1fr)`,
-                      gap: isFullscreen ? '0.25rem' : (gridConfig.isMobile ? '0.4rem' : '1rem'),
+                      gap: isFullscreen ? '0.25rem' : (gridConfig.isMobile ? '0.4rem' : '0.75rem'),
                       width: '100%',
-                      // ✅ Mobile : hauteur calculée pour tenir dans l'écran sans scroll
-                      // 100dvh - header(~80px) - barre contrôles(~80px) - gap(16px)
-                      height: gridConfig.isMobile
-                        ? 'calc(100dvh - 160px)'
-                        : '100%',
-                      maxHeight: gridConfig.isMobile ? 'calc(100dvh - 160px)' : 'none',
-                      padding: isFullscreen ? '0.25rem' : (gridConfig.isMobile ? '0.4rem' : '1rem'),
-                      boxSizing: 'border-box',
-                      overflow: 'hidden'
+                      height: '100%',
+                      minHeight: 0,
+                      padding: isFullscreen ? '0.25rem' : (gridConfig.isMobile ? '0.4rem' : '0.75rem'),
+                      boxSizing: 'border-box'
                     }}
                   >
                     {/* Vidéo locale */}
@@ -3483,16 +3479,18 @@ const CommunicationRoom = ({ user }) => {
             background: 'rgba(15, 23, 42, 0.95)',
             borderLeft: window.innerWidth >= 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
             borderTop: window.innerWidth < 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
-            display: 'flex',
+            display: isChatOpen ? 'flex' : 'none',
             flexDirection: 'column',
             backdropFilter: 'blur(10px)',
             transition: 'all 0.3s ease',
-            width: isChatOpen ? (window.innerWidth < 768 ? '100%' : window.innerWidth < 1024 ? '320px' : '380px') : '0',
-            height: window.innerWidth < 768 && isChatOpen ? '40vh' : 'auto',
-            opacity: isChatOpen ? 1 : 0,
-            position: window.innerWidth < 768 && isChatOpen ? 'absolute' : 'relative',
-            bottom: window.innerWidth < 768 && isChatOpen ? '80px' : 'auto',
-            zIndex: 1000
+            // ✅ Mobile : pleine largeur, hauteur fixe en bas (pas absolute)
+            width: window.innerWidth < 768 ? '100%' : (isChatOpen ? (window.innerWidth < 1024 ? '320px' : '380px') : '0'),
+            height: window.innerWidth < 768 ? '220px' : 'auto',
+            flexShrink: 0,
+            // Desktop : toujours relative
+            position: 'relative',
+            zIndex: 10,
+            overflow: 'hidden'
           }}>
             {/* Onglets Chat/Participants */}
             <div style={{

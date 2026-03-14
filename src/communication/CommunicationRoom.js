@@ -77,6 +77,7 @@ const CommunicationRoom = ({ user }) => {
   const fullscreenRef = useRef(null);
   const animationFrameRef = useRef(null);
   const videoContainerRef = useRef(null); // NOUVEAU: Container pour VideoLayoutManager
+  const pendingCandidatesRef = useRef({}); // ✅ ICE queue par peer
 
   // ✅ NOUVEAU: Références aux managers professionnels
   const reconnectionManagerRef = useRef(null);
@@ -949,11 +950,28 @@ const CommunicationRoom = ({ user }) => {
         }]);
       });
 
+      // ✅ Helper — vide la queue ICE pour un peer
+      const flushIceCandidates = async (peerId, pc) => {
+        const queue = pendingCandidatesRef.current[peerId] || [];
+        if (queue.length === 0) return;
+        console.log(`🧊 Flush ${queue.length} ICE candidates pour ${peerId}`);
+        for (const candidate of queue) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          } catch (err) {
+            console.warn(`⚠️ ICE candidate ignoré [${peerId}]:`, err.message);
+          }
+        }
+        pendingCandidatesRef.current[peerId] = [];
+      };
+
       // Offres WebRTC
       socket.on('offer', async ({ peerId, offer }) => {
         const pc = createPeerConnection(peerId, stream, false, sessionId);
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(offer));
+          // ✅ Vider la queue ICE accumulée avant setRemoteDescription
+          await flushIceCandidates(peerId, pc);
           const answer = await pc.createAnswer({
             offerToReceiveAudio: true,
             offerToReceiveVideo: true
@@ -971,21 +989,39 @@ const CommunicationRoom = ({ user }) => {
         if (pc) {
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(answer));
+            // ✅ Vider la queue ICE accumulée avant setRemoteDescription
+            await flushIceCandidates(peerId, pc);
           } catch (error) {
             console.error('Erreur traitement answer:', error);
           }
         }
       });
 
-      // Candidats ICE
+      // ✅ Candidats ICE avec queue — arrivée avant setRemoteDescription possible
       socket.on('ice-candidate', async ({ peerId, candidate }) => {
+        if (!candidate) return;
         const pc = peersRef.current[peerId]?.connection;
-        if (pc && candidate) {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(candidate));
-          } catch (error) {
-            console.error('Erreur ajout ICE candidate:', error);
+        if (!pc) {
+          // Peer pas encore créé — mettre en queue
+          if (!pendingCandidatesRef.current[peerId]) {
+            pendingCandidatesRef.current[peerId] = [];
           }
+          pendingCandidatesRef.current[peerId].push(candidate);
+          return;
+        }
+        // Peer existe mais remoteDescription pas encore posée
+        if (!pc.remoteDescription || !pc.remoteDescription.type) {
+          if (!pendingCandidatesRef.current[peerId]) {
+            pendingCandidatesRef.current[peerId] = [];
+          }
+          pendingCandidatesRef.current[peerId].push(candidate);
+          return;
+        }
+        // Tout est prêt — ajouter directement
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        } catch (error) {
+          console.warn('⚠️ ICE candidate ignoré:', error.message);
         }
       });
 

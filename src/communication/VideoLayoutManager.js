@@ -280,41 +280,100 @@ class VideoLayoutManager {
   }
 
   /**
-   * Layout en grille
+   * Layout en grille — algorithme Pixel-Perfect (Google Meet / Zoom)
+   *
+   * Principe : on teste toutes les configurations de colonnes possibles
+   * et on retient celle qui maximise la surface de chaque tuile vidéo
+   * en respectant le ratio 16:9, sans déborder du container.
    */
   _applyGridLayout(width, height, count) {
-    // Déterminer le nombre de colonnes et lignes
-    let cols = Math.ceil(Math.sqrt(count));
-    let rows = Math.ceil(count / cols);
-    
-    // Ajuster pour l'aspect ratio
-    const cellWidth = width / cols;
-    const cellHeight = cellWidth / this.options.aspectRatio;
-    
-    if (cellHeight * rows > height) {
-      rows = Math.ceil(count / Math.floor(width / (height * this.options.aspectRatio / rows)));
-      cols = Math.ceil(count / rows);
+    if (count === 0) return;
+
+    const gap     = this.options.gap;
+    const padding = this.options.padding;
+    const ratio   = this.options.aspectRatio; // 16/9
+    const isMobile = width <= 768;
+
+    // Zone utilisable (padding global)
+    const usableW = width  - padding * 2;
+    const usableH = height - padding * 2;
+
+    // ─── Algorithme pixel-perfect ────────────────────────────────────
+    let bestCols      = 1;
+    let bestTileW     = 0;
+    let bestTileH     = 0;
+    let bestArea      = 0;
+
+    for (let cols = 1; cols <= count; cols++) {
+      const rows = Math.ceil(count / cols);
+
+      // Taille si on remplit en largeur
+      let tileW = (usableW - gap * (cols - 1)) / cols;
+      let tileH = tileW / ratio;
+
+      // Si ça déborde en hauteur, on recalcule depuis la hauteur
+      if (tileH * rows + gap * (rows - 1) > usableH) {
+        tileH = (usableH - gap * (rows - 1)) / rows;
+        tileW = tileH * ratio;
+      }
+
+      // Contraintes minimales
+      if (tileW < this.options.minVideoWidth || tileH < this.options.minVideoHeight) continue;
+
+      const area = tileW * tileH;
+      if (area > bestArea) {
+        bestArea  = area;
+        bestCols  = cols;
+        bestTileW = tileW;
+        bestTileH = tileH;
+      }
     }
 
-    const finalCellWidth = width / cols;
-    const finalCellHeight = height / rows;
-    const videoWidth = finalCellWidth - this.options.gap;
-    const videoHeight = finalCellHeight - this.options.gap;
+    // Sur mobile, max 2 colonnes
+    if (isMobile && bestCols > 2) {
+      bestCols  = 2;
+      const rows = Math.ceil(count / bestCols);
+      bestTileW = (usableW - gap * (bestCols - 1)) / bestCols;
+      bestTileH = bestTileW / ratio;
+      if (bestTileH * rows + gap * (rows - 1) > usableH) {
+        bestTileH = (usableH - gap * (rows - 1)) / rows;
+        bestTileW = bestTileH * ratio;
+      }
+    }
 
-    // Positionner chaque vidéo
+    const bestRows = Math.ceil(count / bestCols);
+
+    // Centrage de la grille dans le container
+    const gridW = bestTileW * bestCols + gap * (bestCols - 1);
+    const gridH = bestTileH * bestRows + gap * (bestRows - 1);
+    const offsetX = padding + (usableW - gridW) / 2;
+    const offsetY = padding + (usableH - gridH) / 2;
+
+    if (this.options.debug) {
+      console.log(`🎨 Pixel-perfect grid: ${bestCols}×${bestRows}, tuile ${Math.round(bestTileW)}×${Math.round(bestTileH)}px`);
+    }
+
+    // ─── Positionnement ───────────────────────────────────────────────
     let index = 0;
-    this.participants.forEach((participant, participantId) => {
-      const row = Math.floor(index / cols);
-      const col = index % cols;
-      
-      const left = col * finalCellWidth + this.options.gap / 2;
-      const top = row * finalCellHeight + this.options.gap / 2;
+    this.participants.forEach((participant) => {
+      const row = Math.floor(index / bestCols);
+      const col = index % bestCols;
 
-      participant.element.style.width = `${videoWidth}px`;
-      participant.element.style.height = `${videoHeight}px`;
-      participant.element.style.left = `${left}px`;
-      participant.element.style.top = `${top}px`;
-      participant.element.style.zIndex = '1';
+      // Centrage de la dernière ligne incomplète
+      const isLastRow  = row === bestRows - 1;
+      const itemsInRow = isLastRow ? count - row * bestCols : bestCols;
+      const rowOffsetX = isLastRow
+        ? offsetX + (gridW - (bestTileW * itemsInRow + gap * (itemsInRow - 1))) / 2
+        : offsetX;
+
+      const left = rowOffsetX + col * (bestTileW + gap);
+      const top  = offsetY   + row * (bestTileH + gap);
+
+      participant.element.style.width   = `${Math.floor(bestTileW)}px`;
+      participant.element.style.height  = `${Math.floor(bestTileH)}px`;
+      participant.element.style.left    = `${Math.floor(left)}px`;
+      participant.element.style.top     = `${Math.floor(top)}px`;
+      participant.element.style.zIndex  = '1';
 
       index++;
     });

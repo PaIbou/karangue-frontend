@@ -2602,11 +2602,24 @@ const CommunicationRoom = ({ user }) => {
     
     /* Responsive Design - Correction des problèmes */
     @media (max-width: 768px) {
+      /* ✅ Salle pleine largeur sur mobile */
+      .fullscreen-mode,
+      [ref="fullscreenRef"] {
+        border-radius: 0 !important;
+        min-height: 100dvh !important;
+      }
+
       .video-grid {
         grid-template-columns: 1fr !important;
-        gap: 1rem;
+        gap: 0.5rem;
       }
-      
+
+      /* ✅ Grille vidéo : chaque cellule occupe toute la largeur */
+      .grid-video, .compact-video {
+        width: 100% !important;
+        min-height: 200px;
+      }
+
       .modal-content {
         padding: 1.5rem;
         margin: 1rem;
@@ -2616,33 +2629,44 @@ const CommunicationRoom = ({ user }) => {
         padding: 12px 20px;
         font-size: 0.875rem;
       }
-      
+
+      /* ✅ Chat panel : retiré du CSS (géré en inline JS maintenant) */
       .chat-panel {
-        width: 100%;
-        height: 40vh;
-        border-left: none;
-        border-top: 1px solid rgba(255,255,255,0.1);
-        position: absolute;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        z-index: 1000;
+        /* styles inline JS seulement — ne pas overrider ici */
       }
       
       .presenter-main {
         width: 100% !important;
-        height: 50vh !important;
+        height: 45dvh !important;
       }
       
-      .presenter-sidebar-vertical, .presenter-sidebar-horizontal {
+      .presenter-sidebar-vertical,
+      .presenter-sidebar-horizontal {
         width: 100% !important;
-        height: 30vh !important;
+        height: 25dvh !important;
       }
       
       .video-area-expanded {
         flex-direction: column;
       }
-      
+
+      /* ✅ Header : empêcher overflow, réduire padding */
+      .room-header {
+        padding: 0.75rem 1rem !important;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      /* ✅ Boutons header : scroll horizontal si besoin */
+      .room-header-actions {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        flex-wrap: nowrap !important;
+        padding-bottom: 2px;
+      }
+      .room-header-actions::-webkit-scrollbar { display: none; }
+
       /* Masquer certains éléments sur mobile */
       .mobile-hidden {
         display: none !important;
@@ -2650,10 +2674,18 @@ const CommunicationRoom = ({ user }) => {
       
       /* Agrandir les boutons pour le tactile */
       .btn-tertiary, .btn-danger, .btn-warning {
-        padding: 12px 20px;
-        font-size: 0.875rem;
+        padding: 10px 14px;
+        font-size: 0.8rem;
         min-width: 44px;
         min-height: 44px;
+      }
+
+      /* ✅ Indicateurs de qualité : masquer le texte sur mobile */
+      .reconnecting-badge span,
+      .connection-quality-good span,
+      .connection-quality-fair span,
+      .connection-quality-poor span {
+        display: none;
       }
     }
     
@@ -2674,7 +2706,7 @@ const CommunicationRoom = ({ user }) => {
       }
       
       .btn-tertiary, .btn-danger, .btn-warning {
-        padding: 8px 16px;
+        padding: 8px 12px;
         font-size: 0.75rem;
       }
       
@@ -2684,7 +2716,12 @@ const CommunicationRoom = ({ user }) => {
       }
       
       .video-area-expanded {
-        padding: 0.5rem;
+        padding: 0.25rem;
+      }
+
+      /* ✅ Grille vidéo : 1 colonne, hauteur auto */
+      .grid-video {
+        min-height: 180px;
       }
     }
     
@@ -2865,17 +2902,19 @@ const CommunicationRoom = ({ user }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
-          minHeight: '85vh',
+          minHeight: isMobileView ? '100dvh' : '85vh',
           backgroundColor: '#0F172A',
-          borderRadius: isFullscreen ? '0' : '20px',
+          borderRadius: (isFullscreen || isMobileView) ? '0' : '20px',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: isFullscreen ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
-          border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
-          position: 'relative',
+          boxShadow: (isFullscreen || isMobileView) ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
+          border: (isFullscreen || isMobileView) ? 'none' : '1px solid rgba(255,255,255,0.1)',
+          position: isMobileView ? 'fixed' : 'relative',
+          inset: isMobileView ? 0 : 'auto',
           width: '100%',
-          height: isFullscreen ? '100vh' : 'auto'
+          height: (isFullscreen || isMobileView) ? '100dvh' : 'auto',
+          zIndex: isMobileView ? 9999 : 'auto',
         }}
       >
         <style>{globalStyles}</style>
@@ -2958,7 +2997,7 @@ const CommunicationRoom = ({ user }) => {
         {/* En-tête amélioré */}
         <div style={{
           background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
-          padding: isFullscreen ? '1rem 1.5rem' : '1.5rem 2rem',
+          padding: isMobileView ? '0.6rem 0.75rem' : isFullscreen ? '1rem 1.5rem' : '1.5rem 2rem',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -3123,7 +3162,20 @@ const CommunicationRoom = ({ user }) => {
             </div>
           </div>
           
-          <div style={{ display: 'flex', gap: '0.75rem', position: 'relative', zIndex: 1, flexShrink: 0 }}>
+          <div
+            className="room-header-actions"
+            style={{
+              display: 'flex',
+              gap: isMobileView ? '0.4rem' : '0.75rem',
+              position: 'relative',
+              zIndex: 1,
+              flexShrink: 0,
+              overflowX: isMobileView ? 'auto' : 'visible',
+              WebkitOverflowScrolling: 'touch',
+              scrollbarWidth: 'none',
+              paddingBottom: isMobileView ? '2px' : 0,
+            }}
+          >
             {/* ✅ NOUVEAU: Boutons de contrôle du layout */}
             <button
               onClick={() => videoLayoutManagerRef.current?.setLayout('grid')}
@@ -3259,7 +3311,7 @@ const CommunicationRoom = ({ user }) => {
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
-              flex: isChatOpen ? 3 : 1,
+              flex: 1,
               position: 'relative',
               overflow: 'hidden',
               background: '#1E293B'

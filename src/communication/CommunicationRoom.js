@@ -51,9 +51,9 @@ const CommunicationRoom = ({ user }) => {
   // NOUVEAUX ÉTATS PROFESSIONNELS
   const [isChatOpen, setIsChatOpen] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  // ✅ MOBILE : détection écran + clavier virtuel (même logique que PatientCalling)
+  // ✅ MOBILE — détection écran + clavier virtuel (même logique que PatientCalling)
   const [isMobileView, setIsMobileView] = useState(window.innerWidth < 768);
-  const [keyboardHeight, setKeyboardHeight] = useState(0); // px occupés par le clavier
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [presenterId, setPresenterId] = useState(null);
   const [activeSpeaker, setActiveSpeaker] = useState(null);
   const [videoQuality, setVideoQuality] = useState('high');
@@ -409,7 +409,7 @@ const CommunicationRoom = ({ user }) => {
     };
   }, []);
 
-  // ✅ MOBILE — Détection taille d'écran
+  // ✅ MOBILE — Détection taille d'écran + orientation
   useEffect(() => {
     const onResize = () => setIsMobileView(window.innerWidth < 768);
     window.addEventListener('resize', onResize);
@@ -420,14 +420,12 @@ const CommunicationRoom = ({ user }) => {
     };
   }, []);
 
-  // ✅ MOBILE — Fix clavier iOS/Android (même logique que PatientCalling)
-  // visualViewport se réduit quand le clavier s'ouvre → on compense
+  // ✅ MOBILE — Fix clavier iOS/Android via visualViewport (identique PatientCalling)
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv || !isMobileView) return;
     const onVVResize = () => {
-      const kh = Math.max(0, window.innerHeight - vv.height);
-      setKeyboardHeight(kh);
+      setKeyboardHeight(Math.max(0, window.innerHeight - vv.height));
     };
     vv.addEventListener('resize', onVVResize);
     vv.addEventListener('scroll', onVVResize);
@@ -437,7 +435,7 @@ const CommunicationRoom = ({ user }) => {
     };
   }, [isMobileView]);
 
-  // ✅ MOBILE — Bloquer le scroll du body quand le chat tiroir est ouvert (iOS)
+  // ✅ MOBILE — Bloquer scroll du body quand tiroir chat ouvert (iOS anti-scroll)
   useEffect(() => {
     if (!isMobileView) return;
     if (isChatOpen && isInRoom) {
@@ -2087,12 +2085,6 @@ const CommunicationRoom = ({ user }) => {
       from { opacity: 0; transform: translateY(10px); }
       to { opacity: 1; transform: translateY(0); }
     }
-
-    /* ✅ Overlay sombre mobile */
-    @keyframes fadeInOverlay {
-      from { opacity: 0; }
-      to   { opacity: 1; }
-    }
     
     @keyframes slideIn {
       from { transform: translateX(-20px); opacity: 0; }
@@ -3192,72 +3184,65 @@ const CommunicationRoom = ({ user }) => {
               </button>
             )}
             
-            {/* ✅ Masquer Enregistrement sur mobile (accessible dans SessionControls) */}
-            {!isMobileView && (
-              <button
-                onClick={toggleRecording}
-                className="btn-tertiary"
-                style={{
-                  background: isRecording ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.1)',
-                  color: isRecording ? '#FECACA' : 'white',
-                  borderColor: isRecording ? 'rgba(239, 68, 68, 0.3)' : 'rgba(255, 255, 255, 0.2)',
-                  padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                  fontSize: isFullscreen ? '0.75rem' : '0.875rem'
-                }}
-                title={isRecording ? "Arrêter l'enregistrement" : "Démarrer l'enregistrement"}
-              >
-                <i className={`fas ${isRecording ? 'fa-stop-circle' : 'fa-circle'}`}></i>
-                {!isFullscreen && (isRecording ? 'Arrêter' : 'Enregistrer')}
-              </button>
-            )}
-
-            {/* ✅ Masquer Plein écran sur mobile */}
-            {!isMobileView && (
-              <button
-                onClick={toggleFullscreen}
-                className="btn-tertiary"
-                style={{
-                  padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                  fontSize: isFullscreen ? '0.75rem' : '0.875rem'
-                }}
-                title={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
-              >
-                <i className={`fas fa-${isFullscreen ? 'compress' : 'expand'}`}></i>
-                {!isFullscreen && 'Plein écran'}
-              </button>
-            )}
-
-            {/* ✅ Bouton Chat — toujours visible, ouvre le tiroir sur mobile */}
+            <button
+              onClick={toggleRecording}
+              className="btn-tertiary"
+              style={{
+                background: isRecording ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.1)',
+                color: isRecording ? '#FECACA' : 'white',
+                borderColor: isRecording ? 'rgba(239, 68, 68, 0.3)' : 'rgba(255, 255, 255, 0.2)',
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                display: isMobileView ? 'none' : undefined
+              }}
+              title={isRecording ? 'Arrêter l\'enregistrement' : 'Démarrer l\'enregistrement'}
+            >
+              <i className={`fas ${isRecording ? 'fa-stop-circle' : 'fa-circle'}`}></i>
+              {!isFullscreen && (isRecording ? 'Arrêter' : 'Enregistrer')}
+            </button>
+            
+            <button
+              onClick={toggleFullscreen}
+              className="btn-tertiary"
+              style={{
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                display: isMobileView ? 'none' : undefined
+              }}
+              title={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+            >
+              <i className={`fas fa-${isFullscreen ? 'compress' : 'expand'}`}></i>
+              {!isFullscreen && 'Plein écran'}
+            </button>
+            
             <button
               onClick={() => setIsChatOpen(!isChatOpen)}
               className="btn-tertiary"
               style={{
                 padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
                 fontSize: isFullscreen ? '0.75rem' : '0.875rem',
-                background: isChatOpen ? 'rgba(59,130,246,0.3)' : 'rgba(255,255,255,0.1)',
-                position: 'relative'
+                background: isChatOpen ? 'rgba(59,130,246,0.3)' : 'rgba(255,255,255,0.1)'
               }}
               title={isChatOpen ? 'Masquer le chat' : 'Afficher le chat'}
             >
               <i className={`fas fa-${isChatOpen ? 'comments' : 'comment-alt'}`}></i>
               {(!isFullscreen && !isMobileView) && ' Chat'}
             </button>
-
-            {/* ✅ Masquer Quitter du header sur mobile — bouton dans SessionControls */}
-            {!isMobileView && (
-              <button
-                onClick={leaveRoom}
-                className="btn-danger"
-                style={{
-                  padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                  fontSize: isFullscreen ? '0.75rem' : '0.875rem'
-                }}
-                title="Quitter la conférence"
-              >
-                <i className="fas fa-sign-out-alt"></i>
-                {!isFullscreen && 'Quitter'}
-              </button>
-            )}
+            
+            <button
+              onClick={leaveRoom}
+              className="btn-danger"
+              style={{
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                display: isMobileView ? 'none' : undefined
+              }}
+              title="Quitter la conférence"
+            >
+              <i className="fas fa-sign-out-alt"></i>
+              {!isFullscreen && 'Quitter'}
+            </button>
+          </div>
         </div>
 
         {/* Contenu principal avec vidéos et chat - STRUCTURE RESPONSIVE */}
@@ -3267,17 +3252,14 @@ const CommunicationRoom = ({ user }) => {
           overflow: 'hidden',
           background: '#1E293B',
           position: 'relative',
-          // ✅ Mobile : colonne (vidéo prend tout l'espace, chat en tiroir par-dessus)
-          // Desktop : rangée (vidéo + panneau latéral)
           flexDirection: isMobileView ? 'column' : 'row'
         }}>
-          {/* ✅ Container vidéo — prend tout l'espace sur mobile */}
+          {/* ✅ NOUVEAU: Container pour VideoLayoutManager */}
           <div 
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
-              // Sur mobile : le chat est en tiroir superposé, donc la vidéo garde flex:1
-              flex: (!isMobileView && isChatOpen) ? 3 : 1,
+              flex: isChatOpen ? 3 : 1,
               position: 'relative',
               overflow: 'hidden',
               background: '#1E293B'
@@ -3518,19 +3500,7 @@ const CommunicationRoom = ({ user }) => {
             )}
           </div>
           
-          {/* ✅ MOBILE : Tiroir chat coulissant depuis le bas (même pattern PatientCalling)
-               DESKTOP : panneau latéral droit classique
-               
-               Sur mobile :
-               - position: fixed → sort du flux pour glisser par-dessus les vidéos
-               - max-height: 55dvh → s'adapte automatiquement quand le clavier s'ouvre
-               - bottom compense keyboardHeight pour rester au-dessus du clavier
-               - animation pcSlideUp (translateY)
-               Sur desktop :
-               - position: relative, width fixe, animate width 0↔380px
-          */}
-
-          {/* Overlay sombre mobile — ferme le tiroir en cliquant en dehors */}
+          {/* ✅ MOBILE : overlay sombre — ferme le tiroir en tapant en dehors */}
           {isMobileView && isChatOpen && (
             <div
               onClick={() => setIsChatOpen(false)}
@@ -3543,15 +3513,17 @@ const CommunicationRoom = ({ user }) => {
             />
           )}
 
-          <div
-            className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`}
-            style={isMobileView ? {
-              // ── MOBILE : tiroir coulissant ──────────────────────────────
+          {/* Panneau latéral avec chat et participants
+              MOBILE  : tiroir coulissant depuis le bas (position fixed + transform)
+              DESKTOP : panneau latéral droit classique (position relative + width)
+          */}
+          <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={
+            isMobileView ? {
               position: 'fixed',
               left: 0, right: 0,
-              bottom: keyboardHeight,           // ✅ remonte au-dessus du clavier
+              bottom: keyboardHeight,
               width: '100%',
-              maxHeight: '55dvh',               // ✅ se réduit quand clavier ouvert
+              maxHeight: '55dvh',
               minHeight: 280,
               background: 'rgba(15,23,42,0.98)',
               borderTop: '1px solid rgba(255,255,255,0.15)',
@@ -3561,15 +3533,12 @@ const CommunicationRoom = ({ user }) => {
               backdropFilter: 'blur(16px)',
               zIndex: 999,
               boxShadow: '0 -6px 32px rgba(0,0,0,0.6)',
-              // Animation : glisse depuis le bas si ouvert, disparaît sinon
               transform: isChatOpen ? 'translateY(0)' : 'translateY(110%)',
               transition: 'transform .28s cubic-bezier(.4,0,.2,1)',
-              // ✅ Empêche iOS de scroller le body sous le tiroir
               overscrollBehavior: 'contain',
               WebkitOverflowScrolling: 'touch',
             } : {
-              // ── DESKTOP : panneau latéral ───────────────────────────────
-              background: 'rgba(15,23,42,0.95)',
+              background: 'rgba(15, 23, 42, 0.95)',
               borderLeft: '1px solid rgba(255,255,255,0.1)',
               display: 'flex',
               flexDirection: 'column',
@@ -3583,34 +3552,31 @@ const CommunicationRoom = ({ user }) => {
               flexShrink: 0,
               position: 'relative',
               zIndex: 10,
-            }}
-          >
-            {/* Poignée de glissement (mobile seulement) */}
-            {isMobileView && (
-              <div style={{
-                width: 40, height: 4, borderRadius: 2,
-                background: 'rgba(255,255,255,0.3)',
-                margin: '10px auto 4px',
-                flexShrink: 0,
-                cursor: 'pointer'
-              }}
-              onClick={() => setIsChatOpen(false)}
-              />
-            )}
-
-            {/* Onglets Chat / Participants */}
+            }
+          }>
+            {/* Onglets Chat/Participants */}
             <div style={{
               display: 'flex',
               borderBottom: '1px solid rgba(255,255,255,0.1)',
-              background: 'rgba(30,41,59,0.8)',
-              flexShrink: 0,
+              background: 'rgba(30, 41, 59, 0.8)',
+              flexShrink: 0
             }}>
+              {/* ✅ Poignée de glissement mobile */}
+              {isMobileView && (
+                <div style={{
+                  position: 'absolute', top: 6, left: '50%',
+                  transform: 'translateX(-50%)',
+                  width: 36, height: 4, borderRadius: 2,
+                  background: 'rgba(255,255,255,0.3)',
+                  cursor: 'pointer'
+                }} onClick={() => setIsChatOpen(false)} />
+              )}
               <button
                 onClick={() => setShowParticipantsList(false)}
                 style={{
                   flex: 1,
-                  padding: isMobileView ? '0.75rem' : '1rem',
-                  background: !showParticipantsList ? 'rgba(59,130,246,0.2)' : 'transparent',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
+                  background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
                   fontSize: '0.875rem',
@@ -3620,18 +3586,18 @@ const CommunicationRoom = ({ user }) => {
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '0.5rem',
-                  transition: 'all .3s ease'
+                  transition: 'all 0.3s ease'
                 }}
               >
-                <i className="fas fa-comments" />
+                <i className="fas fa-comments"></i>
                 Chat
               </button>
               <button
                 onClick={() => setShowParticipantsList(true)}
                 style={{
                   flex: 1,
-                  padding: isMobileView ? '0.75rem' : '1rem',
-                  background: showParticipantsList ? 'rgba(59,130,246,0.2)' : 'transparent',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
+                  background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
                   fontSize: '0.875rem',
@@ -3641,22 +3607,22 @@ const CommunicationRoom = ({ user }) => {
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '0.5rem',
-                  transition: 'all .3s ease'
+                  transition: 'all 0.3s ease'
                 }}
               >
-                <i className="fas fa-users" />
+                <i className="fas fa-users"></i>
                 Participants ({participantCount})
               </button>
-              {/* Bouton fermeture sur mobile */}
+              {/* ✅ Bouton fermeture mobile */}
               {isMobileView && (
                 <button
                   onClick={() => setIsChatOpen(false)}
                   style={{
                     width: 44, background: 'transparent', border: 'none',
-                    color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: '1.1rem',
-                    flexShrink: 0
+                    color: 'rgba(255,255,255,0.6)', cursor: 'pointer',
+                    fontSize: '1.1rem', flexShrink: 0,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center'
                   }}
-                  title="Fermer"
                 >
                   <i className="fas fa-times" />
                 </button>
@@ -3900,14 +3866,7 @@ const CommunicationRoom = ({ user }) => {
                     )}
                   </div>
                   
-                  {/* ✅ FIX iOS : font-size 16px empêche le zoom automatique au focus */}
-                  <div style={{
-                    display: 'flex', gap: '0.5rem',
-                    // Sur mobile, padding-bottom pour que l'input reste visible
-                    paddingBottom: isMobileView ? `${keyboardHeight}px` : 0,
-                    transition: 'padding-bottom .2s ease',
-                    flexShrink: 0
-                  }}>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <input
                       type="text"
                       value={newChatMessage}
@@ -3921,7 +3880,7 @@ const CommunicationRoom = ({ user }) => {
                         border: '1px solid rgba(255,255,255,0.1)',
                         borderRadius: '24px',
                         color: 'white',
-                        // ✅ 16px minimum → iOS ne zoome pas sur focus
+                        // ✅ 16px minimum → iOS ne zoome pas au focus
                         fontSize: isMobileView ? '16px' : '0.875rem',
                         outline: 'none',
                       }}
@@ -3929,12 +3888,10 @@ const CommunicationRoom = ({ user }) => {
                     <button
                       onClick={sendChatMessage}
                       disabled={!newChatMessage.trim()}
+                      className="btn-tertiary"
                       style={{
-                        width: 44, height: 44, borderRadius: '50%',
-                        background: newChatMessage.trim() ? '#3B82F6' : 'rgba(59,130,246,.3)',
-                        border: 'none', color: 'white', cursor: 'pointer',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        fontSize: '1rem', transition: 'all .2s', flexShrink: 0
+                        padding: '0.75rem 1.5rem',
+                        opacity: !newChatMessage.trim() ? 0.5 : 1
                       }}
                       title="Envoyer le message"
                     >
@@ -3975,6 +3932,7 @@ const CommunicationRoom = ({ user }) => {
           userRole={userRole}
           waitingRoomCount={waitingRoomUsers.length}
           onOpenWaitingRoom={() => setShowWaitingRoomModal(true)}
+          // ✅ NOUVEAU: Props supplémentaires pour le layout
           currentLayout={currentLayout}
           onLayoutChange={(layout) => videoLayoutManagerRef.current?.setLayout(layout)}
           isChatOpen={isChatOpen}

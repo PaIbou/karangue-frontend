@@ -2902,7 +2902,6 @@ const CommunicationRoom = ({ user }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
-          minHeight: isMobileView ? '100dvh' : '85vh',
           backgroundColor: '#0F172A',
           borderRadius: (isFullscreen || isMobileView) ? '0' : '20px',
           overflow: 'hidden',
@@ -2910,10 +2909,13 @@ const CommunicationRoom = ({ user }) => {
           flexDirection: 'column',
           boxShadow: (isFullscreen || isMobileView) ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
           border: (isFullscreen || isMobileView) ? 'none' : '1px solid rgba(255,255,255,0.1)',
+          // ✅ MOBILE : position fixed plein écran
+          // ✅ DESKTOP : hauteur définie pour que flex:1 fonctionne sur les vidéos
           position: isMobileView ? 'fixed' : 'relative',
           inset: isMobileView ? 0 : 'auto',
           width: '100%',
-          height: (isFullscreen || isMobileView) ? '100dvh' : 'auto',
+          height: isMobileView ? '100dvh' : isFullscreen ? '100vh' : '82vh',
+          minHeight: isMobileView ? 'unset' : '500px',
           zIndex: isMobileView ? 9999 : 'auto',
         }}
       >

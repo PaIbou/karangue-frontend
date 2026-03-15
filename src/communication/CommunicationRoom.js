@@ -3187,7 +3187,8 @@ const CommunicationRoom = ({ user }) => {
 
         {/* Contenu principal avec vidéos et chat - STRUCTURE RESPONSIVE */}
         <div style={{ 
-          flex: 1, 
+          flex: 1,
+          minHeight: 0,
           display: 'flex',
           overflow: 'hidden',
           background: '#1E293B',
@@ -3202,12 +3203,13 @@ const CommunicationRoom = ({ user }) => {
               flex: isChatOpen ? 3 : 1,
               position: 'relative',
               overflow: 'hidden',
-              background: '#1E293B'
+              background: '#1E293B',
+              height: '100%',
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
             }}
           >
-            {/* Fallback: Utiliser l'ancien système si le layout manager n'est pas encore prêt */}
-            {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
-              <>
                 {gridConfig.mode === 'presenter' ? (
                   // MODE PRÉSENTATEUR (Stage Mode) OPTIMISÉ - Fallback
                   <>
@@ -3465,8 +3467,6 @@ const CommunicationRoom = ({ user }) => {
                     })}
                   </div>
                 )}
-              </>
-            )}
           </div>
           
           {/* Panneau latéral avec chat et participants - OPTIMISÉ et RESPONSIVE */}

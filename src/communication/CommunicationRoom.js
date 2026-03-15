@@ -3192,9 +3192,8 @@ const CommunicationRoom = ({ user }) => {
               </button>
             )}
             
-            <button
-              {/* ✅ Masquer Enregistrement sur mobile (dans SessionControls) */}
-              {!isMobileView && (
+            {/* ✅ Masquer Enregistrement sur mobile (accessible dans SessionControls) */}
+            {!isMobileView && (
               <button
                 onClick={toggleRecording}
                 className="btn-tertiary"
@@ -3210,10 +3209,10 @@ const CommunicationRoom = ({ user }) => {
                 <i className={`fas ${isRecording ? 'fa-stop-circle' : 'fa-circle'}`}></i>
                 {!isFullscreen && (isRecording ? 'Arrêter' : 'Enregistrer')}
               </button>
-              )}
+            )}
 
-              {/* ✅ Masquer Plein écran sur mobile */}
-              {!isMobileView && (
+            {/* ✅ Masquer Plein écran sur mobile */}
+            {!isMobileView && (
               <button
                 onClick={toggleFullscreen}
                 className="btn-tertiary"
@@ -3226,7 +3225,7 @@ const CommunicationRoom = ({ user }) => {
                 <i className={`fas fa-${isFullscreen ? 'compress' : 'expand'}`}></i>
                 {!isFullscreen && 'Plein écran'}
               </button>
-              )}
+            )}
 
             {/* ✅ Bouton Chat — toujours visible, ouvre le tiroir sur mobile */}
             <button
@@ -3241,24 +3240,23 @@ const CommunicationRoom = ({ user }) => {
               title={isChatOpen ? 'Masquer le chat' : 'Afficher le chat'}
             >
               <i className={`fas fa-${isChatOpen ? 'comments' : 'comment-alt'}`}></i>
-              {!isFullscreen && !isMobileView && ' Chat'}
-              {/* Badge non lus (futur) */}
+              {(!isFullscreen && !isMobileView) && ' Chat'}
             </button>
 
-            {/* ✅ Masquer Quitter du header sur mobile — dans SessionControls */}
+            {/* ✅ Masquer Quitter du header sur mobile — bouton dans SessionControls */}
             {!isMobileView && (
-            <button
-              onClick={leaveRoom}
-              className="btn-danger"
-              style={{
-                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
-              }}
-              title="Quitter la conférence"
-            >
-              <i className="fas fa-sign-out-alt"></i>
-              {!isFullscreen && 'Quitter'}
-            </button>
+              <button
+                onClick={leaveRoom}
+                className="btn-danger"
+                style={{
+                  padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                  fontSize: isFullscreen ? '0.75rem' : '0.875rem'
+                }}
+                title="Quitter la conférence"
+              >
+                <i className="fas fa-sign-out-alt"></i>
+                {!isFullscreen && 'Quitter'}
+              </button>
             )}
         </div>
 

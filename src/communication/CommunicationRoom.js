@@ -1802,6 +1802,7 @@ const CommunicationRoom = ({ user }) => {
     return Object.keys(participantsInfo).length;
   }, [participantsInfo]);
 
+  // *** CORRECTION DE LA GRILLE - VERSION FINALE ***
   const gridConfig = useMemo(() => {
     if (videoLayoutManagerRef.current) {
       return {
@@ -1811,12 +1812,12 @@ const CommunicationRoom = ({ user }) => {
       };
     }
     
+    const totalParticipants = Object.keys(participantsInfo).length;
+    const isMobile = window.innerWidth < 768;
+    const isTablet = window.innerWidth < 1024 && window.innerWidth >= 768;
+    
+    // MODE PRÉSENTATEUR
     if (presenterId) {
-      const totalParticipants = participantCount;
-      
-      const isMobile = window.innerWidth < 768;
-      const isTablet = window.innerWidth < 1024;
-      
       if (isMobile) {
         return { 
           mode: 'presenter',
@@ -1835,60 +1836,66 @@ const CommunicationRoom = ({ user }) => {
           galleryCols: 1,
           isCompactGallery: false
         };
-      } else if (totalParticipants <= 2) {
-        return { 
-          mode: 'presenter',
-          presenterArea: { width: '100%', height: '100%' },
-          galleryArea: { visible: false },
-          isCompactGallery: false
-        };
-      } else if (totalParticipants <= 4) {
-        return { 
-          mode: 'presenter',
-          presenterArea: { width: '70%', height: '100%' },
-          galleryArea: { width: '30%', height: '100%', direction: 'vertical' },
-          galleryRows: 3,
-          galleryCols: 1,
-          isCompactGallery: false
-        };
-      } else if (totalParticipants <= 7) {
-        return { 
-          mode: 'presenter',
-          presenterArea: { width: '70%', height: '100%' },
-          galleryArea: { width: '30%', height: '100%', direction: 'vertical' },
-          galleryRows: 4,
-          galleryCols: 1,
-          isCompactGallery: true
-        };
       } else {
-        return { 
-          mode: 'presenter',
-          presenterArea: { width: '100%', height: '70%' },
-          galleryArea: { width: '100%', height: '30%', direction: 'horizontal' },
-          galleryRows: 1,
-          galleryCols: 8,
-          isCompactGallery: true
-        };
+        if (totalParticipants <= 2) {
+          return { 
+            mode: 'presenter',
+            presenterArea: { width: '100%', height: '100%' },
+            galleryArea: { visible: false },
+            isCompactGallery: false
+          };
+        } else if (totalParticipants <= 4) {
+          return { 
+            mode: 'presenter',
+            presenterArea: { width: '70%', height: '100%' },
+            galleryArea: { width: '30%', height: '100%', direction: 'vertical' },
+            galleryRows: 3,
+            galleryCols: 1,
+            isCompactGallery: false
+          };
+        } else {
+          return { 
+            mode: 'presenter',
+            presenterArea: { width: '100%', height: '70%' },
+            galleryArea: { width: '100%', height: '30%', direction: 'horizontal' },
+            galleryRows: 1,
+            galleryCols: 8,
+            isCompactGallery: true
+          };
+        }
       }
     }
     
-    const isMobile = window.innerWidth < 768;
-    const isTablet = window.innerWidth < 1024;
-    
+    // MODE GRILLE NORMAL
     if (isMobile) {
-      return { mode: 'grid', columns: 1, rows: participantCount, isCompact: false, isMobile: true };
+      // *** CORRECTION CRITIQUE POUR MOBILE ***
+      if (totalParticipants === 1) {
+        return { mode: 'grid', columns: 1, rows: 1, isCompact: false, isMobile: true };
+      } else if (totalParticipants === 2) {
+        return { mode: 'grid', columns: 2, rows: 1, isCompact: false, isMobile: true }; // ← 1 ligne, 2 colonnes
+      } else if (totalParticipants <= 4) {
+        return { mode: 'grid', columns: 2, rows: 2, isCompact: false, isMobile: true };
+      } else if (totalParticipants <= 6) {
+        return { mode: 'grid', columns: 2, rows: 3, isCompact: true, isMobile: true };
+      } else if (totalParticipants <= 9) {
+        return { mode: 'grid', columns: 3, rows: 3, isCompact: true, isMobile: true };
+      } else {
+        return { mode: 'grid', columns: 3, rows: Math.ceil(totalParticipants / 3), isCompact: true, isMobile: true };
+      }
     } else if (isTablet) {
-      if (participantCount <= 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
-      if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
-      return { mode: 'grid', columns: 2, rows: Math.ceil(participantCount / 2), isCompact: true };
+      if (totalParticipants === 1) return { mode: 'grid', columns: 1, rows: 1, isCompact: false };
+      if (totalParticipants === 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
+      if (totalParticipants <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
+      if (totalParticipants <= 6) return { mode: 'grid', columns: 3, rows: 2, isCompact: false };
+      return { mode: 'grid', columns: 3, rows: Math.ceil(totalParticipants / 3), isCompact: true };
     } else {
-      if (participantCount === 1) return { mode: 'grid', columns: 1, rows: 1, isCompact: false };
-      if (participantCount === 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
-      if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
-      if (participantCount <= 6) return { mode: 'grid', columns: 3, rows: 2, isCompact: false };
-      if (participantCount <= 9) return { mode: 'grid', columns: 3, rows: 3, isCompact: true };
-      if (participantCount <= 12) return { mode: 'grid', columns: 4, rows: 3, isCompact: true };
-      return { mode: 'grid', columns: 5, rows: Math.ceil(participantCount / 5), isCompact: true };
+      if (totalParticipants === 1) return { mode: 'grid', columns: 1, rows: 1, isCompact: false };
+      if (totalParticipants === 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
+      if (totalParticipants <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
+      if (totalParticipants <= 6) return { mode: 'grid', columns: 3, rows: 2, isCompact: false };
+      if (totalParticipants <= 9) return { mode: 'grid', columns: 3, rows: 3, isCompact: true };
+      if (totalParticipants <= 12) return { mode: 'grid', columns: 4, rows: 3, isCompact: true };
+      return { mode: 'grid', columns: 5, rows: Math.ceil(totalParticipants / 5), isCompact: true };
     }
   }, [participantCount, presenterId]);
 
@@ -2213,9 +2220,11 @@ const CommunicationRoom = ({ user }) => {
     
     .participant-grid {
       display: grid;
-      gap: 1.5rem;
-      padding: 1.5rem;
-      transition: grid-template-columns 0.3s ease;
+      gap: 1rem;
+      width: 100%;
+      height: 100%;
+      padding: 1rem;
+      overflow: hidden;
     }
     
     .speaking-border {
@@ -2384,14 +2393,11 @@ const CommunicationRoom = ({ user }) => {
       animation: pulse 1s infinite;
     }
     
-    .compact-video {
-      aspect-ratio: 16/9;
-      border-radius: 8px;
-      overflow: hidden;
-      position: relative;
-    }
-    
-    .grid-video {
+    .grid-video, .compact-video {
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
       border-radius: 12px;
       overflow: hidden;
       position: relative;
@@ -2413,7 +2419,6 @@ const CommunicationRoom = ({ user }) => {
       box-shadow: 0 8px 20px rgba(0,0,0,0.15);
     }
     
-    /* === NOUVELLES CLASSES RESPONSIVE === */
     .mobile-hidden {
       display: inline-block;
     }
@@ -2421,7 +2426,7 @@ const CommunicationRoom = ({ user }) => {
     @media (max-width: 768px) {
       .video-grid {
         grid-template-columns: 1fr !important;
-        gap: 1rem;
+        gap: 0.5rem;
       }
       
       .modal-content {
@@ -2436,8 +2441,8 @@ const CommunicationRoom = ({ user }) => {
       
       .btn-tertiary, .btn-danger, .btn-warning {
         padding: 0.5rem !important;
-        min-width: 36px !important;
-        min-height: 36px !important;
+        min-width: 44px !important;
+        min-height: 44px !important;
         font-size: 0.75rem !important;
       }
       
@@ -2448,6 +2453,11 @@ const CommunicationRoom = ({ user }) => {
       
       .mobile-hidden {
         display: none !important;
+      }
+      
+      .participant-grid {
+        gap: 0.5rem;
+        padding: 0.5rem;
       }
       
       .chat-panel {
@@ -2474,12 +2484,6 @@ const CommunicationRoom = ({ user }) => {
       
       .video-area-expanded {
         flex-direction: column;
-      }
-      
-      /* Agrandir les boutons pour le tactile */
-      .btn-tertiary, .btn-danger, .btn-warning {
-        min-width: 44px;
-        min-height: 44px;
       }
     }
     
@@ -2525,7 +2529,6 @@ const CommunicationRoom = ({ user }) => {
       }
     }
 
-    /* Scrollbar masquée pour les conteneurs scrollables */
     .scrollable-x {
       overflow-x: auto;
       scrollbar-width: none;
@@ -2703,7 +2706,7 @@ const CommunicationRoom = ({ user }) => {
       >
         <style>{globalStyles}</style>
         
-        {/* Indicateur de qualité de connexion - VERSION CORRIGÉE */}
+        {/* Indicateur de qualité de connexion */}
         <div style={{
           position: 'absolute',
           top: isMobile ? '0.5rem' : '1rem',
@@ -2717,7 +2720,6 @@ const CommunicationRoom = ({ user }) => {
           justifyContent: isMobile ? 'space-between' : 'flex-end',
           flexWrap: 'wrap'
         }}>
-          {/* Qualité */}
           <div className={`reconnecting-badge ${connectionQuality === 'good' ? 'connection-quality-good' : 
                          connectionQuality === 'fair' ? 'connection-quality-fair' : 'connection-quality-poor'}`}
                style={{ padding: isMobile ? '0.25rem 0.75rem' : '8px 16px', fontSize: isMobile ? '0.7rem' : '0.875rem' }}>
@@ -2729,7 +2731,6 @@ const CommunicationRoom = ({ user }) => {
             </span>
           </div>
           
-          {/* Enregistrement */}
           {isRecording && (
             <div style={{
               background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(220, 38, 38, 0.2))',
@@ -2748,7 +2749,6 @@ const CommunicationRoom = ({ user }) => {
             </div>
           )}
           
-          {/* Main levée */}
           {isRaiseHand && (
             <div className="raise-hand-animation" style={{
               background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.2))',
@@ -2767,7 +2767,6 @@ const CommunicationRoom = ({ user }) => {
             </div>
           )}
           
-          {/* Attente patient */}
           {userRole === 'participant' && !isInRoom && (
             <div style={{
               background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.2))',
@@ -2788,7 +2787,7 @@ const CommunicationRoom = ({ user }) => {
           )}
         </div>
         
-        {/* En-tête amélioré - VERSION CORRIGÉE */}
+        {/* En-tête */}
         <div style={{
           background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
           padding: isFullscreen ? '1rem 1.5rem' : (isMobile ? '1rem' : '1.5rem 2rem'),
@@ -2803,7 +2802,6 @@ const CommunicationRoom = ({ user }) => {
           flexShrink: 0,
           gap: isMobile ? '0.75rem' : 0
         }}>
-          {/* Partie gauche - Titre */}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ 
               display: 'flex', 
@@ -2846,7 +2844,6 @@ const CommunicationRoom = ({ user }) => {
               </div>
             </div>
             
-            {/* Stats - Réorganisées en ligne sur mobile */}
             <div style={{ 
               display: 'flex', 
               alignItems: 'center', 
@@ -2855,7 +2852,6 @@ const CommunicationRoom = ({ user }) => {
               flexWrap: 'wrap',
               justifyContent: isMobile ? 'flex-start' : 'flex-start'
             }}>
-              {/* Participants */}
               <div style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -2871,7 +2867,6 @@ const CommunicationRoom = ({ user }) => {
                 <span>{participantCount}</span>
               </div>
               
-              {/* Layout */}
               <div style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -2887,7 +2882,6 @@ const CommunicationRoom = ({ user }) => {
                 <span className={isMobile ? 'mobile-hidden' : ''}>Layout: {currentLayout}</span>
               </div>
               
-              {/* Présentateur */}
               {presenterId && (
                 <div style={{
                   display: 'flex',
@@ -2905,7 +2899,6 @@ const CommunicationRoom = ({ user }) => {
                 </div>
               )}
               
-              {/* Salle d'attente */}
               {userRole === 'host' && waitingRoomUsers.length > 0 && (
                 <div style={{
                   display: 'flex',
@@ -2926,7 +2919,6 @@ const CommunicationRoom = ({ user }) => {
                 </div>
               )}
               
-              {/* Reconnexion */}
               {isReconnecting && (
                 <div className="reconnecting-badge" style={{ fontSize: isMobile ? '0.7rem' : '0.875rem', padding: '0.25rem 0.5rem' }}>
                   <i className="fas fa-sync-alt fa-spin"></i>
@@ -2936,7 +2928,6 @@ const CommunicationRoom = ({ user }) => {
             </div>
           </div>
 
-          {/* Barre de contrôles - Scrollable sur mobile */}
           <div style={{ 
             display: 'flex', 
             gap: '0.5rem', 
@@ -2949,7 +2940,6 @@ const CommunicationRoom = ({ user }) => {
             scrollbarWidth: 'none',
             msOverflowStyle: 'none'
           }}>
-            {/* Style pour masquer la scrollbar sur mobile */}
             <style>{`
               div::-webkit-scrollbar {
                 display: none;
@@ -2957,38 +2947,36 @@ const CommunicationRoom = ({ user }) => {
             `}</style>
             
             {isMobile ? (
-              // Version mobile - icônes seulement
               <>
-                <button onClick={() => videoLayoutManagerRef.current?.setLayout('grid')} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '36px' }} title="Grille">
+                <button onClick={() => videoLayoutManagerRef.current?.setLayout('grid')} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '44px' }} title="Grille">
                   <i className="fas fa-th"></i>
                 </button>
-                <button onClick={() => videoLayoutManagerRef.current?.setLayout('spotlight')} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '36px' }} title="Orateur">
+                <button onClick={() => videoLayoutManagerRef.current?.setLayout('spotlight')} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '44px' }} title="Orateur">
                   <i className="fas fa-user"></i>
                 </button>
-                <button onClick={() => videoLayoutManagerRef.current?.setLayout('sidebar')} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '36px' }} title="Sidebar">
+                <button onClick={() => videoLayoutManagerRef.current?.setLayout('sidebar')} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '44px' }} title="Sidebar">
                   <i className="fas fa-columns"></i>
                 </button>
                 {userRole === 'host' && waitingRoomUsers.length > 0 && (
-                  <button onClick={() => setShowWaitingRoomModal(true)} className="btn-warning" style={{ padding: '0.5rem', minWidth: '36px' }} title={`${waitingRoomUsers.length} en attente`}>
+                  <button onClick={() => setShowWaitingRoomModal(true)} className="btn-warning" style={{ padding: '0.5rem', minWidth: '44px' }} title={`${waitingRoomUsers.length} en attente`}>
                     <i className="fas fa-user-clock"></i>
                     <span style={{ marginLeft: '0.25rem' }}>{waitingRoomUsers.length}</span>
                   </button>
                 )}
-                <button onClick={toggleRecording} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '36px' }} title={isRecording ? 'Arrêter' : 'Enregistrer'}>
+                <button onClick={toggleRecording} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '44px' }} title={isRecording ? 'Arrêter' : 'Enregistrer'}>
                   <i className={`fas ${isRecording ? 'fa-stop-circle' : 'fa-circle'}`}></i>
                 </button>
-                <button onClick={toggleFullscreen} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '36px' }} title={isFullscreen ? 'Quitter' : 'Plein écran'}>
+                <button onClick={toggleFullscreen} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '44px' }} title={isFullscreen ? 'Quitter' : 'Plein écran'}>
                   <i className={`fas fa-${isFullscreen ? 'compress' : 'expand'}`}></i>
                 </button>
-                <button onClick={() => setIsChatOpen(!isChatOpen)} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '36px' }} title="Chat">
+                <button onClick={() => setIsChatOpen(!isChatOpen)} className="btn-tertiary" style={{ padding: '0.5rem', minWidth: '44px' }} title="Chat">
                   <i className={`fas fa-${isChatOpen ? 'comments' : 'comment-alt'}`}></i>
                 </button>
-                <button onClick={leaveRoom} className="btn-danger" style={{ padding: '0.5rem', minWidth: '36px' }} title="Quitter">
+                <button onClick={leaveRoom} className="btn-danger" style={{ padding: '0.5rem', minWidth: '44px' }} title="Quitter">
                   <i className="fas fa-sign-out-alt"></i>
                 </button>
               </>
             ) : (
-              // Version desktop - texte + icônes
               <>
                 <button onClick={() => videoLayoutManagerRef.current?.setLayout('grid')} className="btn-tertiary" style={{ padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem', fontSize: isFullscreen ? '0.75rem' : '0.875rem', background: currentLayout === 'grid' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)' }}>
                   <i className="fas fa-th"></i>
@@ -3029,7 +3017,7 @@ const CommunicationRoom = ({ user }) => {
           </div>
         </div>
 
-        {/* Contenu principal avec vidéos et chat */}
+        {/* Contenu principal avec vidéos */}
         <div style={{ 
           flex: 1, 
           display: 'flex',
@@ -3038,7 +3026,6 @@ const CommunicationRoom = ({ user }) => {
           position: 'relative',
           flexDirection: isMobile ? 'column' : 'row'
         }}>
-          {/* Container pour VideoLayoutManager */}
           <div 
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
@@ -3049,13 +3036,10 @@ const CommunicationRoom = ({ user }) => {
               background: '#1E293B'
             }}
           >
-            {/* Fallback: Ancien système si layout manager pas prêt */}
             {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
               <>
                 {gridConfig.mode === 'presenter' ? (
-                  // MODE PRÉSENTATEUR - Fallback
                   <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', height: '100%' }}>
-                    {/* Zone du présentateur */}
                     <div className="presenter-main" style={{
                       width: gridConfig.presenterArea?.width || (isMobile ? '100%' : '70%'),
                       height: gridConfig.presenterArea?.height || (isMobile ? '60%' : '100%'),
@@ -3089,7 +3073,6 @@ const CommunicationRoom = ({ user }) => {
                               }}
                             />
                             
-                            {/* Badge Présentateur */}
                             <div style={{
                               position: 'absolute',
                               top: '1rem',
@@ -3139,7 +3122,6 @@ const CommunicationRoom = ({ user }) => {
                       })()}
                     </div>
                     
-                    {/* Galerie des autres participants */}
                     {gridConfig.galleryArea?.visible !== false && (
                       <div className={`presenter-sidebar-${gridConfig.galleryArea?.direction || 'vertical'}`} style={{
                         width: gridConfig.galleryArea?.width || (isMobile ? '100%' : '30%'),
@@ -3224,21 +3206,27 @@ const CommunicationRoom = ({ user }) => {
                     )}
                   </div>
                 ) : (
-                  // MODE GRID NORMAL
+                  // *** MODE GRID CORRIGÉ ***
                   <div 
                     className="participant-grid"
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: `repeat(${gridConfig.columns || 2}, 1fr)`,
-                      gridTemplateRows: `repeat(${gridConfig.rows || 1}, 1fr)`,
-                      gap: isFullscreen ? '0.5rem' : '1rem',
+                      gridTemplateColumns: `repeat(${gridConfig.columns || 2}, minmax(0, 1fr))`,
+                      gridTemplateRows: `repeat(${gridConfig.rows || 1}, minmax(0, 1fr))`,
+                      gap: isFullscreen ? '0.5rem' : (isMobile ? '0.5rem' : '1rem'),
                       width: '100%',
                       height: '100%',
-                      padding: isFullscreen ? '0.5rem' : '1rem'
+                      padding: isFullscreen ? '0.5rem' : (isMobile ? '0.5rem' : '1rem'),
+                      overflow: 'hidden'
                     }}
                   >
                     {/* Vidéo locale */}
-                    <div className={gridConfig.isCompact ? 'compact-video' : 'grid-video'}>
+                    <div className={gridConfig.isCompact ? 'compact-video' : 'grid-video'} style={{
+                      width: '100%',
+                      height: '100%',
+                      minWidth: 0,
+                      minHeight: 0
+                    }}>
                       <ParticipantVideo
                         stream={localStream}
                         name={participantsInfo['local']?.userName || `${user?.firstname || ''} ${user?.lastname || ''} (Vous)`}
@@ -3258,7 +3246,12 @@ const CommunicationRoom = ({ user }) => {
                     {Object.entries(peers).map(([peerId, peer]) => {
                       const info = participantsInfo[peerId];
                       return (
-                        <div key={peerId} className={gridConfig.isCompact ? 'compact-video' : 'grid-video'}>
+                        <div key={peerId} className={gridConfig.isCompact ? 'compact-video' : 'grid-video'} style={{
+                          width: '100%',
+                          height: '100%',
+                          minWidth: 0,
+                          minHeight: 0
+                        }}>
                           <ParticipantVideo
                             stream={peer.stream}
                             name={info?.userName || `Participant ${peerId.substring(0, 6)}`}
@@ -3281,7 +3274,7 @@ const CommunicationRoom = ({ user }) => {
             )}
           </div>
           
-          {/* Panneau latéral avec chat et participants */}
+          {/* Panneau chat */}
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.95)',
             borderLeft: !isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
@@ -3299,7 +3292,6 @@ const CommunicationRoom = ({ user }) => {
             right: 0,
             zIndex: 1000
           }}>
-            {/* Onglets Chat/Participants */}
             <div style={{
               display: 'flex',
               borderBottom: '1px solid rgba(255,255,255,0.1)',
@@ -3350,10 +3342,8 @@ const CommunicationRoom = ({ user }) => {
               </button>
             </div>
             
-            {/* Contenu des onglets */}
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               {showParticipantsList ? (
-                // Liste des participants
                 <div style={{ 
                   padding: '1rem',
                   overflowY: 'auto',
@@ -3500,7 +3490,6 @@ const CommunicationRoom = ({ user }) => {
                   })}
                 </div>
               ) : (
-                // Chat
                 <div style={{ 
                   flex: 1,
                   display: 'flex',
@@ -3623,7 +3612,6 @@ const CommunicationRoom = ({ user }) => {
           </div>
         </div>
 
-        {/* Contrôles améliorés */}
         <SessionControls
           isAudioEnabled={isAudioEnabled}
           isVideoEnabled={isVideoEnabled}
@@ -3916,7 +3904,6 @@ const CommunicationRoom = ({ user }) => {
         .comm-modal-submit:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(59,130,246,0.4); }
       `}</style>
 
-      {/* Hero Banner */}
       <div className="comm-hero">
         <div style={{ position: 'absolute', top: '-80px', right: '-80px', width: '250px', height: '250px', background: 'radial-gradient(circle, rgba(255,255,255,0.12) 0%, transparent 70%)', borderRadius: '50%', pointerEvents: 'none' }}></div>
         <h1 className="comm-hero-title">
@@ -3940,7 +3927,6 @@ const CommunicationRoom = ({ user }) => {
         </div>
       </div>
 
-      {/* Message alerte */}
       {message && (
         <div style={{
           background: message.includes('✅') ? 'linear-gradient(135deg, rgba(16,185,129,0.95), rgba(5,150,105,0.95))' :
@@ -3957,7 +3943,6 @@ const CommunicationRoom = ({ user }) => {
         </div>
       )}
 
-      {/* Grille des sessions */}
       {sessions.length > 0 ? (
         <div className="comm-sessions-grid">
           {sessions.map((session) => {

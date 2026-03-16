@@ -11,7 +11,26 @@ import useCommunicationSync from './useCommunicationSync'; // ✅ Hook de sync t
 import MeetingRoom from './MeetingRoom';                   // ✅ LiveKit — conférences multi-participants
 import { API_BASE_URL, SOCKET_URL } from '../config';
 
+// ✅ Hook réactif pour les dimensions de la fenêtre
+const useWindowSize = () => {
+  const [size, setSize] = useState({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1024,
+    height: typeof window !== 'undefined' ? window.innerHeight : 768,
+  });
+  useEffect(() => {
+    const handler = () => setSize({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener('resize', handler);
+    return () => window.removeEventListener('resize', handler);
+  }, []);
+  return size;
+};
+
 const CommunicationRoom = ({ user }) => {
+  // ✅ Dimensions réactives (remplace tous les window.innerWidth statiques)
+  const { width: windowWidth } = useWindowSize();
+  const isMobileView  = windowWidth < 768;
+  const isTabletView  = windowWidth >= 768 && windowWidth < 1024;
+
   // États principaux
   const [sessions, setSessions] = useState([]);
   const [selectedSession, setSelectedSession] = useState(null);
@@ -1949,8 +1968,8 @@ const CommunicationRoom = ({ user }) => {
       const totalParticipants = participantCount;
       
       // Configuration responsive
-      const isMobile = window.innerWidth < 768;
-      const isTablet = window.innerWidth < 1024;
+      const isMobile = windowWidth < 768;
+      const isTablet = windowWidth >= 768 && windowWidth < 1024;
       
       if (isMobile) {
         return { 
@@ -2008,12 +2027,14 @@ const CommunicationRoom = ({ user }) => {
     }
     
     // Mode grille normale avec responsive
-    const isMobile = window.innerWidth < 768;
-    const isTablet = window.innerWidth < 1024;
+    const isMobile = windowWidth < 768;
+    const isTablet = windowWidth >= 768 && windowWidth < 1024;
     
     if (isMobile) {
-      // Mobile: 1 colonne
-      return { mode: 'grid', columns: 1, rows: participantCount, isCompact: false, isMobile: true };
+      // Mobile: 2 colonnes pour 2 participants (côte à côte), sinon 1 colonne
+      if (participantCount === 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false, isMobile: true };
+      if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: Math.ceil(participantCount / 2), isCompact: false, isMobile: true };
+      return { mode: 'grid', columns: 2, rows: Math.ceil(participantCount / 2), isCompact: true, isMobile: true };
     } else if (isTablet) {
       // Tablet: 2 colonnes max
       if (participantCount <= 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
@@ -2029,7 +2050,7 @@ const CommunicationRoom = ({ user }) => {
       if (participantCount <= 12) return { mode: 'grid', columns: 4, rows: 3, isCompact: true };
       return { mode: 'grid', columns: 5, rows: Math.ceil(participantCount / 5), isCompact: true };
     }
-  }, [participantCount, presenterId]);
+  }, [participantCount, presenterId, windowWidth]);
 
   // Styles CSS globaux améliorés avec responsive
   const globalStyles = `
@@ -2555,8 +2576,25 @@ const CommunicationRoom = ({ user }) => {
     /* Responsive Design - Correction des problèmes */
     @media (max-width: 768px) {
       .video-grid {
+        /* On ne force plus 1fr — le gridConfig JS gère les colonnes dynamiquement */
+        gap: 0.5rem;
+      }
+      
+    /* Pour 1 seul participant sur mobile : plein écran */
+      .video-grid.single-participant {
         grid-template-columns: 1fr !important;
-        gap: 1rem;
+      }
+      
+      /* Hauteur des vidéos en grille 2 colonnes sur mobile */
+      .participant-grid {
+        height: auto !important;
+        min-height: 0;
+      }
+      
+      /* Chaque cellule vidéo : aspect ratio 16/9 sur mobile */
+      .grid-video, .compact-video {
+        aspect-ratio: 16 / 9;
+        width: 100%;
       }
       
       .modal-content {
@@ -3200,17 +3238,19 @@ const CommunicationRoom = ({ user }) => {
           overflow: 'hidden',
           background: '#1E293B',
           position: 'relative',
-          flexDirection: window.innerWidth < 768 ? 'column' : 'row'
+          flexDirection: isMobileView ? 'column' : 'row'
         }}>
           {/* ✅ NOUVEAU: Container pour VideoLayoutManager */}
           <div 
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
-              flex: isChatOpen ? 3 : 1,
+              flex: isChatOpen && !isMobileView ? 3 : 1,
               position: 'relative',
-              overflow: 'hidden',
-              background: '#1E293B'
+              overflow: isMobileView ? 'auto' : 'hidden',
+              background: '#1E293B',
+              // Sur mobile quand le chat est ouvert en absolu, laisser l'espace
+              paddingBottom: isMobileView && isChatOpen ? '40vh' : 0
             }}
           >
             {/* Fallback: Utiliser l'ancien système si le layout manager n'est pas encore prêt */}
@@ -3397,11 +3437,12 @@ const CommunicationRoom = ({ user }) => {
                     style={{
                       display: 'grid',
                       gridTemplateColumns: `repeat(${gridConfig.columns || 2}, 1fr)`,
-                      gridTemplateRows: `repeat(${gridConfig.rows || 1}, 1fr)`,
-                      gap: isFullscreen ? '0.5rem' : '1rem',
+                      gridTemplateRows: isMobileView ? 'auto' : `repeat(${gridConfig.rows || 1}, 1fr)`,
+                      gap: isFullscreen ? '0.5rem' : isMobileView ? '0.5rem' : '1rem',
                       width: '100%',
-                      height: '100%',
-                      padding: isFullscreen ? '0.5rem' : '1rem'
+                      height: isMobileView ? 'auto' : '100%',
+                      padding: isFullscreen ? '0.5rem' : isMobileView ? '0.5rem' : '1rem',
+                      overflowY: isMobileView ? 'auto' : 'hidden'
                     }}
                   >
                     {/* Vidéo locale */}
@@ -3451,17 +3492,17 @@ const CommunicationRoom = ({ user }) => {
           {/* Panneau latéral avec chat et participants - OPTIMISÉ et RESPONSIVE */}
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.95)',
-            borderLeft: window.innerWidth >= 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
-            borderTop: window.innerWidth < 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            borderLeft: !isMobileView ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            borderTop: isMobileView ? '1px solid rgba(255,255,255,0.1)' : 'none',
             display: 'flex',
             flexDirection: 'column',
             backdropFilter: 'blur(10px)',
             transition: 'all 0.3s ease',
-            width: isChatOpen ? (window.innerWidth < 768 ? '100%' : window.innerWidth < 1024 ? '320px' : '380px') : '0',
-            height: window.innerWidth < 768 && isChatOpen ? '40vh' : 'auto',
+            width: isChatOpen ? (isMobileView ? '100%' : isTabletView ? '320px' : '380px') : '0',
+            height: isMobileView && isChatOpen ? '40vh' : 'auto',
             opacity: isChatOpen ? 1 : 0,
-            position: window.innerWidth < 768 && isChatOpen ? 'absolute' : 'relative',
-            bottom: window.innerWidth < 768 && isChatOpen ? '80px' : 'auto',
+            position: isMobileView && isChatOpen ? 'absolute' : 'relative',
+            bottom: isMobileView && isChatOpen ? '80px' : 'auto',
             zIndex: 1000
           }}>
             {/* Onglets Chat/Participants */}
@@ -3475,7 +3516,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(false)}
                 style={{
                   flex: 1,
-                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
+                  padding: isMobileView ? '0.75rem' : '1rem',
                   background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3496,7 +3537,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(true)}
                 style={{
                   flex: 1,
-                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
+                  padding: isMobileView ? '0.75rem' : '1rem',
                   background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3909,8 +3950,6 @@ const CommunicationRoom = ({ user }) => {
   };
 
   // MODE LISTE DES SESSIONS — RESPONSIVE COMPLET
-  const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
-
   return (
     <div style={{ padding: '1rem', minHeight: 'calc(100vh - 80px)', boxSizing: 'border-box' }}>
       <style>{globalStyles}{`

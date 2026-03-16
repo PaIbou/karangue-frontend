@@ -1,4 +1,4 @@
-// communication/CommunicationRoom.js - VERSION AVEC LOGGING MAXIMAL
+// communication/CommunicationRoom.js - VERSION PROFESSIONNELLE COMPLÈTE AVEC MANAGERS INTÉGRÉS
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import io from 'socket.io-client';
@@ -7,63 +7,11 @@ import SessionControls from './SessionControls';
 import WebRTCReconnectionManager from './WebRTCReconnectionManager';
 import ActiveSpeakerDetector from './ActiveSpeakerDetector';
 import VideoLayoutManager from './VideoLayoutManager';
-import useCommunicationSync from './useCommunicationSync';
-import MeetingRoom from './MeetingRoom';
+import useCommunicationSync from './useCommunicationSync'; // ✅ Hook de sync temps réel
+import MeetingRoom from './MeetingRoom';                   // ✅ LiveKit — conférences multi-participants
 import { API_BASE_URL, SOCKET_URL } from '../config';
 
-// =============================================
-// SYSTÈME DE LOGGING ULTRA-DÉTAILLÉ
-// =============================================
-const LOG_LEVEL = {
-  DEBUG: 0,
-  INFO: 1,
-  WARN: 2,
-  ERROR: 3
-};
-
-const currentLogLevel = LOG_LEVEL.DEBUG; // Mettre à DEBUG pour voir tous les logs
-
-const logger = {
-  debug: (...args) => {
-    if (currentLogLevel <= LOG_LEVEL.DEBUG) {
-      console.log(`🔍 [DEBUG] ${new Date().toISOString()} -`, ...args);
-    }
-  },
-  info: (...args) => {
-    if (currentLogLevel <= LOG_LEVEL.INFO) {
-      console.log(`ℹ️ [INFO] ${new Date().toISOString()} -`, ...args);
-    }
-  },
-  warn: (...args) => {
-    if (currentLogLevel <= LOG_LEVEL.WARN) {
-      console.warn(`⚠️ [WARN] ${new Date().toISOString()} -`, ...args);
-    }
-  },
-  error: (...args) => {
-    if (currentLogLevel <= LOG_LEVEL.ERROR) {
-      console.error(`❌ [ERROR] ${new Date().toISOString()} -`, ...args);
-    }
-  },
-  layout: (...args) => {
-    if (currentLogLevel <= LOG_LEVEL.DEBUG) {
-      console.log(`🎨 [LAYOUT] ${new Date().toISOString()} -`, ...args);
-    }
-  },
-  webrtc: (...args) => {
-    if (currentLogLevel <= LOG_LEVEL.DEBUG) {
-      console.log(`📡 [WEBRTC] ${new Date().toISOString()} -`, ...args);
-    }
-  },
-  socket: (...args) => {
-    if (currentLogLevel <= LOG_LEVEL.DEBUG) {
-      console.log(`🔌 [SOCKET] ${new Date().toISOString()} -`, ...args);
-    }
-  }
-};
-
 const CommunicationRoom = ({ user }) => {
-  logger.info('🚀 CommunicationRoom initialisé avec user:', user?._id);
-
   // États principaux
   const [sessions, setSessions] = useState([]);
   const [selectedSession, setSelectedSession] = useState(null);
@@ -78,13 +26,13 @@ const CommunicationRoom = ({ user }) => {
   const [newSessionType, setNewSessionType] = useState('group');
   const [newSessionDescription, setNewSessionDescription] = useState('');
   const [isCreating, setIsCreating] = useState(false);
-  const [newSessionAccessType, setNewSessionAccessType] = useState('public');
-  const [createdJoinCode, setCreatedJoinCode] = useState(null);
-  const [showCodeModal, setShowCodeModal] = useState(false);
+  const [newSessionAccessType, setNewSessionAccessType] = useState('public'); // ✅ public | link_only | private
+  const [createdJoinCode, setCreatedJoinCode]       = useState(null);
+  const [showCodeModal, setShowCodeModal]           = useState(false);
   const [pendingLinkSession, setPendingLinkSession] = useState(null);
-  const [enteredCode, setEnteredCode] = useState('');
-  const [codeError, setCodeError] = useState('');
-  const [isVerifyingCode, setIsVerifyingCode] = useState(false);
+  const [enteredCode, setEnteredCode]               = useState('');
+  const [codeError, setCodeError]                   = useState('');
+  const [isVerifyingCode, setIsVerifyingCode]       = useState(false);
   
   // États média
   const [localStream, setLocalStream] = useState(null);
@@ -100,7 +48,7 @@ const CommunicationRoom = ({ user }) => {
   const [chatMessages, setChatMessages] = useState([]);
   const [newChatMessage, setNewChatMessage] = useState('');
   
-  // États avancés
+  // NOUVEAUX ÉTATS PROFESSIONNELS
   const [isChatOpen, setIsChatOpen] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [presenterId, setPresenterId] = useState(null);
@@ -108,12 +56,12 @@ const CommunicationRoom = ({ user }) => {
   const [videoQuality, setVideoQuality] = useState('high');
   const [showParticipantsList, setShowParticipantsList] = useState(true);
   const [isRaiseHand, setIsRaiseHand] = useState(false);
-  const [currentLayout, setCurrentLayout] = useState('grid');
+  const [currentLayout, setCurrentLayout] = useState('grid'); // NOUVEAU: Suivi du layout actuel
   
-  // États salle d'attente
+  // ÉTATS POUR LA SALLE D'ATTENTE
   const [waitingRoomUsers, setWaitingRoomUsers] = useState([]);
   const [showWaitingRoomModal, setShowWaitingRoomModal] = useState(false);
-  const [userRole, setUserRole] = useState('participant');
+  const [userRole, setUserRole] = useState('participant'); // 'host', 'co-host', 'participant', 'guest'
   
   // Références
   const localVideoRef = useRef(null);
@@ -128,19 +76,14 @@ const CommunicationRoom = ({ user }) => {
   const audioAnalysersRef = useRef({});
   const fullscreenRef = useRef(null);
   const animationFrameRef = useRef(null);
-  const videoContainerRef = useRef(null);
+  const videoContainerRef = useRef(null); // NOUVEAU: Container pour VideoLayoutManager
 
-  // Managers
+  // ✅ NOUVEAU: Références aux managers professionnels
   const reconnectionManagerRef = useRef(null);
   const activeSpeakerDetectorRef = useRef(null);
   const videoLayoutManagerRef = useRef(null);
 
-  // Compteur pour tracking
-  const renderCount = useRef(0);
-  renderCount.current++;
-  logger.debug(`🔄 Render #${renderCount.current} - isInRoom: ${isInRoom}, participants: ${Object.keys(peers).length}`);
-
-  // Configuration ICE
+  // Configuration ICE optimisée
   const iceServers = useMemo(() => ({
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
@@ -186,7 +129,7 @@ const CommunicationRoom = ({ user }) => {
     return qualitySettings[videoQuality] || qualitySettings.high;
   }, [videoQuality]);
 
-  // Configuration audio
+  // Configuration audio professionnelle
   const audioConstraints = useMemo(() => ({
     echoCancellation: true,
     noiseSuppression: true,
@@ -197,19 +140,9 @@ const CommunicationRoom = ({ user }) => {
     volume: 1.0
   }), []);
 
-  // =============================================
-  // INITIALISATION DES MANAGERS AVEC LOGGING
-  // =============================================
+  // ✅ NOUVEAU: Initialisation des managers professionnels
   useEffect(() => {
-    logger.info('🔄 Début de l\'initialisation des managers...');
-    logger.debug('État initial des refs:', {
-      videoContainerRef: !!videoContainerRef.current,
-      localVideoRef: !!localVideoRef.current,
-      localStream: !!localStream
-    });
-
     // Initialiser WebRTCReconnectionManager
-    logger.debug('Création du WebRTCReconnectionManager...');
     reconnectionManagerRef.current = new WebRTCReconnectionManager({
       maxReconnectAttempts: 5,
       reconnectInterval: 2000,
@@ -224,7 +157,7 @@ const CommunicationRoom = ({ user }) => {
       },
       
       onConnectionStateChange: (peerId, state) => {
-        logger.webrtc(`État de connexion pour ${peerId}: ${state}`);
+        console.log(`📡 [${peerId}] État de connexion: ${state}`);
         setParticipantsInfo(prev => ({
           ...prev,
           [peerId]: {
@@ -235,10 +168,12 @@ const CommunicationRoom = ({ user }) => {
       },
       
       onQualityChange: (peerId, quality, stats) => {
+        // Mapper les valeurs WebRTCReconnectionManager -> ParticipantVideo
+        // excellent/good -> 'good' | fair -> 'medium' | poor -> 'poor'
         const mappedQuality = (quality === 'excellent' || quality === 'good') ? 'good'
                             : quality === 'fair' ? 'medium'
                             : 'poor';
-        logger.webrtc(`Qualité pour ${peerId}: ${quality} -> ${mappedQuality}`, stats);
+        console.log(`📊 [${peerId}] Qualité: ${quality} -> ${mappedQuality}`, stats);
         setParticipantsInfo(prev => ({
           ...prev,
           [peerId]: {
@@ -246,7 +181,9 @@ const CommunicationRoom = ({ user }) => {
             connectionQuality: mappedQuality
           }
         }));
+        // Mettre a jour aussi le participant local si c'est lui
         if (peerId === 'local') setConnectionQuality(mappedQuality);
+        // Adapter la qualite video globale
         if (mappedQuality === 'poor' && videoQuality !== 'low') {
           setVideoQuality('low');
           showMessage('Qualité vidéo réduite pour améliorer la connexion', 'warning');
@@ -256,31 +193,32 @@ const CommunicationRoom = ({ user }) => {
       },
       
       onReconnecting: (peerId, attempt, delay) => {
-        logger.warn(`Reconnexion [${peerId}] tentative ${attempt} dans ${delay}ms`);
+        console.log(`🔄 Reconnexion [${peerId}] tentative ${attempt} dans ${delay}ms`);
         setIsReconnecting(true);
         showMessage(`Reconnexion en cours... (${attempt}/5)`, 'warning');
       },
       
       onReconnected: (peerId) => {
-        logger.info(`Reconnexion réussie pour [${peerId}]`);
+        console.log(`✅ Reconnexion réussie pour [${peerId}]`);
         setIsReconnecting(false);
         showMessage('Connexion rétablie !', 'success');
       },
       
       onReconnectFailed: (peerId, reason) => {
-        logger.error(`Échec reconnexion [${peerId}]: ${reason}`);
+        console.error(`❌ Échec reconnexion [${peerId}]: ${reason}`);
         setIsReconnecting(false);
         showMessage('Impossible de reconnecter. Rafraîchissez la page.', 'error');
       },
       
       onStatsUpdate: (peerId, stats) => {
-        logger.webrtc(`Stats [${peerId}]: RTT=${stats.rtt}ms, Perte=${stats.packetsLost}`);
+        // Mettre à jour les statistiques dans participantsInfo si nécessaire
+        if (process.env.NODE_ENV === 'development') {
+          console.log(`📈 Stats [${peerId}]: RTT=${stats.rtt}ms, Perte=${stats.packetsLost}`);
+        }
       }
     });
-    logger.info('✅ WebRTCReconnectionManager initialisé');
 
     // Initialiser ActiveSpeakerDetector
-    logger.debug('Création du ActiveSpeakerDetector...');
     activeSpeakerDetectorRef.current = new ActiveSpeakerDetector({
       volumeThreshold: 0.05,
       analysisInterval: 100,
@@ -289,19 +227,20 @@ const CommunicationRoom = ({ user }) => {
       maxSilenceTime: 1000,
       useAudioContext: true,
       fallbackToGetStats: true,
-      debug: true,
+      debug: process.env.NODE_ENV === 'development',
       
       onActiveSpeakerChange: (newSpeakerId, previousSpeakerId) => {
-        logger.info(`🎤 Orateur actif: ${newSpeakerId || 'personne'}`);
+        console.log(`🎤 Orateur actif: ${newSpeakerId || 'personne'}`);
         setActiveSpeaker(newSpeakerId);
         
+        // Notifier le layout manager du changement d'orateur
         if (videoLayoutManagerRef.current) {
           videoLayoutManagerRef.current.setActiveSpeaker(newSpeakerId);
-          logger.layout('Active speaker mis à jour dans layout manager');
         }
       },
       
       onSpeakingStatusChange: (peerId, isSpeaking, level) => {
+        // Mettre à jour le statut de parole dans participantsInfo
         setParticipantsInfo(prev => ({
           ...prev,
           [peerId]: {
@@ -311,237 +250,73 @@ const CommunicationRoom = ({ user }) => {
         }));
       }
     });
-    logger.info('✅ ActiveSpeakerDetector initialisé');
 
-    // Initialiser VideoLayoutManager
-    logger.info('🔄 Tentative d\'initialisation du VideoLayoutManager...');
-    logger.debug('Vérification des prérequis:', {
-      container: videoContainerRef.current ? '✅' : '❌',
-      managerDejaCree: videoLayoutManagerRef.current ? '✅' : '❌'
-    });
-
+    // Initialiser VideoLayoutManager (après que le container soit monté)
     if (videoContainerRef.current && !videoLayoutManagerRef.current) {
-      try {
-        logger.debug('Création du VideoLayoutManager avec container:', videoContainerRef.current);
+      videoLayoutManagerRef.current = new VideoLayoutManager({
+        containerElement: videoContainerRef.current,
+        defaultLayout: 'grid',
+        maxGridVideos: 25,
+        gap: 8,
+        padding: 16,
+        minVideoWidth: 160,
+        minVideoHeight: 90,
+        aspectRatio: 16/9,
+        spotlightSize: 0.7,
+        sidebarWidth: 280,
+        sidebarPosition: 'right',
+        animationDuration: 300,
+        debug: process.env.NODE_ENV === 'development',
         
-        videoLayoutManagerRef.current = new VideoLayoutManager({
-          containerElement: videoContainerRef.current,
-          defaultLayout: 'grid',
-          maxGridVideos: 25,
-          gap: 8,
-          padding: 16,
-          minVideoWidth: 160,
-          minVideoHeight: 90,
-          aspectRatio: 16/9,
-          spotlightSize: 0.7,
-          sidebarWidth: 280,
-          sidebarPosition: 'right',
-          animationDuration: 300,
-          debug: true,
-          
-          onLayoutChange: (newLayout, previousLayout) => {
-            logger.layout(`Layout changé: ${previousLayout} → ${newLayout}`);
-            setCurrentLayout(newLayout);
-          },
-          
-          onVideoClick: (participantId) => {
-            logger.layout(`Vidéo cliquée: ${participantId}`);
-            if (videoLayoutManagerRef.current) {
-              videoLayoutManagerRef.current.setFullscreen(participantId);
-            }
+        onLayoutChange: (newLayout, previousLayout) => {
+          console.log(`🎨 Layout changé: ${previousLayout} → ${newLayout}`);
+          setCurrentLayout(newLayout);
+        },
+        
+        onVideoClick: (participantId) => {
+          console.log(`🖱️ Vidéo cliquée: ${participantId}`);
+          // Optionnel: mettre en plein écran ou spotlight
+          if (videoLayoutManagerRef.current) {
+            videoLayoutManagerRef.current.setFullscreen(participantId);
           }
-        });
-        
-        logger.info('✅ VideoLayoutManager créé avec succès');
-
-        // Ajouter la vidéo locale
-        if (localVideoRef.current && localStream) {
-          logger.info('🔄 Ajout de la vidéo locale au layout manager');
-          
-          const localVideoElement = document.createElement('video');
-          localVideoElement.srcObject = localStream;
-          localVideoElement.autoplay = true;
-          localVideoElement.playsInline = true;
-          localVideoElement.muted = true;
-          localVideoElement.dataset.participantId = 'local';
-          localVideoElement.dataset.isLocal = 'true';
-          
-          const participantName = participantsInfo['local']?.userName || 
-                                  `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 
-                                  'Vous';
-          
-          logger.debug('Création élément vidéo locale:', {
-            participantName,
-            streamActif: !!localStream,
-            tracks: localStream.getTracks().map(t => `${t.kind}:${t.enabled}`)
-          });
-          
-          videoLayoutManagerRef.current.addParticipant('local', localVideoElement, {
-            name: participantName,
-            stream: localStream,
-            isLocal: true,
-            muted: true
-          });
-          
-          logger.info('✅ Vidéo locale ajoutée au layout manager');
-        } else {
-          logger.warn('⚠️ Impossible d\'ajouter la vidéo locale:', {
-            localVideoRef: !!localVideoRef.current,
-            localStream: !!localStream
-          });
         }
-
-        // Logger l'état initial
-        logger.info('📊 État initial du layout manager:', {
-          participants: videoLayoutManagerRef.current.getParticipantCount(),
-          layout: videoLayoutManagerRef.current.getCurrentLayout(),
-          containerSize: videoLayoutManagerRef.current.containerSize
-        });
-
-      } catch (error) {
-        logger.error('❌ Erreur lors de la création du VideoLayoutManager:', error);
-      }
-    } else {
-      logger.warn('⚠️ VideoLayoutManager non initialisé:', {
-        containerExiste: !!videoContainerRef.current,
-        managerExiste: !!videoLayoutManagerRef.current
       });
+
+      // Ajouter la vidéo locale au layout manager
+      if (localVideoRef.current && localStream) {
+        const localVideoElement = localVideoRef.current.cloneNode(true);
+        localVideoElement.srcObject = localStream;
+        localVideoElement.autoplay = true;
+        localVideoElement.playsInline = true;
+        localVideoElement.muted = true;
+        
+        videoLayoutManagerRef.current.addParticipant('local', localVideoElement, {
+          name: participantsInfo['local']?.userName || `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Vous',
+          stream: localStream,
+          isLocal: true,
+          muted: true
+        });
+      }
     }
 
-    // Nettoyage
+    // Nettoyage au démontage du composant
     return () => {
-      logger.info('🔄 Nettoyage des managers...');
       if (reconnectionManagerRef.current) {
         reconnectionManagerRef.current.destroy();
-        logger.debug('WebRTCReconnectionManager détruit');
       }
       if (activeSpeakerDetectorRef.current) {
         activeSpeakerDetectorRef.current.destroy();
-        logger.debug('ActiveSpeakerDetector détruit');
       }
       if (videoLayoutManagerRef.current) {
         videoLayoutManagerRef.current.destroy();
-        logger.debug('VideoLayoutManager détruit');
       }
     };
-  }, [localStream, participantsInfo, user]);
-
-  // =============================================
-  // EFFET DE SURVEILLANCE DU LAYOUT MANAGER
-  // =============================================
-  useEffect(() => {
-    if (!videoLayoutManagerRef.current) {
-      logger.debug('Layout manager pas encore disponible pour la surveillance');
-      return;
-    }
-
-    const interval = setInterval(() => {
-      logger.layout('=== ÉTAT DU LAYOUT MANAGER ===');
-      logger.layout(`Layout actuel: ${videoLayoutManagerRef.current.getCurrentLayout()}`);
-      logger.layout(`Participants: ${videoLayoutManagerRef.current.getParticipantCount()}`);
-      logger.layout(`Container size:`, videoLayoutManagerRef.current.containerSize);
-      
-      const participants = videoLayoutManagerRef.current.getAllParticipants();
-      logger.layout('Participants dans le layout:', participants.map(p => ({
-        id: p.id,
-        name: p.name,
-        isLocal: p.isLocal
-      })));
-
-      // Vérifier si les éléments sont bien dans le DOM
-      participants.forEach(p => {
-        const element = document.querySelector(`[data-participant-id="${p.id}"]`);
-        logger.layout(`- ${p.id}: ${element ? '✅ dans DOM' : '❌ PAS dans DOM'}`);
-      });
-
-    }, 5000); // Toutes les 5 secondes
-
-    return () => clearInterval(interval);
-  }, []);
-
-  // =============================================
-  // EFFET DE SYNCHRONISATION PEERS -> LAYOUT MANAGER
-  // =============================================
-  useEffect(() => {
-    const peerCount = Object.keys(peers).length;
-    logger.debug(`📊 peers a changé: ${peerCount} participants`);
-    
-    if (videoLayoutManagerRef.current) {
-      const layoutCount = videoLayoutManagerRef.current.getParticipantCount();
-      logger.debug(`Comparaison: peers=${peerCount}, layout=${layoutCount}`);
-      
-      if (peerCount !== layoutCount - 1) { // -1 pour exclure le local
-        logger.warn(`⚠️ Désynchronisation détectée! peers=${peerCount}, layout=${layoutCount}`);
-        
-        // Forcer une mise à jour
-        videoLayoutManagerRef.current._scheduleLayoutUpdate();
-      }
-    }
-  }, [peers]);
-
-  // =============================================
-  // FONCTION DE DIAGNOSTIC
-  // =============================================
-  const diagnoseLayout = useCallback(() => {
-    logger.info('🔍 ===== DIAGNOSTIC COMPLET DU LAYOUT =====');
-    logger.info('1. ÉTAT DES RÉFÉRENCES:');
-    logger.info(`   - videoLayoutManagerRef: ${videoLayoutManagerRef.current ? '✅' : '❌'}`);
-    logger.info(`   - videoContainerRef: ${videoContainerRef.current ? '✅' : '❌'}`);
-    logger.info(`   - localVideoRef: ${localVideoRef.current ? '✅' : '❌'}`);
-    
-    if (videoContainerRef.current) {
-      logger.info(`   - Container dimensions: ${videoContainerRef.current.clientWidth}x${videoContainerRef.current.clientHeight}`);
-      logger.info(`   - Enfants dans container: ${videoContainerRef.current.children.length}`);
-    }
-    
-    if (videoLayoutManagerRef.current) {
-      logger.info('2. ÉTAT DU LAYOUT MANAGER:');
-      logger.info(`   - Layout actuel: ${videoLayoutManagerRef.current.getCurrentLayout()}`);
-      logger.info(`   - Participants: ${videoLayoutManagerRef.current.getParticipantCount()}`);
-      logger.info(`   - Container size:`, videoLayoutManagerRef.current.containerSize);
-      
-      const participants = videoLayoutManagerRef.current.getAllParticipants();
-      logger.info('   - Liste des participants:', participants);
-      
-      participants.forEach(p => {
-        const element = document.querySelector(`[data-participant-id="${p.id}"]`);
-        logger.info(`   - ${p.id}: ${element ? '✅ élément trouvé' : '❌ élément manquant'}`);
-        if (element) {
-          const rect = element.getBoundingClientRect();
-          logger.info(`     position: ${rect.width}x${rect.height} à (${rect.left},${rect.top})`);
-        }
-      });
-    }
-    
-    logger.info('3. ÉTAT DES PEERS:');
-    logger.info(`   - peersRef:`, Object.keys(peersRef.current));
-    logger.info(`   - peers state:`, Object.keys(peers));
-    
-    logger.info('4. PARTICIPANTS INFO:');
-    logger.info(`   -`, participantsInfo);
-    
-    logger.info('5. STREAMS:');
-    logger.info(`   - localStream: ${localStream ? '✅' : '❌'}`);
-    if (localStream) {
-      logger.info(`   - tracks:`, localStream.getTracks().map(t => `${t.kind}:${t.enabled}`));
-    }
-    
-    logger.info('6. CONDITIONS DE RENDU:');
-    const useLayoutManager = videoLayoutManagerRef.current && videoLayoutManagerRef.current.getParticipantCount() > 0;
-    logger.info(`   - Utilise layout manager: ${useLayoutManager ? '✅' : '❌'}`);
-    logger.info(`   - Utilise fallback: ${!useLayoutManager ? '✅' : '❌'}`);
-    
-    // Forcer une mise à jour
-    if (videoLayoutManagerRef.current) {
-      logger.info('7. FORÇAGE D\'UNE MISE À JOUR...');
-      videoLayoutManagerRef.current._scheduleLayoutUpdate();
-    }
-    
-    logger.info('🔍 ===== FIN DU DIAGNOSTIC =====');
-  }, [peers, participantsInfo, localStream]);
+  }, []); // Dépendances vides car les managers sont créés une seule fois
 
   // Déterminer le rôle utilisateur
   useEffect(() => {
+    // Pour une plateforme médicale, le médecin est généralement l'hôte
+    // ✅ FIX : le champ s'appelle userType, pas role (objet User retourné par /auth/me)
     const isDoctor = user?.userType === 'medecin';
     const isPatient = user?.userType === 'patient';
     
@@ -550,17 +325,18 @@ const CommunicationRoom = ({ user }) => {
     } else if (isPatient) {
       setUserRole('participant');
     }
-    logger.debug(`Rôle utilisateur défini: ${isDoctor ? 'host' : isPatient ? 'participant' : 'guest'}`);
   }, [user]);
 
-  // Hook de synchronisation
+  // ✅ SYNC TEMPS RÉEL — Hook useCommunicationSync branché
+  const syncUserId = localStorage.getItem('userId');
   useCommunicationSync({
-    autoConnect: !isInRoom,
-    debug: true,
+    autoConnect: !isInRoom, // Actif seulement hors salle (le socket WebRTC prend le relais dedans)
+    debug: false,
     onSessionCreated: (session) => {
       setSessions(prev => {
         const exists = prev.some(s => s.sessionId === session.sessionId || s.id === session.id);
         if (exists) return prev;
+        // Rejeter uniquement les sessions private (non diffusees par le backend)
         if (session.accessType === 'private') return prev;
         return [session, ...prev];
       });
@@ -613,6 +389,7 @@ const CommunicationRoom = ({ user }) => {
     }
   }, [chatMessages]);
 
+  // Écoute des changements fullscreen
   useEffect(() => {
     const handleFullscreenChange = () => {
       setIsFullscreen(!!document.fullscreenElement);
@@ -629,10 +406,12 @@ const CommunicationRoom = ({ user }) => {
     };
   }, []);
 
+  // NOUVEAU: Analyse audio pour détecter qui parle (déléguée au ActiveSpeakerDetector)
   const startAudioAnalysis = useCallback(() => {
     if (activeSpeakerDetectorRef.current) {
       activeSpeakerDetectorRef.current.start();
     } else {
+      // Fallback sur l'ancienne méthode
       if (animationFrameRef.current) return;
       
       const analyseAudio = () => {
@@ -673,6 +452,7 @@ const CommunicationRoom = ({ user }) => {
     }
   }, []);
 
+  // Fonctions utilitaires
   const showMessage = useCallback((msg, type = 'info') => {
     const iconMap = {
       success: '✅',
@@ -683,7 +463,7 @@ const CommunicationRoom = ({ user }) => {
     setMessage(`${iconMap[type] || 'ℹ️'} ${msg}`);
   }, []);
 
-  // Fonctions pour la salle d'attente
+  // NOUVEAU: Fonctions pour la salle d'attente
   const handleAcceptUser = useCallback(async (waitingUserId) => {
     try {
       const token = localStorage.getItem('token');
@@ -696,10 +476,12 @@ const CommunicationRoom = ({ user }) => {
         }
       );
       
+      // Mettre à jour la liste d'attente locale
       setWaitingRoomUsers(prev => prev.filter(user => user.userId !== waitingUserId));
+      
       showMessage('Utilisateur accepté dans la session', 'success');
     } catch (error) {
-      logger.error('Erreur acceptation utilisateur:', error);
+      console.error('Erreur acceptation utilisateur:', error);
       showMessage('Erreur lors de l\'acceptation', 'error');
     }
   }, [showMessage]);
@@ -716,10 +498,12 @@ const CommunicationRoom = ({ user }) => {
         }
       );
       
+      // Mettre à jour la liste d'attente locale
       setWaitingRoomUsers(prev => prev.filter(user => user.userId !== waitingUserId));
+      
       showMessage('Utilisateur refusé', 'info');
     } catch (error) {
-      logger.error('Erreur refus utilisateur:', error);
+      console.error('Erreur refus utilisateur:', error);
       showMessage('Erreur lors du refus', 'error');
     }
   }, [showMessage]);
@@ -747,6 +531,7 @@ const CommunicationRoom = ({ user }) => {
           setConnectionQuality('good');
         }
         
+        // Surveillance des statistiques RTC via le reconnection manager
         if (reconnectionManagerRef.current) {
           Object.entries(peersRef.current).forEach(([peerId, peer]) => {
             if (peer.connection) {
@@ -774,6 +559,7 @@ const CommunicationRoom = ({ user }) => {
     }
   }, []);
 
+  // NOUVEAU: Gestion mode plein écran améliorée
   const toggleFullscreen = useCallback(() => {
     if (!document.fullscreenElement) {
       if (fullscreenRef.current?.requestFullscreen) {
@@ -794,6 +580,7 @@ const CommunicationRoom = ({ user }) => {
     }
   }, []);
 
+  // NOUVEAU: Gestion main levée COMPLÈTE
   const toggleRaiseHand = useCallback(() => {
     const newState = !isRaiseHand;
     setIsRaiseHand(newState);
@@ -812,6 +599,7 @@ const CommunicationRoom = ({ user }) => {
     }
   }, [isRaiseHand, user, showMessage]);
 
+  // Fonctions API
   const fetchSessions = useCallback(async () => {
     try {
       const token = localStorage.getItem('token');
@@ -821,7 +609,7 @@ const CommunicationRoom = ({ user }) => {
       });
       setSessions(res.data.data.sessions || []);
     } catch (error) {
-      logger.error('Erreur chargement sessions:', error);
+      console.error('Erreur chargement sessions:', error);
       if (error.code === 'ECONNABORTED') {
         showMessage('Temps de réponse dépassé', 'warning');
       } else {
@@ -830,13 +618,13 @@ const CommunicationRoom = ({ user }) => {
     }
   }, [showMessage]);
 
+  // ✅ CORRIGÉ: createSession avec toutes les dépendances
   const joinRoom = useCallback(async (session) => {
-    logger.info('🚪 Tentative de rejoindre la session:', session);
     setIsConnecting(true);
-    
     try {
       const token = localStorage.getItem('token');
       
+      // Si c'est un patient et la session est privée, aller en salle d'attente
       if (userRole === 'participant' || userRole === 'guest') {
         await axios.post(
           `${API_BASE_URL}/communications/sessions/${session.id}/join`,
@@ -857,18 +645,15 @@ const CommunicationRoom = ({ user }) => {
         );
       }
 
+      // Gestion des permissions caméra
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: videoConstraints,
           audio: audioConstraints
         });
-        logger.info('✅ Stream local obtenu:', {
-          videoTracks: stream.getVideoTracks().length,
-          audioTracks: stream.getAudioTracks().length
-        });
       } catch (err) {
-        logger.warn('Erreur caméra/micro:', err);
+        console.warn('Erreur caméra/micro:', err);
         
         if (err.name === 'NotAllowedError') {
           showMessage('Permission caméra/micro refusée. La session continuera sans média', 'warning');
@@ -887,14 +672,14 @@ const CommunicationRoom = ({ user }) => {
       setLocalStream(stream);
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
-        logger.debug('Stream local attaché à videoRef');
       }
 
+      // ✅ NOUVEAU: Enregistrer le stream local dans ActiveSpeakerDetector
       if (activeSpeakerDetectorRef.current && stream.getAudioTracks().length > 0) {
         activeSpeakerDetectorRef.current.registerPeer('local', null, stream);
-        logger.debug('Peer local enregistré dans ActiveSpeakerDetector');
       }
 
+      // Créer l'analyseur audio pour le stream local (fallback)
       if (stream.getAudioTracks().length > 0 && !activeSpeakerDetectorRef.current) {
         const audioContext = new (window.AudioContext || window.webkitAudioContext)();
         const source = audioContext.createMediaStreamSource(stream);
@@ -908,12 +693,12 @@ const CommunicationRoom = ({ user }) => {
       connectSocket(session.sessionId, stream);
       setIsInRoom(true);
       reconnectAttemptsRef.current = 0;
-      
+      // Initialiser la qualite du participant local
       setParticipantsInfo(prev => ({
         ...prev,
         local: { ...prev.local, connectionQuality: 'good' }
       }));
-
+      // Mesurer la qualite reseau locale via navigator.connection
       const updateLocalQuality = () => {
         const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
         if (conn) {
@@ -930,18 +715,17 @@ const CommunicationRoom = ({ user }) => {
       };
       updateLocalQuality();
       const localQualityInterval = setInterval(updateLocalQuality, 5000);
-      setTimeout(() => clearInterval(localQualityInterval), 3600000);
-      
+      setTimeout(() => clearInterval(localQualityInterval), 3600000); // 1h max
       showMessage('Vous avez rejoint la conférence', 'success');
-      logger.info('✅ Session rejointe avec succès');
-      
     } catch (error) {
-      logger.error('Erreur rejoindre:', error);
+      console.error('Erreur rejoindre:', error);
       if (error.response?.status === 403) {
         showMessage('Session pleine ou accès refusé', 'error');
       } else if (error.response?.status === 401) {
+        // Redirection vers la salle d'attente
         showMessage('En attente d\'autorisation du médecin...', 'warning');
-        connectSocket(session.sessionId, null, true);
+        // Le socket gérera la connexion à la salle d'attente
+        connectSocket(session.sessionId, null, true); // true = mode attente
       } else if (error.code === 'ECONNABORTED') {
         showMessage('Temps de connexion dépassé', 'error');
       } else {
@@ -952,10 +736,8 @@ const CommunicationRoom = ({ user }) => {
     }
   }, [videoConstraints, audioConstraints, userRole, showMessage]);
 
-  // Gestion Socket.io
+  // ✅ Gestion Socket.io améliorée et SYNCHRONISÉE avec salle d'attente - VERSION CORRIGÉE
   const connectSocket = useCallback((sessionId, stream, isWaitingRoom = false) => {
-    logger.socket('Connexion socket, isWaitingRoom:', isWaitingRoom);
-    
     const socket = io(`${SOCKET_URL}/communications`, {
       auth: { token: localStorage.getItem('token') },
       reconnection: true,
@@ -980,13 +762,14 @@ const CommunicationRoom = ({ user }) => {
     });
     
     socketRef.current = socket;
-    logger.socket('Socket créé avec ID:', socket.id);
 
     const userId = user?._id || localStorage.getItem('userId');
     const userName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Utilisateur';
 
+    // Événements Socket
     const setupSocketEvents = () => {
       if (isWaitingRoom) {
+        // Connexion à la salle d'attente
         socket.emit('join-waiting-room', { 
           sessionId, 
           userId, 
@@ -994,8 +777,10 @@ const CommunicationRoom = ({ user }) => {
           userRole,
           userAgent: navigator.userAgent
         });
+        
         showMessage('Vous êtes en salle d\'attente. Le médecin vous admettra sous peu.', 'info');
       } else {
+        // Connexion normale à la session
         socket.emit('join-session', { 
           sessionId, 
           userId, 
@@ -1015,6 +800,7 @@ const CommunicationRoom = ({ user }) => {
           }
         });
 
+        // Informations locales
         setParticipantsInfo(prev => ({
           ...prev,
           'local': {
@@ -1031,9 +817,10 @@ const CommunicationRoom = ({ user }) => {
         }));
       }
 
+      // NOUVEAU: Événements pour la salle d'attente
       if (userRole === 'host') {
+        // Notification quand un patient arrive en salle d'attente
         socket.on('patient-waiting', (waitingUser) => {
-          logger.info('Patient en attente:', waitingUser);
           setWaitingRoomUsers(prev => {
             if (!prev.some(u => u.userId === waitingUser.userId)) {
               return [...prev, waitingUser];
@@ -1041,23 +828,28 @@ const CommunicationRoom = ({ user }) => {
             return prev;
           });
           
+          // Afficher une notification pour le médecin
           showMessage(`${waitingUser.userName} est en salle d'attente`, 'info');
           
+          // Si le modal n'est pas ouvert, afficher une notification
           if (!showWaitingRoomModal) {
             setShowWaitingRoomModal(true);
           }
         });
 
+        // Notification quand un patient quitte la salle d'attente
         socket.on('patient-left-waiting', (userId) => {
           setWaitingRoomUsers(prev => prev.filter(u => u.userId !== userId));
         });
       }
 
+      // Pour les patients en attente: notification d'acceptation
       socket.on('accepted-to-session', () => {
-        logger.info('Accepté dans la session');
         showMessage('Vous avez été accepté dans la session !', 'success');
         setIsInRoom(true);
+        // Rejoindre la session principale
         if (selectedSession && !stream) {
+          // Si pas encore de stream, obtenir les permissions
           navigator.mediaDevices.getUserMedia({
             video: videoConstraints,
             audio: audioConstraints
@@ -1078,7 +870,8 @@ const CommunicationRoom = ({ user }) => {
               }
             });
           }).catch(err => {
-            logger.error('Erreur permissions après acceptation:', err);
+            console.error('Erreur permissions après acceptation:', err);
+            // Rejoindre sans média
             socket.emit('join-session', {
               sessionId,
               userId,
@@ -1094,14 +887,16 @@ const CommunicationRoom = ({ user }) => {
         }
       });
 
+      // Pour les patients en attente: notification de refus
       socket.on('rejected-from-session', (reason) => {
         showMessage(`Le médecin a refusé votre accès: ${reason}`, 'error');
         setIsInRoom(false);
         leaveRoom();
       });
 
+      // ✅ CORRIGÉ: Participants existants - Important pour la synchronisation
       socket.on('existing-participants', ({ participants, sessionInfo }) => {
-        logger.info(`📋 Participants existants reçus: ${participants.length}`, participants);
+        console.log(`📋 Participants existants reçus: ${participants.length}`, participants);
         
         participants.forEach(p => {
           setParticipantsInfo(prev => ({
@@ -1126,8 +921,9 @@ const CommunicationRoom = ({ user }) => {
         }
       });
 
+      // ✅ CORRIGÉ: Nouveau participant
       socket.on('user-joined', ({ peerId, userId, userName, userRole, mediaState }) => {
-        logger.info(`👤 ${userName} a rejoint avec peerId: ${peerId}`);
+        console.log(`👤 ${userName} a rejoint`);
         setParticipantsInfo(prev => ({
           ...prev,
           [peerId]: {
@@ -1144,6 +940,7 @@ const CommunicationRoom = ({ user }) => {
         }));
         createPeerConnection(peerId, stream, false, sessionId);
         
+        // Notification dans le chat
         setChatMessages(prev => [...prev, {
           type: 'system',
           user: 'System',
@@ -1152,8 +949,8 @@ const CommunicationRoom = ({ user }) => {
         }]);
       });
 
+      // Offres WebRTC
       socket.on('offer', async ({ peerId, offer }) => {
-        logger.webrtc(`Offre reçue de ${peerId}`);
         const pc = createPeerConnection(peerId, stream, false, sessionId);
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(offer));
@@ -1163,39 +960,37 @@ const CommunicationRoom = ({ user }) => {
           });
           await pc.setLocalDescription(answer);
           socket.emit('answer', { sessionId, peerId, answer });
-          logger.webrtc(`Réponse envoyée à ${peerId}`);
         } catch (error) {
-          logger.error('Erreur traitement offer:', error);
+          console.error('Erreur traitement offer:', error);
         }
       });
 
+      // Réponses WebRTC
       socket.on('answer', async ({ peerId, answer }) => {
-        logger.webrtc(`Réponse reçue de ${peerId}`);
         const pc = peersRef.current[peerId]?.connection;
         if (pc) {
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(answer));
-            logger.webrtc(`Remote description définie pour ${peerId}`);
           } catch (error) {
-            logger.error('Erreur traitement answer:', error);
+            console.error('Erreur traitement answer:', error);
           }
         }
       });
 
+      // Candidats ICE
       socket.on('ice-candidate', async ({ peerId, candidate }) => {
-        logger.webrtc(`Candidat ICE reçu de ${peerId}`);
         const pc = peersRef.current[peerId]?.connection;
         if (pc && candidate) {
           try {
             await pc.addIceCandidate(new RTCIceCandidate(candidate));
           } catch (error) {
-            logger.error('Erreur ajout ICE candidate:', error);
+            console.error('Erreur ajout ICE candidate:', error);
           }
         }
       });
 
+      // ✅ CORRIGÉ: Synchronisation des états média des participants
       socket.on('participant-media-updated', ({ peerId, mediaState, userId, userName }) => {
-        logger.info(`État média mis à jour pour ${peerId}:`, mediaState);
         setParticipantsInfo(prev => ({
           ...prev,
           [peerId]: {
@@ -1206,6 +1001,7 @@ const CommunicationRoom = ({ user }) => {
           }
         }));
         
+        // Notification visuelle
         if (peerId !== 'local') {
           const action = mediaState.screenShare ? 
             (mediaState.screenShare ? 'commencé à partager son écran' : 'arrêté le partage d\'écran') :
@@ -1223,12 +1019,12 @@ const CommunicationRoom = ({ user }) => {
             }]);
           }
           
+          // Gestion du présentateur
           if (mediaState.screenShare) {
             setPresenterId(peerId);
             if (videoLayoutManagerRef.current) {
               videoLayoutManagerRef.current.setScreenSharer(peerId);
               videoLayoutManagerRef.current.setLayout('presenter');
-              logger.layout('Mode présentateur activé pour', peerId);
             }
             showMessage(`${userName} partage son écran`, 'info');
           } else if (presenterId === peerId && !mediaState.screenShare) {
@@ -1236,12 +1032,12 @@ const CommunicationRoom = ({ user }) => {
             if (videoLayoutManagerRef.current) {
               videoLayoutManagerRef.current.setScreenSharer(null);
               videoLayoutManagerRef.current.setLayout('grid');
-              logger.layout('Retour au mode grille');
             }
           }
         }
       });
 
+      // ✅ CORRIGÉ: Gestion main levée synchronisée
       socket.on('raise-hand-updated', ({ peerId, isRaised, userName }) => {
         setParticipantsInfo(prev => ({
           ...prev,
@@ -1256,29 +1052,37 @@ const CommunicationRoom = ({ user }) => {
         }
       });
 
+      // ✅ CORRIGÉ: Chat message reçu - VERSION CORRIGÉE SANS DOUBLONS
       socket.on('chat-message', (messageObj) => {
+        // messageObj contient: id, userId, userName, message, timestamp, type
+        
         const isOwn = messageObj.userId === (user?._id || localStorage.getItem('userId'));
+        
+        // ✅ Vérification anti-doublon basée sur l'ID unique
         const messageExists = chatMessages.some(m => m.id === messageObj.id);
         
         if (!messageExists) {
-          logger.debug(`💬 Message reçu de ${messageObj.userName}`);
+          console.log(`💬 Message reçu de ${messageObj.userName}: ${messageObj.message.substring(0, 30)}...`);
+          
           setChatMessages(prev => [...prev, {
             ...messageObj,
             type: 'user',
             isOwn
           }]);
+        } else {
+          console.log('⚠️ Message en double ignoré:', messageObj.id);
         }
       });
 
+      // ✅ CORRIGÉ: Participant quitte
       socket.on('user-left', ({ peerId, userName }) => {
-        logger.info(`👋 ${userName} a quitté (peerId: ${peerId})`);
-        
         if (peersRef.current[peerId]) {
           peersRef.current[peerId].connection.close();
           delete peersRef.current[peerId];
           setPeers({ ...peersRef.current });
         }
         
+        // Désenregistrer des managers
         if (reconnectionManagerRef.current) {
           reconnectionManagerRef.current.unregisterPeer(peerId);
         }
@@ -1287,9 +1091,9 @@ const CommunicationRoom = ({ user }) => {
         }
         if (videoLayoutManagerRef.current) {
           videoLayoutManagerRef.current.removeParticipant(peerId);
-          logger.layout(`Participant ${peerId} retiré du layout`);
         }
         
+        // Nettoyer l'analyseur audio
         delete audioAnalysersRef.current[peerId];
         
         setParticipantsInfo(prev => {
@@ -1298,6 +1102,7 @@ const CommunicationRoom = ({ user }) => {
           return newInfo;
         });
         
+        // Si le présentateur quitte
         if (presenterId === peerId) {
           setPresenterId(null);
           if (videoLayoutManagerRef.current) {
@@ -1305,6 +1110,7 @@ const CommunicationRoom = ({ user }) => {
           }
         }
         
+        // Notification dans le chat
         if (userName) {
           setChatMessages(prev => [...prev, {
             type: 'system',
@@ -1315,12 +1121,14 @@ const CommunicationRoom = ({ user }) => {
         }
       });
 
+      // Mise à jour session
       socket.on('session-updated', (sessionData) => {
         setSelectedSession(prev => ({ ...prev, ...sessionData }));
       });
 
+      // Gestion connexion
       socket.on('connect', () => {
-        logger.socket('✅ Socket connecté avec ID:', socket.id);
+        console.log('✅ Socket connecté');
         setConnectionQuality('good');
         
         if (isReconnecting) {
@@ -1339,12 +1147,12 @@ const CommunicationRoom = ({ user }) => {
       });
 
       socket.on('connect_error', (error) => {
-        logger.error('❌ Erreur de connexion socket:', error);
+        console.error('❌ Erreur de connexion socket:', error);
         setConnectionQuality('poor');
       });
 
       socket.on('disconnect', (reason) => {
-        logger.socket('🔌 Socket déconnecté. Raison:', reason);
+        console.log('🔌 Socket déconnecté. Raison:', reason);
         
         if (reason === 'io server disconnect' || reason === 'transport close') {
           setIsInRoom(false);
@@ -1362,68 +1170,57 @@ const CommunicationRoom = ({ user }) => {
         }
       });
 
+      // Événements de reconnexion
       socket.on('reconnect', (attemptNumber) => {
-        logger.socket(`🔄 Reconnexion réussie après ${attemptNumber} tentatives`);
+        console.log(`🔄 Reconnexion réussie après ${attemptNumber} tentatives`);
         showMessage('Connexion rétablie', 'success');
       });
 
       socket.on('reconnect_attempt', (attemptNumber) => {
-        logger.socket(`🔄 Tentative de reconnexion ${attemptNumber}`);
+        console.log(`🔄 Tentative de reconnexion ${attemptNumber}`);
       });
 
       socket.on('reconnect_error', (error) => {
-        logger.error('❌ Erreur lors de la reconnexion:', error);
+        console.error('❌ Erreur lors de la reconnexion:', error);
       });
 
       socket.on('reconnect_failed', () => {
-        logger.error('❌ Échec de la reconnexion');
+        console.error('❌ Échec de la reconnexion');
         setIsReconnecting(false);
         setIsInRoom(false);
         showMessage('Impossible de se reconnecter. Veuillez rejoindre à nouveau la session', 'error');
       });
 
+      // Statistiques
       socket.on('connection-stats', (stats) => {
-        logger.socket('📊 Statistiques:', stats);
+        console.log('📊 Statistiques:', stats);
       });
     };
 
     setupSocketEvents();
-  }, [user, localStream, isReconnecting, isAudioEnabled, isVideoEnabled, presenterId, userRole, selectedSession, videoConstraints, audioConstraints, showMessage, chatMessages]);
+  }, [user, localStream, isReconnecting, isAudioEnabled, isVideoEnabled, presenterId, userRole, selectedSession, videoConstraints, audioConstraints, showMessage]);
 
   // Gestion WebRTC améliorée avec analyse audio
   const createPeerConnection = useCallback((peerId, stream, createOffer, sessionId) => {
-    logger.webrtc(`🔄 Création de connexion pour peer: ${peerId}`);
-    logger.webrtc(`  - stream présent: ${!!stream}`);
-    logger.webrtc(`  - createOffer: ${createOffer}`);
-    logger.webrtc(`  - sessionId: ${sessionId}`);
-    
-    if (peersRef.current[peerId]) {
-      logger.webrtc(`⚠️ Connexion existante pour ${peerId}, retour de l'existante`);
-      return peersRef.current[peerId].connection;
-    }
+    if (peersRef.current[peerId]) return peersRef.current[peerId].connection;
 
     const pc = new RTCPeerConnection(iceServers);
-    logger.webrtc(`✅ RTCPeerConnection créée pour ${peerId}`);
     
+    // ✅ NOUVEAU: Enregistrer le peer dans le reconnection manager
     if (reconnectionManagerRef.current) {
       reconnectionManagerRef.current.registerPeer(peerId, pc, stream);
-      logger.webrtc(`Peer ${peerId} enregistré dans reconnection manager`);
     }
     
+    // Ajout des tracks
     if (stream) {
       stream.getTracks().forEach(track => {
         pc.addTrack(track, stream);
-        logger.webrtc(`Track ${track.kind} ajouté à la connexion ${peerId}`);
       });
     }
 
+
+    // Gestion des tracks entrants avec analyse audio
     pc.ontrack = (event) => {
-      logger.webrtc(`📡 Track reçu pour peer ${peerId}:`, {
-        kind: event.track.kind,
-        streams: event.streams.length,
-        trackEnabled: event.track.enabled
-      });
-      
       if (!peersRef.current[peerId]?.stream) {
         const remoteStream = event.streams[0];
         peersRef.current[peerId] = {
@@ -1432,47 +1229,34 @@ const CommunicationRoom = ({ user }) => {
         };
         setPeers({ ...peersRef.current });
         
-        logger.info(`✅ Stream distant ajouté pour ${peerId}`);
-        
+        // ✅ NOUVEAU: Enregistrer dans ActiveSpeakerDetector
         if (activeSpeakerDetectorRef.current) {
-          logger.debug(`🎤 Enregistrement de ${peerId} dans ActiveSpeakerDetector`);
           activeSpeakerDetectorRef.current.registerPeer(peerId, pc, remoteStream);
         }
         
+        // ✅ NOUVEAU: Ajouter au layout manager
         if (videoLayoutManagerRef.current && videoContainerRef.current) {
-          logger.layout(`🎨 Ajout de ${peerId} au VideoLayoutManager`);
-          
           const videoElement = document.createElement('video');
           videoElement.srcObject = remoteStream;
           videoElement.autoplay = true;
           videoElement.playsInline = true;
           videoElement.muted = false;
-          videoElement.dataset.participantId = peerId;
           
+          // Ajouter des écouteurs pour les interactions
           videoElement.onclick = () => {
             if (videoLayoutManagerRef.current) {
               videoLayoutManagerRef.current.setFullscreen(peerId);
             }
           };
           
-          const participantName = participantsInfo[peerId]?.userName || `Participant ${peerId.substring(0, 6)}`;
-          logger.debug(`  - nom du participant: ${participantName}`);
-          
           videoLayoutManagerRef.current.addParticipant(peerId, videoElement, {
-            name: participantName,
+            name: participantsInfo[peerId]?.userName || `Participant ${peerId.substring(0, 6)}`,
             stream: remoteStream,
             isLocal: false
           });
-          
-          logger.info(`✅ Participant ${peerId} ajouté au layout manager`);
-          logger.layout(`Nombre total de participants dans layout: ${videoLayoutManagerRef.current.getParticipantCount()}`);
-        } else {
-          logger.warn(`⚠️ Impossible d'ajouter ${peerId} au layout manager:`, {
-            managerExiste: !!videoLayoutManagerRef.current,
-            containerExiste: !!videoContainerRef.current
-          });
         }
         
+        // Créer un analyseur audio pour le stream distant (fallback)
         if (remoteStream.getAudioTracks().length > 0 && !activeSpeakerDetectorRef.current) {
           try {
             const audioContext = new (window.AudioContext || window.webkitAudioContext)();
@@ -1481,14 +1265,14 @@ const CommunicationRoom = ({ user }) => {
             analyser.fftSize = 256;
             source.connect(analyser);
             audioAnalysersRef.current[peerId] = analyser;
-            logger.debug(`Analyseur audio créé pour ${peerId} (fallback)`);
           } catch (error) {
-            logger.error('Erreur création analyseur audio:', error);
+            console.error('Erreur création analyseur audio:', error);
           }
         }
       }
     };
 
+    // Candidats ICE
     pc.onicecandidate = (event) => {
       if (event.candidate && socketRef.current?.connected) {
         const currentSessionId = currentSessionRef.current?.sessionId || sessionId;
@@ -1498,13 +1282,13 @@ const CommunicationRoom = ({ user }) => {
             peerId,
             candidate: event.candidate
           });
-          logger.webrtc(`Candidat ICE envoyé pour ${peerId}`);
         }
       }
     };
 
+    // Événements de connexion
     pc.onconnectionstatechange = () => {
-      logger.webrtc(`État connexion WebRTC ${peerId}: ${pc.connectionState}`);
+      console.log(`📡 Connexion WebRTC ${peerId}: ${pc.connectionState}`);
       
       setParticipantsInfo(prev => ({
         ...prev,
@@ -1517,7 +1301,8 @@ const CommunicationRoom = ({ user }) => {
 
       if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
         if (socketRef.current?.connected) {
-          logger.warn(`Tentative de rétablir la connexion WebRTC avec ${peerId}`);
+          console.log(`Tentative de rétablir la connexion WebRTC avec ${peerId}`);
+          // Tentative de re-négociation via le reconnection manager
           if (reconnectionManagerRef.current) {
             reconnectionManagerRef.current.forceReconnect(peerId);
           } else {
@@ -1532,11 +1317,13 @@ const CommunicationRoom = ({ user }) => {
     };
 
     pc.onsignalingstatechange = () => {
-      logger.webrtc(`État signal ${peerId}: ${pc.signalingState}`);
+      console.log(`📡 État signal ${peerId}: ${pc.signalingState}`);
     };
 
+    // ✅ FIX BITRATE — appliqué APRÈS connexion ICE établie
+    // setParameters() échoue silencieusement si appelé avant la négociation SDP
     pc.oniceconnectionstatechange = async () => {
-      logger.webrtc(`État ICE ${peerId}: ${pc.iceConnectionState}`);
+      console.log(`📡 État ICE ${peerId}: ${pc.iceConnectionState}`);
       if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
         const bitrate = videoQuality === 'high'   ? 2_500_000
                       : videoQuality === 'medium' ? 1_000_000
@@ -1550,10 +1337,10 @@ const CommunicationRoom = ({ user }) => {
             params.encodings[0].maxFramerate    = videoQuality === 'high' ? 30
                                                 : videoQuality === 'medium' ? 24 : 15;
             params.encodings[0].networkPriority = 'high';
-            await sender.setParameters(params);
-            logger.webrtc(`✅ Bitrate enforce: ${bitrate/1000}kbps pour ${peerId}`);
+            await sender.setParameters(params); // ✅ await obligatoire
+            console.log('✅ Bitrate enforced: ' + (bitrate/1000) + 'kbps — qualité: ' + videoQuality);
           } catch (err) {
-            logger.warn(`⚠️ setParameters échoué pour ${peerId}:`, err.message);
+            console.warn('⚠️ setParameters échoué (normal sur Firefox):', err.message);
           }
         }
       }
@@ -1561,8 +1348,8 @@ const CommunicationRoom = ({ user }) => {
 
     peersRef.current[peerId] = { connection: pc, stream: null };
 
+    // Création d'offre si nécessaire
     if (createOffer && stream) {
-      logger.webrtc(`Création d'offre pour ${peerId}`);
       pc.createOffer({
         offerToReceiveAudio: true,
         offerToReceiveVideo: true,
@@ -1577,18 +1364,17 @@ const CommunicationRoom = ({ user }) => {
             peerId,
             offer: pc.localDescription
           });
-          logger.webrtc(`Offre envoyée à ${peerId}`);
         }
       })
       .catch(error => {
-        logger.error('Erreur création offre:', error);
+        console.error('Erreur création offre:', error);
       });
     }
 
     return pc;
   }, [iceServers, videoQuality, participantsInfo]);
 
-  // Contrôles média
+  // Contrôles média améliorés - SYNCHRONISÉS
   const toggleAudio = useCallback(() => {
     if (localStream) {
       const audioTrack = localStream.getAudioTracks()[0];
@@ -1597,6 +1383,7 @@ const CommunicationRoom = ({ user }) => {
         audioTrack.enabled = newState;
         setIsAudioEnabled(newState);
         
+        // SYNCHRONISATION: Envoyer l'état au serveur pour tous les participants
         if (socketRef.current) {
           socketRef.current.emit('media-state-changed', {
             sessionId: currentSessionRef.current?.sessionId,
@@ -1629,6 +1416,7 @@ const CommunicationRoom = ({ user }) => {
         videoTrack.enabled = newState;
         setIsVideoEnabled(newState);
 
+        // SYNCHRONISATION: Envoyer l'état au serveur pour tous les participants
         if (socketRef.current) {
           socketRef.current.emit('media-state-changed', {
             sessionId: currentSessionRef.current?.sessionId,
@@ -1685,7 +1473,9 @@ const CommunicationRoom = ({ user }) => {
         const screenTrack = stream.getVideoTracks()[0];
         const audioTrack = stream.getAudioTracks()[0];
         
+        // Remplacer les tracks dans toutes les connexions
         Object.values(peersRef.current).forEach(({ connection }) => {
+          // Remplacer la vidéo
           const videoSender = connection.getSenders().find(s => 
             s.track?.kind === 'video' || s.track?.label === 'screen-share'
           );
@@ -1693,6 +1483,7 @@ const CommunicationRoom = ({ user }) => {
             videoSender.replaceTrack(screenTrack);
           }
           
+          // Remplacer l'audio si disponible
           if (audioTrack) {
             const audioSender = connection.getSenders().find(s => 
               s.track?.kind === 'audio'
@@ -1703,6 +1494,7 @@ const CommunicationRoom = ({ user }) => {
           }
         });
 
+        // Gestion fin du partage
         screenTrack.onended = () => {
           stopScreenShare();
         };
@@ -1710,6 +1502,7 @@ const CommunicationRoom = ({ user }) => {
         setIsScreenSharing(true);
         showMessage('Partage d\'écran activé', 'success');
 
+        // SYNCHRONISATION: Envoyer l'état au serveur
         if (socketRef.current) {
           socketRef.current.emit('media-state-changed', {
             sessionId: currentSessionRef.current?.sessionId,
@@ -1729,15 +1522,16 @@ const CommunicationRoom = ({ user }) => {
           'local': { ...prev['local'], isScreenSharing: true }
         }));
         
+        // Définir comme présentateur
         setPresenterId('local');
         
+        // ✅ NOUVEAU: Notifier le layout manager
         if (videoLayoutManagerRef.current) {
           videoLayoutManagerRef.current.setScreenSharer('local');
           videoLayoutManagerRef.current.setLayout('presenter');
-          logger.layout('Mode présentateur activé pour partage d\'écran local');
         }
       } catch (error) {
-        logger.error('Erreur partage écran:', error);
+        console.error('Erreur partage écran:', error);
         if (error.name !== 'NotAllowedError') {
           showMessage('Erreur lors du partage d\'écran', 'error');
         }
@@ -1757,6 +1551,7 @@ const CommunicationRoom = ({ user }) => {
       const audioTrack = localStream.getAudioTracks()[0];
       
       Object.values(peersRef.current).forEach(({ connection }) => {
+        // Restaurer la vidéo
         const videoSender = connection.getSenders().find(s => 
           s.track?.kind === 'video' || s.track?.label === 'screen-share'
         );
@@ -1764,6 +1559,7 @@ const CommunicationRoom = ({ user }) => {
           videoSender.replaceTrack(videoTrack);
         }
         
+        // Restaurer l'audio
         if (audioTrack) {
           const audioSender = connection.getSenders().find(s => 
             s.track?.kind === 'audio'
@@ -1779,6 +1575,7 @@ const CommunicationRoom = ({ user }) => {
     setIsScreenSharing(false);
     showMessage('Partage d\'écran arrêté', 'info');
 
+    // SYNCHRONISATION: Envoyer l'état au serveur
     if (socketRef.current) {
       socketRef.current.emit('media-state-changed', {
         sessionId: currentSessionRef.current?.sessionId,
@@ -1798,26 +1595,30 @@ const CommunicationRoom = ({ user }) => {
       'local': { ...prev['local'], isScreenSharing: false }
     }));
     
+    // Retirer le présentateur
     setPresenterId(null);
     
+    // ✅ NOUVEAU: Notifier le layout manager
     if (videoLayoutManagerRef.current) {
       videoLayoutManagerRef.current.setScreenSharer(null);
       videoLayoutManagerRef.current.setLayout('grid');
-      logger.layout('Retour au mode grille après arrêt partage');
     }
   }, [screenStream, localStream, isAudioEnabled, isVideoEnabled, user, showMessage]);
 
+  // Enregistrement
   const toggleRecording = useCallback(async () => {
     if (!isRecording) {
       try {
         const combinedStream = new MediaStream();
         
+        // Ajouter le stream local
         if (localStream) {
           localStream.getTracks().forEach(track => {
             combinedStream.addTrack(track.clone());
           });
         }
         
+        // Ajouter les streams des pairs
         Object.values(peersRef.current).forEach(peer => {
           if (peer.stream) {
             peer.stream.getTracks().forEach(track => {
@@ -1844,6 +1645,7 @@ const CommunicationRoom = ({ user }) => {
             type: 'video/webm' 
           });
           
+          // Créer un lien de téléchargement
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
@@ -1860,7 +1662,7 @@ const CommunicationRoom = ({ user }) => {
         setIsRecording(true);
         showMessage('Enregistrement démarré', 'success');
       } catch (error) {
-        logger.error('Erreur démarrage enregistrement:', error);
+        console.error('Erreur démarrage enregistrement:', error);
         showMessage('Erreur démarrage enregistrement', 'error');
       }
     } else {
@@ -1872,9 +1674,11 @@ const CommunicationRoom = ({ user }) => {
     }
   }, [isRecording, localStream, showMessage]);
 
+  // ✅ Chat amélioré - SYNCHRONISÉ - VERSION CORRIGÉE
   const sendChatMessage = useCallback(() => {
     if (!newChatMessage.trim() || !socketRef.current?.connected) return;
 
+    // Générer un ID unique pour éviter les doublons
     const messageId = `${user?._id || localStorage.getItem('userId')}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     
     const messageData = {
@@ -1886,12 +1690,17 @@ const CommunicationRoom = ({ user }) => {
       type: 'text'
     };
 
-    logger.debug(`📤 Envoi du message: ${messageData.message.substring(0, 30)}...`);
+    console.log(`📤 Envoi du message: ${messageData.message.substring(0, 30)}...`);
 
+    // ✅ IMPORTANT: Émettre l'événement avec sessionId
     socketRef.current.emit('chat-message', {
       sessionId: currentSessionRef.current?.sessionId,
       ...messageData
     });
+
+    // ✅ NE PAS AJOUTER LOCALEMENT - Le serveur va rebroadcaster
+    // Le message sera reçu via l'événement 'chat-message' du serveur
+    // Cela garantit que tous les participants voient le message dans le même ordre
 
     setNewChatMessage('');
   }, [newChatMessage, user]);
@@ -1904,6 +1713,7 @@ const CommunicationRoom = ({ user }) => {
         setIsAudioEnabled(false);
         setIsMutedAll(true);
         
+        // SYNCHRONISATION: Envoyer l'état au serveur
         if (socketRef.current) {
           socketRef.current.emit('media-state-changed', {
             sessionId: currentSessionRef.current?.sessionId,
@@ -1931,6 +1741,7 @@ const CommunicationRoom = ({ user }) => {
         setIsAudioEnabled(true);
         setIsMutedAll(false);
         
+        // SYNCHRONISATION: Envoyer l'état au serveur
         if (socketRef.current) {
           socketRef.current.emit('media-state-changed', {
             sessionId: currentSessionRef.current?.sessionId,
@@ -1950,6 +1761,8 @@ const CommunicationRoom = ({ user }) => {
     }
   }, [localStream, isVideoEnabled, isScreenSharing, user, showMessage]);
 
+  // Gestion sortie
+
   const createSession = useCallback(async () => {
     if (!newSessionTitle.trim()) {
       showMessage('Veuillez entrer un titre', 'warning');
@@ -1966,10 +1779,12 @@ const CommunicationRoom = ({ user }) => {
           description: newSessionDescription,
           sessionType: newSessionType,
           mediaType: 'mixed',
+          // ✅ FIX : respecter les limites selon le userType du serveur
+          // patient → 10 max, medecin → 50 max, admin → 1000 max
           maxParticipants: newSessionType === 'one-to-one' ? 2 : 
                           user?.userType === 'admin' ? 1000 :
                           user?.userType === 'medecin' ? 50 : 10,
-          accessType: newSessionAccessType,
+          accessType: newSessionAccessType, // ✅ Choix de l'utilisateur
           category: 'medical',
           settings: {
             allowScreenSharing: true,
@@ -1978,7 +1793,7 @@ const CommunicationRoom = ({ user }) => {
             requireAuth: true,
             allowRaiseHand: true,
             autoMuteOnJoin: false,
-            waitingRoom: userRole === 'host'
+            waitingRoom: userRole === 'host' // Salle d'attente activée pour les médecins
           }
         },
         { 
@@ -1996,11 +1811,12 @@ const CommunicationRoom = ({ user }) => {
       showMessage('Conférence créée avec succès', 'success');
       if (newSessionAccessType === 'link_only' && createdSession.joinCode) {
         setCreatedJoinCode(createdSession.joinCode);
+        // Ne pas joindre tout de suite - attendre que le createur ferme le modal du code
       } else {
         joinRoom(createdSession);
       }
     } catch (error) {
-      logger.error('Erreur création session:', error);
+      console.error('Erreur création session:', error);
       showMessage('Erreur lors de la création', 'error');
     } finally {
       setIsCreating(false);
@@ -2009,15 +1825,14 @@ const CommunicationRoom = ({ user }) => {
     newSessionTitle, 
     newSessionDescription, 
     newSessionType, 
-    newSessionAccessType,
+    newSessionAccessType, // ✅ Ajouté
     userRole, 
-    user?.userType,
+    user?.userType,      // ✅ Ajouté
     showMessage, 
     joinRoom
   ]);
 
   const leaveRoom = useCallback(async () => {
-    logger.info('👋 Sortie de la salle');
     cleanup();
     setIsInRoom(false);
     setIsReconnecting(false);
@@ -2038,7 +1853,7 @@ const CommunicationRoom = ({ user }) => {
       }
       showMessage('Vous avez quitté la conférence', 'info');
     } catch (error) {
-      logger.error('Erreur quitter:', error);
+      console.error('Erreur quitter:', error);
     }
     
     setSelectedSession(null);
@@ -2049,8 +1864,7 @@ const CommunicationRoom = ({ user }) => {
   }, [selectedSession, fetchSessions, showMessage]);
 
   const cleanup = useCallback(() => {
-    logger.info('🧹 Nettoyage des ressources');
-    
+    // Arrêter tous les streams
     if (localStream) {
       localStream.getTracks().forEach(track => {
         track.stop();
@@ -2067,11 +1881,19 @@ const CommunicationRoom = ({ user }) => {
       setScreenStream(null);
     }
     
+    // Arrêter l'enregistrement
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
       setIsRecording(false);
     }
     
+    // ✅ NOUVEAU: Les managers ont déjà leurs propres destructeurs dans useEffect
+    // Mais on peut les nettoyer explicitement si nécessaire
+    if (reconnectionManagerRef.current) {
+      // Le destroy sera appelé dans le useEffect de nettoyage
+    }
+    
+    // Fermer toutes les connexions WebRTC
     Object.values(peersRef.current).forEach(peer => {
       if (peer.connection) {
         peer.connection.close();
@@ -2083,9 +1905,11 @@ const CommunicationRoom = ({ user }) => {
     peersRef.current = {};
     setPeers({});
     
+    // Nettoyer les analyseurs audio
     audioAnalysersRef.current = {};
     stopAudioAnalysis();
     
+    // Déconnexion socket
     if (socketRef.current) {
       const sessionId = currentSessionRef.current?.sessionId || selectedSession?.sessionId;
       if (sessionId) {
@@ -2096,21 +1920,21 @@ const CommunicationRoom = ({ user }) => {
       socketRef.current = null;
     }
     
+    // Nettoyer les références
     reconnectAttemptsRef.current = 0;
     recordedChunksRef.current = [];
     setPresenterId(null);
     setActiveSpeaker(null);
     stopConnectionMonitor();
-    
-    logger.info('✅ Nettoyage terminé');
   }, [localStream, screenStream, selectedSession, stopConnectionMonitor, stopAudioAnalysis]);
 
-  // Calcul grille vidéo avec mode présentateur
+  // Calcul grille vidéo avec mode présentateur OPTIMISÉ et RESPONSIVE
   const participantCount = useMemo(() => {
     return Object.keys(participantsInfo).length;
   }, [participantsInfo]);
 
   const gridConfig = useMemo(() => {
+    // ✅ NOUVEAU: Utiliser le layout manager si disponible
     if (videoLayoutManagerRef.current) {
       return {
         mode: videoLayoutManagerRef.current.getCurrentLayout(),
@@ -2119,8 +1943,12 @@ const CommunicationRoom = ({ user }) => {
       };
     }
     
+    // Fallback sur l'ancienne logique
+    // Mode présentateur (Stage Mode) - OPTIMISÉ
     if (presenterId) {
       const totalParticipants = participantCount;
+      
+      // Configuration responsive
       const isMobile = window.innerWidth < 768;
       const isTablet = window.innerWidth < 1024;
       
@@ -2179,16 +2007,20 @@ const CommunicationRoom = ({ user }) => {
       }
     }
     
+    // Mode grille normale avec responsive
     const isMobile = window.innerWidth < 768;
     const isTablet = window.innerWidth < 1024;
     
     if (isMobile) {
+      // Mobile: 1 colonne
       return { mode: 'grid', columns: 1, rows: participantCount, isCompact: false, isMobile: true };
     } else if (isTablet) {
+      // Tablet: 2 colonnes max
       if (participantCount <= 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
       if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
       return { mode: 'grid', columns: 2, rows: Math.ceil(participantCount / 2), isCompact: true };
     } else {
+      // Desktop: grille adaptative
       if (participantCount === 1) return { mode: 'grid', columns: 1, rows: 1, isCompact: false };
       if (participantCount === 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
       if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
@@ -2199,10 +2031,633 @@ const CommunicationRoom = ({ user }) => {
     }
   }, [participantCount, presenterId]);
 
-  // Styles CSS globaux (conservés identiques)
-  const globalStyles = `/* ... vos styles existants ... */`;
+  // Styles CSS globaux améliorés avec responsive
+  const globalStyles = `
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    
+    @keyframes slideIn {
+      from { transform: translateX(-20px); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.7; }
+    }
+    
+    @keyframes speaking {
+      0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
+      70% { box-shadow: 0 0 0 10px rgba(59, 130, 246, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+    }
+    
+    @keyframes raiseHand {
+      0% { transform: translateY(0); }
+      50% { transform: translateY(-10px); }
+      100% { transform: translateY(0); }
+    }
+    
+    .video-grid {
+      display: grid;
+      gap: 1rem;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      will-change: grid-template-columns;
+    }
+    
+    .session-card {
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      animation: fadeIn 0.5s ease-out;
+      backface-visibility: hidden;
+    }
+    
+    .session-card:hover {
+      transform: translateY(-6px) scale(1.01);
+      box-shadow: 0 20px 40px rgba(0,0,0,0.15);
+    }
+    
+    .btn-primary {
+      background: linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      padding: 14px 28px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      position: relative;
+      overflow: hidden;
+      font-size: 1rem;
+    }
+    
+    .btn-primary::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+      transition: left 0.5s ease;
+    }
+    
+    .btn-primary:hover::before {
+      left: 100%;
+    }
+    
+    .btn-primary:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 24px rgba(59, 130, 246, 0.4);
+    }
+    
+    .btn-primary:active {
+      transform: translateY(-1px);
+    }
+    
+    .btn-primary:disabled {
+      background: linear-gradient(135deg, #9CA3AF 0%, #6B7280 100%);
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
+    
+    .btn-primary:disabled::before {
+      display: none;
+    }
+    
+    .btn-secondary {
+      background: white;
+      color: #3B82F6;
+      border: 2px solid #3B82F6;
+      border-radius: 12px;
+      padding: 12px 24px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    
+    .btn-secondary:hover {
+      background: linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%);
+      color: white;
+      border-color: transparent;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 16px rgba(59, 130, 246, 0.2);
+    }
+    
+    .btn-tertiary {
+      background: rgba(255, 255, 255, 0.1);
+      color: white;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 10px;
+      padding: 10px 20px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      backdrop-filter: blur(10px);
+      font-size: 0.875rem;
+    }
+    
+    .btn-tertiary:hover {
+      background: rgba(255, 255, 255, 0.2);
+      transform: translateY(-1px);
+    }
+    
+    .btn-danger {
+      background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%);
+      color: white;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 20px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 0.875rem;
+    }
+    
+    .btn-danger:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 16px rgba(239, 68, 68, 0.3);
+    }
+    
+    .btn-warning {
+      background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%);
+      color: white;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 20px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 0.875rem;
+    }
+    
+    .btn-warning:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 16px rgba(245, 158, 11, 0.3);
+    }
+    
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      backdrop-filter: blur(10px);
+      animation: fadeIn 0.3s ease-out;
+    }
+    
+    .modal-content {
+      background: white;
+      border-radius: 20px;
+      padding: 2.5rem;
+      width: 90%;
+      max-width: 550px;
+      animation: fadeIn 0.3s ease-out;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.4);
+      position: relative;
+      overflow: hidden;
+    }
+    
+    .modal-content::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, #3B82F6, #1D4ED8);
+    }
+    
+    .message-alert {
+      animation: slideIn 0.3s ease-out;
+      border-radius: 12px;
+      padding: 1rem 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 1.5rem;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.1);
+      font-size: 0.875rem;
+      min-height: 44px;
+    }
+    
+    .empty-state {
+      text-align: center;
+      padding: 4rem 2rem;
+      background: white;
+      border-radius: 20px;
+      animation: fadeIn 0.5s ease-out;
+      border: 2px dashed rgba(0,0,0,0.1);
+    }
+    
+    .reconnecting-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: linear-gradient(135deg, rgba(251, 191, 36, 0.2), rgba(245, 158, 11, 0.2));
+      color: #92400E;
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      animation: pulse 1.5s infinite;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(251, 191, 36, 0.3);
+    }
+    
+    .connection-quality-good {
+      background: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(21, 128, 61, 0.2));
+      color: #166534;
+      border-color: rgba(34, 197, 94, 0.3);
+    }
+    
+    .connection-quality-fair {
+      background: linear-gradient(135deg, rgba(234, 179, 8, 0.2), rgba(202, 138, 4, 0.2));
+      color: #854D0E;
+      border-color: rgba(234, 179, 8, 0.3);
+    }
+    
+    .connection-quality-poor {
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(220, 38, 38, 0.2));
+      color: #991B1B;
+      border-color: rgba(239, 68, 68, 0.3);
+    }
+    
+    .chat-message {
+      animation: slideIn 0.3s ease-out;
+      transition: all 0.3s ease;
+      font-size: 0.875rem;
+    }
+    
+    .chat-message:hover {
+      background: rgba(255,255,255,0.05);
+    }
+    
+    .video-container {
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      border-radius: 12px;
+      overflow: hidden;
+      position: relative;
+      background: #000;
+    }
+    
+    .video-container:hover {
+      transform: scale(1.02);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+    
+    .participant-name {
+      background: linear-gradient(transparent, rgba(0,0,0,0.8));
+      padding: 0.75rem;
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      color: white;
+      font-weight: 600;
+      transition: all 0.3s ease;
+      font-size: 0.875rem;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+    }
+    
+    .controls-container {
+      backdrop-filter: blur(20px);
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(255,255,255,0.1);
+      transition: all 0.3s ease;
+    }
+    
+    .participant-grid {
+      display: grid;
+      gap: 1.5rem;
+      padding: 1.5rem;
+      transition: grid-template-columns 0.3s ease;
+    }
+    
+    .speaking-border {
+      animation: speaking 2s infinite;
+      border: 3px solid #3B82F6 !important;
+    }
+    
+    .raise-hand-animation {
+      animation: raiseHand 1s infinite;
+    }
+    
+    .presenter-main {
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+      background: #000;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    
+    .presenter-main-large {
+      flex: 3;
+      min-height: 400px;
+    }
+    
+    .presenter-sidebar {
+      display: grid;
+      gap: 1rem;
+      overflow-y: auto;
+      padding: 0.5rem;
+    }
+    
+    .presenter-sidebar-vertical {
+      flex: 1;
+      max-height: 100vh;
+      overflow-y: auto;
+    }
+    
+    .presenter-sidebar-horizontal {
+      display: flex;
+      gap: 0.75rem;
+      overflow-x: auto;
+      padding: 0.5rem;
+      height: 100%;
+      align-items: center;
+    }
+    
+    .presenter-video-item {
+      aspect-ratio: 16/9;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #000;
+      position: relative;
+      transition: all 0.3s ease;
+    }
+    
+    .presenter-video-item:hover {
+      transform: scale(1.05);
+      box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+    }
+    
+    .presenter-video-item-compact {
+      width: 160px;
+      height: 90px;
+      flex-shrink: 0;
+    }
+    
+    .chat-panel {
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      width: 380px;
+      flex-shrink: 0;
+    }
+    
+    .chat-panel-collapsed {
+      width: 0;
+      overflow: hidden;
+      opacity: 0;
+    }
+    
+    .video-area-expanded {
+      flex: 3;
+      transition: flex 0.3s ease;
+    }
+    
+    .video-area-full {
+      flex: 1;
+    }
+    
+    .fullscreen-mode {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 9998;
+      background: #0F172A;
+      border-radius: 0;
+    }
+    
+    .participant-video-speaking {
+      box-shadow: 0 0 0 3px #3B82F6, 0 0 20px rgba(59, 130, 246, 0.5);
+    }
+    
+    .participant-video-muted {
+      filter: grayscale(1) brightness(0.7);
+    }
+    
+    .participant-avatar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2rem;
+      font-weight: bold;
+      color: white;
+      background: linear-gradient(135deg, #667EEA, #764BA2);
+      border-radius: 50%;
+      width: 80px;
+      height: 80px;
+    }
+    
+    .participant-badge {
+      position: absolute;
+      top: 0.5rem;
+      left: 0.5rem;
+      background: rgba(0,0,0,0.7);
+      color: white;
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      z-index: 10;
+    }
+    
+    .participant-badge-presenter {
+      background: linear-gradient(135deg, #F59E0B, #D97706);
+    }
+    
+    .participant-badge-speaker {
+      background: linear-gradient(135deg, #3B82F6, #1D4ED8);
+    }
+    
+    .participant-badge-raised {
+      background: linear-gradient(135deg, #8B5CF6, #7C3AED);
+      animation: raiseHand 1s infinite;
+    }
+    
+    .status-indicator {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 0.5rem;
+    }
+    
+    .status-indicator-online {
+      background: #10B981;
+      box-shadow: 0 0 10px #10B981;
+    }
+    
+    .status-indicator-offline {
+      background: #6B7280;
+    }
+    
+    .status-indicator-poor {
+      background: #EF4444;
+      animation: pulse 1s infinite;
+    }
+    
+    .compact-video {
+      aspect-ratio: 16/9;
+      border-radius: 8px;
+      overflow: hidden;
+      position: relative;
+    }
+    
+    .grid-video {
+      border-radius: 12px;
+      overflow: hidden;
+      position: relative;
+      background: #000;
+    }
+    
+    .waiting-user-card {
+      background: white;
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1rem;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+      border: 1px solid #E5E7EB;
+      transition: all 0.3s ease;
+    }
+    
+    .waiting-user-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+    }
+    
+    /* Responsive Design - Correction des problèmes */
+    @media (max-width: 768px) {
+      .video-grid {
+        grid-template-columns: 1fr !important;
+        gap: 1rem;
+      }
+      
+      .modal-content {
+        padding: 1.5rem;
+        margin: 1rem;
+      }
+      
+      .btn-primary, .btn-secondary {
+        padding: 12px 20px;
+        font-size: 0.875rem;
+      }
+      
+      .chat-panel {
+        width: 100%;
+        height: 40vh;
+        border-left: none;
+        border-top: 1px solid rgba(255,255,255,0.1);
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        z-index: 1000;
+      }
+      
+      .presenter-main {
+        width: 100% !important;
+        height: 50vh !important;
+      }
+      
+      .presenter-sidebar-vertical, .presenter-sidebar-horizontal {
+        width: 100% !important;
+        height: 30vh !important;
+      }
+      
+      .video-area-expanded {
+        flex-direction: column;
+      }
+      
+      /* Masquer certains éléments sur mobile */
+      .mobile-hidden {
+        display: none !important;
+      }
+      
+      /* Agrandir les boutons pour le tactile */
+      .btn-tertiary, .btn-danger, .btn-warning {
+        padding: 12px 20px;
+        font-size: 0.875rem;
+        min-width: 44px;
+        min-height: 44px;
+      }
+    }
+    
+    @media (max-width: 480px) {
+      .session-card {
+        margin: 0.5rem;
+        padding: 1.5rem;
+      }
+      
+      .controls-container {
+        flex-direction: column;
+        gap: 0.5rem;
+      }
+      
+      .participant-name {
+        font-size: 0.75rem;
+        padding: 0.5rem;
+      }
+      
+      .btn-tertiary, .btn-danger, .btn-warning {
+        padding: 8px 16px;
+        font-size: 0.75rem;
+      }
+      
+      .presenter-video-item-compact {
+        width: 120px;
+        height: 68px;
+      }
+      
+      .video-area-expanded {
+        padding: 0.5rem;
+      }
+    }
+    
+    @media (min-width: 769px) and (max-width: 1024px) {
+      .video-grid {
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 1rem;
+      }
+      
+      .chat-panel {
+        width: 320px;
+      }
+      
+      .presenter-video-item-compact {
+        width: 140px;
+        height: 79px;
+      }
+    }
+  `;
 
-  // Modal salle d'attente
+  // NOUVEAU: Modal pour la salle d'attente (pour le médecin)
   const WaitingRoomModal = () => (
     <div className="modal-overlay" onClick={(e) => {
       if (e.target.className?.includes?.('modal-overlay')) {
@@ -2335,9 +2790,13 @@ const CommunicationRoom = ({ user }) => {
     </div>
   );
 
-  // =============================================
-  // RENDU PRINCIPAL AVEC LOGGING VISIBLE
-  // =============================================
+  // =====================================================
+  // ✅ PONT ARCHITECTURAL — Pattern Strategy
+  // Routing vers le bon moteur selon le type de session :
+  //   'conference' → LiveKit SFU  (multi-participants, scalable)
+  //   'one-to-one' → WebRTC P2P   (téléconsultation, E2E chiffré, faible latence)
+  //   'group'      → WebRTC P2P   (petit groupe, <4 participants)
+  // =====================================================
   if (isInRoom && selectedSession && selectedSession.sessionType === 'conference') {
     return (
       <MeetingRoom
@@ -2348,14 +2807,10 @@ const CommunicationRoom = ({ user }) => {
     );
   }
 
-  // Rendu mode salle avec interface Zoom/Meet
+  // Rendu mode salle avec interface Zoom/Meet (WebRTC P2P — one-to-one & group)
   if (isInRoom && selectedSession) {
     const otherParticipants = Object.entries(participantsInfo).filter(([id]) => id !== presenterId);
     const presenterInfo = presenterId ? participantsInfo[presenterId] : null;
-    
-    // Déterminer si on utilise le layout manager
-    const useLayoutManager = videoLayoutManagerRef.current && videoLayoutManagerRef.current.getParticipantCount() > 0;
-    logger.layout(`Rendu vidéo - useLayoutManager: ${useLayoutManager ? '✅' : '❌'}, participants: ${videoLayoutManagerRef.current?.getParticipantCount() || 0}`);
     
     return (
       <div 
@@ -2376,58 +2831,6 @@ const CommunicationRoom = ({ user }) => {
         }}
       >
         <style>{globalStyles}</style>
-        
-        {/* BOUTON DE DIAGNOSTIC */}
-        {process.env.NODE_ENV === 'development' && (
-          <button
-            onClick={diagnoseLayout}
-            style={{
-              position: 'fixed',
-              bottom: 100,
-              right: 20,
-              zIndex: 10000,
-              background: '#3B82F6',
-              color: 'white',
-              padding: '10px 15px',
-              borderRadius: '5px',
-              border: 'none',
-              cursor: 'pointer',
-              fontWeight: 'bold',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
-            }}
-          >
-            🔍 DIAGNOSTIC LAYOUT
-          </button>
-        )}
-        
-        {/* OVERLAY DE DEBUG */}
-        {process.env.NODE_ENV === 'development' && (
-          <div style={{
-            position: 'absolute',
-            top: 70,
-            left: 10,
-            zIndex: 9999,
-            background: 'rgba(0,0,0,0.9)',
-            color: 'white',
-            padding: '15px',
-            borderRadius: '8px',
-            fontSize: '12px',
-            fontFamily: 'monospace',
-            pointerEvents: 'none',
-            border: '2px solid #3B82F6',
-            maxWidth: '400px'
-          }}>
-            <div style={{ fontWeight: 'bold', marginBottom: '8px', color: '#3B82F6' }}>📊 ÉTAT DU SYSTÈME</div>
-            <div>LayoutManager: {videoLayoutManagerRef.current ? '✅' : '❌'}</div>
-            <div>Participants (state): {Object.keys(peers).length}</div>
-            <div>Participants (layout): {videoLayoutManagerRef.current?.getParticipantCount() || 0}</div>
-            <div>Layout actuel: {videoLayoutManagerRef.current?.getCurrentLayout() || 'N/A'}</div>
-            <div>Mode utilisé: {useLayoutManager ? 'LAYOUT MANAGER' : 'FALLBACK'}</div>
-            <div>Container size: {videoContainerRef.current ? `${videoContainerRef.current.clientWidth}x${videoContainerRef.current.clientHeight}` : 'N/A'}</div>
-            <div>isMobile: {window.innerWidth < 768 ? '✅' : '❌'}</div>
-            <div>isFullscreen: {isFullscreen ? '✅' : '❌'}</div>
-          </div>
-        )}
         
         {/* Indicateur de qualité de connexion */}
         <div style={{
@@ -2483,6 +2886,7 @@ const CommunicationRoom = ({ user }) => {
             </div>
           )}
           
+          {/* NOUVEAU: Badge pour les utilisateurs en salle d'attente (patients) */}
           {userRole === 'participant' && !isInRoom && (
             <div style={{
               background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.2))',
@@ -2582,6 +2986,7 @@ const CommunicationRoom = ({ user }) => {
                     <span>{participantCount} participant(s)</span>
                   </div>
                   
+                  {/* ✅ NOUVEAU: Indicateur de layout */}
                   <div style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -2630,6 +3035,7 @@ const CommunicationRoom = ({ user }) => {
                     </div>
                   )}
                   
+                  {/* NOUVEAU: Badge pour la salle d'attente (médecin seulement) */}
                   {userRole === 'host' && waitingRoomUsers.length > 0 && (
                     <div style={{
                       display: 'flex',
@@ -2670,6 +3076,7 @@ const CommunicationRoom = ({ user }) => {
           </div>
           
           <div style={{ display: 'flex', gap: '0.75rem', position: 'relative', zIndex: 1, flexShrink: 0 }}>
+            {/* ✅ NOUVEAU: Boutons de contrôle du layout */}
             <button
               onClick={() => videoLayoutManagerRef.current?.setLayout('grid')}
               className="btn-tertiary"
@@ -2712,6 +3119,7 @@ const CommunicationRoom = ({ user }) => {
               {!isFullscreen && 'Sidebar'}
             </button>
             
+            {/* NOUVEAU: Bouton pour la salle d'attente (médecin seulement) */}
             {userRole === 'host' && waitingRoomUsers.length > 0 && (
               <button
                 onClick={() => setShowWaitingRoomModal(true)}
@@ -2785,7 +3193,7 @@ const CommunicationRoom = ({ user }) => {
           </div>
         </div>
 
-        {/* Contenu principal avec vidéos et chat */}
+        {/* Contenu principal avec vidéos et chat - STRUCTURE RESPONSIVE */}
         <div style={{ 
           flex: 1, 
           display: 'flex',
@@ -2794,7 +3202,7 @@ const CommunicationRoom = ({ user }) => {
           position: 'relative',
           flexDirection: window.innerWidth < 768 ? 'column' : 'row'
         }}>
-          {/* CONTAINER POUR LE LAYOUT MANAGER */}
+          {/* ✅ NOUVEAU: Container pour VideoLayoutManager */}
           <div 
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
@@ -2805,25 +3213,12 @@ const CommunicationRoom = ({ user }) => {
               background: '#1E293B'
             }}
           >
-            {/* NOUVEAU: Utilisation conditionnelle du layout manager ou du fallback */}
-            {useLayoutManager ? (
-              // LE LAYOUT MANAGER EST UTILISÉ
-              <div style={{ 
-                width: '100%', 
-                height: '100%', 
-                position: 'relative',
-                background: '#1E293B'
-              }}>
-                {/* Les vidéos sont déjà dans le container via le manager */}
-                {logger.layout('✅ Rendu via LayoutManager - pas de rendu supplémentaire')}
-              </div>
-            ) : (
-              // FALLBACK: Ancien système d'affichage
+            {/* Fallback: Utiliser l'ancien système si le layout manager n'est pas encore prêt */}
+            {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
               <>
-                {logger.layout('⚠️ Rendu via Fallback - LayoutManager non utilisé')}
                 {gridConfig.mode === 'presenter' ? (
-                  // MODE PRÉSENTATEUR (Stage Mode) - Fallback
-                  <div style={{ display: 'flex', width: '100%', height: '100%' }}>
+                  // MODE PRÉSENTATEUR (Stage Mode) OPTIMISÉ - Fallback
+                  <>
                     {/* Zone du présentateur */}
                     <div className="presenter-main" style={{
                       width: gridConfig.presenterArea?.width || '100%',
@@ -2880,6 +3275,7 @@ const CommunicationRoom = ({ user }) => {
                               Présentateur
                             </div>
                             
+                            {/* Indicateur de parole */}
                             {activeSpeaker === presenterId && (
                               <div style={{
                                 position: 'absolute',
@@ -2993,9 +3389,9 @@ const CommunicationRoom = ({ user }) => {
                         )}
                       </div>
                     )}
-                  </div>
+                  </>
                 ) : (
-                  // MODE GRID NORMAL - Fallback
+                  // MODE GRID NORMAL avec responsive - Fallback
                   <div 
                     className="participant-grid"
                     style={{
@@ -3052,7 +3448,7 @@ const CommunicationRoom = ({ user }) => {
             )}
           </div>
           
-          {/* Panneau latéral avec chat et participants */}
+          {/* Panneau latéral avec chat et participants - OPTIMISÉ et RESPONSIVE */}
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.95)',
             borderLeft: window.innerWidth >= 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
@@ -3420,17 +3816,20 @@ const CommunicationRoom = ({ user }) => {
           userRole={userRole}
           waitingRoomCount={waitingRoomUsers.length}
           onOpenWaitingRoom={() => setShowWaitingRoomModal(true)}
+          // ✅ NOUVEAU: Props supplémentaires pour le layout
           currentLayout={currentLayout}
           onLayoutChange={(layout) => videoLayoutManagerRef.current?.setLayout(layout)}
         />
 
-        {/* Modal pour la salle d'attente */}
+        {/* NOUVEAU: Modal pour la salle d'attente */}
         {showWaitingRoomModal && userRole === 'host' && <WaitingRoomModal />}
       </div>
     );
   }
 
-  // Modals pour les codes
+
+
+  // Modal code CREATEUR
   const CreatorCodeModal = () => {
     if (!createdJoinCode) return null;
     const session = currentSessionRef.current;
@@ -3458,6 +3857,7 @@ const CommunicationRoom = ({ user }) => {
     );
   };
 
+  // Modal code VISITEUR
   const JoinCodeModal = () => {
     if (!showCodeModal || !pendingLinkSession) return null;
     const handleVerify = async () => {
@@ -3508,14 +3908,190 @@ const CommunicationRoom = ({ user }) => {
     );
   };
 
-  // MODE LISTE DES SESSIONS
+  // MODE LISTE DES SESSIONS — RESPONSIVE COMPLET
   const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
 
   return (
     <div style={{ padding: '1rem', minHeight: 'calc(100vh - 80px)', boxSizing: 'border-box' }}>
-      <style>{globalStyles}</style>
+      <style>{globalStyles}{`
+        /* ===== RESPONSIVE LISTE SESSIONS ===== */
+        .comm-hero {
+          background: linear-gradient(135deg, rgba(102,126,234,0.95), rgba(118,75,162,0.95));
+          border-radius: 16px;
+          padding: 2rem 1.5rem;
+          margin-bottom: 1.5rem;
+          position: relative;
+          overflow: hidden;
+        }
+        .comm-hero-title {
+          color: white;
+          font-size: 1.75rem;
+          font-weight: 800;
+          margin: 0 0 0.75rem 0;
+          line-height: 1.2;
+        }
+        .comm-hero-desc {
+          color: rgba(255,255,255,0.9);
+          font-size: 0.95rem;
+          margin: 0 0 1.5rem 0;
+          line-height: 1.5;
+        }
+        .comm-hero-actions {
+          display: flex;
+          gap: 0.75rem;
+          flex-wrap: wrap;
+        }
+        .comm-btn-create {
+          background: white;
+          color: #4F46E5;
+          border: none;
+          border-radius: 10px;
+          padding: 0.75rem 1.25rem;
+          font-size: 0.95rem;
+          font-weight: 700;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          gap: 0.5rem;
+          transition: all 0.2s ease;
+          box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+          white-space: nowrap;
+        }
+        .comm-btn-create:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+        }
+        .comm-btn-refresh {
+          background: rgba(255,255,255,0.15);
+          color: white;
+          border: 1px solid rgba(255,255,255,0.3);
+          border-radius: 10px;
+          padding: 0.75rem 1.25rem;
+          font-size: 0.95rem;
+          font-weight: 600;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          gap: 0.5rem;
+          transition: all 0.2s ease;
+          white-space: nowrap;
+        }
+        .comm-btn-refresh:hover { background: rgba(255,255,255,0.25); }
+        .comm-sessions-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+          gap: 1rem;
+        }
+        .comm-card {
+          background: white;
+          border-radius: 14px;
+          padding: 1.25rem;
+          border: 1.5px solid rgba(0,0,0,0.07);
+          box-shadow: 0 2px 12px rgba(0,0,0,0.06);
+          display: flex;
+          flex-direction: column;
+          gap: 0.75rem;
+          transition: box-shadow 0.2s ease, transform 0.2s ease;
+        }
+        .comm-card:hover { box-shadow: 0 6px 24px rgba(0,0,0,0.1); transform: translateY(-2px); }
+        .comm-card-title { font-size: 1rem; font-weight: 700; color: #1F2937; margin: 0; }
+        .comm-card-desc { font-size: 0.85rem; color: #6B7280; margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .comm-card-badges { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+        .comm-badge { padding: 0.3rem 0.7rem; border-radius: 8px; font-size: 0.75rem; font-weight: 700; display: inline-flex; align-items: center; gap: 0.35rem; }
+        .comm-badge-active { background: #D1FAE5; color: #065F46; }
+        .comm-badge-scheduled { background: #DBEAFE; color: #1E40AF; }
+        .comm-badge-participants { background: #EEF2FF; color: #4F46E5; }
+        .comm-badge-private { background: #FEF3C7; color: #92400E; cursor: default; }
+        .comm-badge-link { background: #EDE9FE; color: #5B21B6; cursor: pointer; }
+        .comm-badge-link:hover { background: #DDD6FE; }
+        .comm-badge-public { background: #D1FAE5; color: #065F46; }
+        .comm-creator { font-size: 0.8rem; color: #9CA3AF; }
+        .comm-join-btn {
+          width: 100%;
+          padding: 0.75rem;
+          border-radius: 10px;
+          border: none;
+          font-size: 0.9rem;
+          font-weight: 700;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 0.5rem;
+          transition: all 0.2s ease;
+          margin-top: auto;
+        }
+        .comm-join-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .comm-join-btn-active { background: linear-gradient(135deg, #3B82F6, #1D4ED8); color: white; }
+        .comm-join-btn-active:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(59,130,246,0.4); }
+        .comm-join-btn-full { background: #F3F4F6; color: #9CA3AF; }
+        .comm-empty {
+          text-align: center; padding: 3rem 1.5rem; background: white;
+          border-radius: 16px; border: 2px dashed rgba(0,0,0,0.1);
+        }
+        .comm-modal-overlay {
+          position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+          display: flex; align-items: flex-end; justify-content: center;
+          z-index: 9999; backdrop-filter: blur(8px);
+        }
+        @media (min-width: 640px) {
+          .comm-modal-overlay { align-items: center; }
+          .comm-modal { border-radius: 20px !important; max-height: 90vh !important; border-bottom-left-radius: 20px !important; border-bottom-right-radius: 20px !important; }
+          .comm-hero-title { font-size: 2.25rem; }
+        }
+        .comm-modal {
+          background: white;
+          border-radius: 20px 20px 0 0;
+          padding: 1.5rem;
+          width: 100%;
+          max-width: 540px;
+          max-height: 95vh;
+          overflow-y: auto;
+          position: relative;
+          box-shadow: 0 -10px 60px rgba(0,0,0,0.3);
+          animation: slideUp 0.3s ease-out;
+        }
+        @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+        .comm-modal-handle {
+          width: 48px; height: 4px; background: #E5E7EB;
+          border-radius: 2px; margin: 0 auto 1.25rem;
+        }
+        .comm-field { margin-bottom: 1.25rem; }
+        .comm-label { display: block; font-weight: 700; font-size: 0.9rem; color: #374151; margin-bottom: 0.5rem; }
+        .comm-input {
+          width: 100%; padding: 0.75rem 1rem; border: 2px solid #E5E7EB;
+          border-radius: 10px; font-size: 0.95rem; background: #F9FAFB;
+          box-sizing: border-box; font-family: inherit; transition: all 0.2s ease;
+        }
+        .comm-input:focus { outline: none; border-color: #3B82F6; background: white; box-shadow: 0 0 0 3px rgba(59,130,246,0.1); }
+        .comm-access-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+        .comm-access-opt {
+          padding: 0.75rem 0.5rem; border: 2px solid #E5E7EB; border-radius: 10px;
+          background: #F9FAFB; cursor: pointer; text-align: center; transition: all 0.2s ease;
+        }
+        .comm-access-opt.selected { border-color: #3B82F6; background: #EFF6FF; }
+        .comm-access-opt i { font-size: 1.25rem; display: block; margin-bottom: 0.35rem; color: #9CA3AF; }
+        .comm-access-opt.selected i { color: #3B82F6; }
+        .comm-access-opt-label { font-size: 0.75rem; font-weight: 700; color: #374151; }
+        .comm-access-opt-desc { font-size: 0.65rem; color: #6B7280; margin-top: 0.2rem; }
+        .comm-info-box { padding: 0.65rem 0.9rem; border-radius: 8px; font-size: 0.8rem; display: flex; align-items: flex-start; gap: 0.5rem; margin-top: 0.5rem; }
+        .comm-info-link { background: #EDE9FE; color: #5B21B6; }
+        .comm-info-private { background: #FEF3C7; color: #92400E; }
+        .comm-modal-actions { display: flex; gap: 0.75rem; margin-top: 1.5rem; }
+        .comm-modal-cancel {
+          flex: 1; padding: 0.85rem; border: 2px solid #E5E7EB; border-radius: 10px;
+          background: white; font-size: 0.9rem; font-weight: 600; color: #6B7280; cursor: pointer;
+        }
+        .comm-modal-submit {
+          flex: 2; padding: 0.85rem; border: none; border-radius: 10px;
+          background: linear-gradient(135deg, #3B82F6, #1D4ED8); color: white;
+          font-size: 0.9rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
+        }
+        .comm-modal-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+        .comm-modal-submit:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(59,130,246,0.4); }
+      `}</style>
 
-      {/* Hero Banner */}
+      {/* ===== HERO BANNER ===== */}
       <div className="comm-hero">
         <div style={{ position: 'absolute', top: '-80px', right: '-80px', width: '250px', height: '250px', background: 'radial-gradient(circle, rgba(255,255,255,0.12) 0%, transparent 70%)', borderRadius: '50%', pointerEvents: 'none' }}></div>
         <h1 className="comm-hero-title">
@@ -3556,7 +4132,7 @@ const CommunicationRoom = ({ user }) => {
         </div>
       )}
 
-      {/* Grille des sessions */}
+      {/* ===== GRILLE DES SESSIONS ===== */}
       {sessions.length > 0 ? (
         <div className="comm-sessions-grid">
           {sessions.map((session) => {
@@ -3567,6 +4143,7 @@ const CommunicationRoom = ({ user }) => {
 
             return (
               <div key={session.id || session._id} className="comm-card">
+                {/* Titre */}
                 <div>
                   <h3 className="comm-card-title">{session.title}</h3>
                   {session.description && (
@@ -3574,6 +4151,7 @@ const CommunicationRoom = ({ user }) => {
                   )}
                 </div>
 
+                {/* Créateur */}
                 {session.creator && (
                   <div className="comm-creator">
                     <i className="fas fa-user-md" style={{ marginRight: '0.35rem' }}></i>
@@ -3582,6 +4160,7 @@ const CommunicationRoom = ({ user }) => {
                   </div>
                 )}
 
+                {/* Badges */}
                 <div className="comm-card-badges">
                   <span className={`comm-badge ${session.status === 'active' ? 'comm-badge-active' : 'comm-badge-scheduled'}`}>
                     <i className={`fas fa-${session.status === 'active' ? 'circle' : 'clock'}`} style={{ fontSize: '0.6rem' }}></i>
@@ -3618,6 +4197,7 @@ const CommunicationRoom = ({ user }) => {
                   )}
                 </div>
 
+                {/* Bouton rejoindre */}
                 <button
                   className={`comm-join-btn ${canJoin ? 'comm-join-btn-active' : 'comm-join-btn-full'}`}
                   onClick={() => {
@@ -3651,6 +4231,7 @@ const CommunicationRoom = ({ user }) => {
           })}
         </div>
       ) : (
+        /* État vide */
         <div className="comm-empty">
           <div style={{ fontSize: '3rem', marginBottom: '1rem', opacity: 0.3 }}>
             <i className={`fas ${userRole === 'host' ? 'fa-stethoscope' : 'fa-video'}`}></i>
@@ -3668,15 +4249,15 @@ const CommunicationRoom = ({ user }) => {
         </div>
       )}
 
+      {/* ===== MODAL CRÉATION ===== */}
       <CreatorCodeModal />
       <JoinCodeModal />
-      
-      {/* Modal Création */}
       {showCreateModal && (
         <div className="comm-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) { setShowCreateModal(false); setNewSessionTitle(''); setNewSessionDescription(''); } }}>
           <div className="comm-modal">
             <div className="comm-modal-handle"></div>
 
+            {/* En-tête */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
               <div style={{ width: '42px', height: '42px', borderRadius: '12px', background: 'linear-gradient(135deg, #3B82F6, #1D4ED8)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <i className="fas fa-plus" style={{ color: 'white', fontSize: '1.1rem' }}></i>
@@ -3692,6 +4273,7 @@ const CommunicationRoom = ({ user }) => {
             </div>
 
             <form onSubmit={(e) => { e.preventDefault(); createSession(); }}>
+              {/* Titre */}
               <div className="comm-field">
                 <label className="comm-label">Titre *</label>
                 <input
@@ -3704,6 +4286,7 @@ const CommunicationRoom = ({ user }) => {
                 />
               </div>
 
+              {/* Description */}
               <div className="comm-field">
                 <label className="comm-label">Description <span style={{ fontWeight: 400, color: '#9CA3AF' }}>(optionnel)</span></label>
                 <textarea
@@ -3716,6 +4299,7 @@ const CommunicationRoom = ({ user }) => {
                 />
               </div>
 
+              {/* Type */}
               <div className="comm-field">
                 <label className="comm-label">Type de session</label>
                 <select
@@ -3730,6 +4314,7 @@ const CommunicationRoom = ({ user }) => {
                 </select>
               </div>
 
+              {/* Confidentialité */}
               <div className="comm-field">
                 <label className="comm-label">Confidentialité</label>
                 <div className="comm-access-grid">
@@ -3763,6 +4348,7 @@ const CommunicationRoom = ({ user }) => {
                 )}
               </div>
 
+              {/* Boutons */}
               <div className="comm-modal-actions">
                 <button
                   type="button"
@@ -3788,7 +4374,7 @@ const CommunicationRoom = ({ user }) => {
         </div>
       )}
     </div>
-  );
+  )
 };
 
 export default CommunicationRoom;

@@ -338,7 +338,7 @@ const useCommunicationSync = ({
     log('Socket initialisé et événements configurés');
     
   }, [autoConnect, isEventProcessed, onSessionCreated, onSessionUpdated, onSessionDeleted, 
-      onParticipantCountChanged, onError, processEventQueue, log]);
+      onParticipantCountChanged, onError, processEventQueue, log, maxReconnectAttempts]);
 
   /**
    * Déconnecter proprement

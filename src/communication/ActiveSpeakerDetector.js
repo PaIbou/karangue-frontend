@@ -313,8 +313,10 @@ class ActiveSpeakerDetector {
     // Si pas de potentiel orateur, ne rien faire
     if (!potentialSpeaker) {
       if (this.activeSpeaker) {
+        const previousSpeaker = this.activeSpeaker; // ✅ capturer avant reset
         this.activeSpeaker = null;
-        this.onActiveSpeakerChange(null, this.activeSpeaker);
+        this.lastChangeTime = now;
+        this.onActiveSpeakerChange(null, previousSpeaker); // ✅ ordre correct : (nouveau=null, ancien)
         this.metrics.speakerChanges++;
       }
       return;
@@ -328,13 +330,15 @@ class ActiveSpeakerDetector {
 
     // Changer d'orateur si différent
     if (potentialSpeaker !== this.activeSpeaker) {
-      console.log(`🎤 Orateur actif: ${potentialSpeaker} (volume: ${peerData.smoothedVolume.toFixed(3)})`);
+      if (this.options.debug) {
+        console.log(`🎤 Orateur actif: ${potentialSpeaker} (volume: ${peerData.smoothedVolume.toFixed(3)})`);
+      }
       
-      const previousSpeaker = this.activeSpeaker;
-      this.activeSpeaker = potentialSpeaker;
+      const previousSpeaker = this.activeSpeaker; // ✅ capturé AVANT la mise à jour
+      this.activeSpeaker = potentialSpeaker;       // ✅ mis à jour APRÈS
       this.lastChangeTime = now;
       
-      this.onActiveSpeakerChange(this.activeSpeaker, previousSpeaker);
+      this.onActiveSpeakerChange(this.activeSpeaker, previousSpeaker); // ✅ correct
       this.metrics.speakerChanges++;
     }
   }

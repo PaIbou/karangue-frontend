@@ -136,22 +136,6 @@ const useCommunicationManagers = ({
       }
     });
 
-    if (videoContainerRef?.current) {
-      videoLayoutManagerRef.current = new VideoLayoutManager({
-        containerElement: videoContainerRef.current,
-        defaultLayout: 'grid',
-        maxGridVideos: 25,
-        gap: 8,
-        padding: 16,
-        debug,
-        
-        onLayoutChange: (newLayout, previousLayout) => {
-          if (debug) console.log(`🎨 Layout: ${previousLayout} → ${newLayout}`);
-          if (onLayoutChange) onLayoutChange(newLayout, previousLayout);
-        }
-      });
-    }
-
     return () => {
       if (reconnectionManagerRef.current) {
         reconnectionManagerRef.current.destroy();
@@ -161,9 +145,31 @@ const useCommunicationManagers = ({
       }
       if (videoLayoutManagerRef.current) {
         videoLayoutManagerRef.current.destroy();
+        videoLayoutManagerRef.current = null;
       }
     };
   }, []);
+
+  // ✅ FIX: Initialiser le VideoLayoutManager dès que le container est disponible
+  // useEffect avec deps vides ne garantit pas que videoContainerRef.current est monté
+  // On utilise un effet séparé qui surveille la ref
+  useEffect(() => {
+    if (!videoContainerRef?.current || videoLayoutManagerRef.current) return;
+
+    videoLayoutManagerRef.current = new VideoLayoutManager({
+      containerElement: videoContainerRef.current,
+      defaultLayout: 'grid',
+      maxGridVideos: 25,
+      gap: 8,
+      padding: 16,
+      debug,
+      
+      onLayoutChange: (newLayout, previousLayout) => {
+        if (debug) console.log(`🎨 Layout: ${previousLayout} → ${newLayout}`);
+        if (onLayoutChange) onLayoutChange(newLayout, previousLayout);
+      }
+    });
+  }); // ✅ Pas de deps: s'exécute après chaque render jusqu'à ce que la ref soit disponible
 
   const registerPeer = useCallback((peerId, peerConnection, stream = null) => {
     if (reconnectionManagerRef.current) {

@@ -1928,6 +1928,14 @@ const CommunicationRoom = ({ user }) => {
     stopConnectionMonitor();
   }, [localStream, screenStream, selectedSession, stopConnectionMonitor, stopAudioAnalysis]);
 
+  // ✅ Hook réactif pour la taille de fenêtre (évite window.innerWidth statique dans les renders)
+  const [windowWidth, setWindowWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
+  useEffect(() => {
+    const handleResize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   // Calcul grille vidéo avec mode présentateur OPTIMISÉ et RESPONSIVE
   const participantCount = useMemo(() => {
     return Object.keys(participantsInfo).length;
@@ -1949,8 +1957,8 @@ const CommunicationRoom = ({ user }) => {
       const totalParticipants = participantCount;
       
       // Configuration responsive
-      const isMobile = window.innerWidth < 768;
-      const isTablet = window.innerWidth < 1024;
+      const isMobile = windowWidth < 768;
+      const isTablet = windowWidth < 1024;
       
       if (isMobile) {
         return { 
@@ -2008,8 +2016,8 @@ const CommunicationRoom = ({ user }) => {
     }
     
     // Mode grille normale avec responsive
-    const isMobile = window.innerWidth < 768;
-    const isTablet = window.innerWidth < 1024;
+    const isMobile = windowWidth < 768;
+    const isTablet = windowWidth < 1024;
     
     if (isMobile) {
       // Mobile: 1 colonne
@@ -2029,7 +2037,7 @@ const CommunicationRoom = ({ user }) => {
       if (participantCount <= 12) return { mode: 'grid', columns: 4, rows: 3, isCompact: true };
       return { mode: 'grid', columns: 5, rows: Math.ceil(participantCount / 5), isCompact: true };
     }
-  }, [participantCount, presenterId]);
+  }, [participantCount, presenterId, windowWidth]);
 
   // Styles CSS globaux améliorés avec responsive
   const globalStyles = `
@@ -2065,6 +2073,55 @@ const CommunicationRoom = ({ user }) => {
       gap: 1rem;
       transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
       will-change: grid-template-columns;
+    }
+    
+    /* ===== CRITICAL FIX: Video container layout ===== */
+    .video-main-area {
+      display: flex;
+      flex-direction: row;
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+    }
+    
+    .participant-grid-wrapper {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+    }
+    
+    .participant-grid-inner {
+      display: grid;
+      gap: 0.75rem;
+      padding: 0.75rem;
+      width: 100%;
+      height: 100%;
+      box-sizing: border-box;
+    }
+    
+    /* Desktop: always 2 colonnes */
+    @media (min-width: 768px) {
+      .participant-grid-inner.cols-2 {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .participant-grid-inner.cols-1 {
+        grid-template-columns: 1fr;
+      }
+      .participant-grid-inner.cols-3 {
+        grid-template-columns: repeat(3, 1fr);
+      }
+    }
+    
+    /* Mobile: toujours 1 colonne */
+    @media (max-width: 767px) {
+      .participant-grid-inner {
+        grid-template-columns: 1fr !important;
+      }
+      .video-main-area {
+        flex-direction: column !important;
+      }
     }
     
     .session-card {
@@ -2431,6 +2488,26 @@ const CommunicationRoom = ({ user }) => {
       width: 0;
       overflow: hidden;
       opacity: 0;
+    }
+    
+    /* Mobile: chat panel en bas, hauteur fixe, PAS de position absolute */
+    @media (max-width: 767px) {
+      .chat-panel {
+        width: 100% !important;
+        height: 45vh;
+        flex-shrink: 0;
+        border-left: none !important;
+        border-top: 1px solid rgba(255,255,255,0.1);
+        position: static !important;
+        bottom: auto !important;
+        z-index: auto !important;
+      }
+      .chat-panel-collapsed {
+        width: 100% !important;
+        height: 0;
+        overflow: hidden;
+        opacity: 0;
+      }
     }
     
     .video-area-expanded {
@@ -3194,20 +3271,16 @@ const CommunicationRoom = ({ user }) => {
         </div>
 
         {/* Contenu principal avec vidéos et chat - STRUCTURE RESPONSIVE */}
-        <div style={{ 
+        <div className="video-main-area" style={{ 
           flex: 1, 
-          display: 'flex',
           overflow: 'hidden',
           background: '#1E293B',
-          position: 'relative',
-          flexDirection: window.innerWidth < 768 ? 'column' : 'row'
         }}>
           {/* ✅ NOUVEAU: Container pour VideoLayoutManager */}
           <div 
             ref={videoContainerRef}
-            className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
+            className={`participant-grid-wrapper ${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
-              flex: isChatOpen ? 3 : 1,
               position: 'relative',
               overflow: 'hidden',
               background: '#1E293B'
@@ -3393,15 +3466,9 @@ const CommunicationRoom = ({ user }) => {
                 ) : (
                   // MODE GRID NORMAL avec responsive - Fallback
                   <div 
-                    className="participant-grid"
+                    className={`participant-grid-inner cols-${Math.min(gridConfig.columns || 2, 3)}`}
                     style={{
-                      display: 'grid',
-                      gridTemplateColumns: `repeat(${gridConfig.columns || 2}, 1fr)`,
-                      gridTemplateRows: `repeat(${gridConfig.rows || 1}, 1fr)`,
-                      gap: isFullscreen ? '0.5rem' : '1rem',
-                      width: '100%',
-                      height: '100%',
-                      padding: isFullscreen ? '0.5rem' : '1rem'
+                      gridAutoRows: `calc(${100 / (gridConfig.rows || 1)}% - 0.75rem)`,
                     }}
                   >
                     {/* Vidéo locale */}
@@ -3451,18 +3518,12 @@ const CommunicationRoom = ({ user }) => {
           {/* Panneau latéral avec chat et participants - OPTIMISÉ et RESPONSIVE */}
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.95)',
-            borderLeft: window.innerWidth >= 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
-            borderTop: window.innerWidth < 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
-            display: 'flex',
+            borderLeft: '1px solid rgba(255,255,255,0.1)',
+            display: isChatOpen ? 'flex' : 'none',
             flexDirection: 'column',
             backdropFilter: 'blur(10px)',
             transition: 'all 0.3s ease',
-            width: isChatOpen ? (window.innerWidth < 768 ? '100%' : window.innerWidth < 1024 ? '320px' : '380px') : '0',
-            height: window.innerWidth < 768 && isChatOpen ? '40vh' : 'auto',
             opacity: isChatOpen ? 1 : 0,
-            position: window.innerWidth < 768 && isChatOpen ? 'absolute' : 'relative',
-            bottom: window.innerWidth < 768 && isChatOpen ? '80px' : 'auto',
-            zIndex: 1000
           }}>
             {/* Onglets Chat/Participants */}
             <div style={{
@@ -3475,7 +3536,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(false)}
                 style={{
                   flex: 1,
-                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
+                  padding: '0.85rem',
                   background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3496,7 +3557,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(true)}
                 style={{
                   flex: 1,
-                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
+                  padding: '0.85rem',
                   background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3909,7 +3970,7 @@ const CommunicationRoom = ({ user }) => {
   };
 
   // MODE LISTE DES SESSIONS — RESPONSIVE COMPLET
-  const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
+  const isMobileView = windowWidth < 768;
 
   return (
     <div style={{ padding: '1rem', minHeight: 'calc(100vh - 80px)', boxSizing: 'border-box' }}>

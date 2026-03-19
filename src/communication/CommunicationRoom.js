@@ -12,16 +12,6 @@ import MeetingRoom from './MeetingRoom';                   // ✅ LiveKit — co
 import { API_BASE_URL, SOCKET_URL } from '../config';
 
 const CommunicationRoom = ({ user }) => {
-  // ✅ FIX : isMobile réactif — window.innerWidth ne se met pas à jour au redimensionnement
-  // sans un listener. On utilise un state pour que le rendu se mette à jour dynamiquement.
-  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
-
-  useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth < 768);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
   // États principaux
   const [sessions, setSessions] = useState([]);
   const [selectedSession, setSelectedSession] = useState(null);
@@ -398,25 +388,6 @@ const CommunicationRoom = ({ user }) => {
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
     }
   }, [chatMessages]);
-
-  // ✅ FIX : Forcer la mise à jour du VideoLayoutManager après que le DOM soit stable.
-  // Sans ce délai, clientWidth/clientHeight peut encore être 0 au moment de l'init.
-  useEffect(() => {
-    if (!isInRoom) return;
-    const timer = setTimeout(() => {
-      if (videoLayoutManagerRef.current) {
-        videoLayoutManagerRef.current.forceRefresh();
-      }
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [isInRoom]);
-
-  // ✅ FIX : Re-calculer le layout quand l'orientation change (mobile → desktop ou inverse)
-  useEffect(() => {
-    if (videoLayoutManagerRef.current) {
-      videoLayoutManagerRef.current.forceRefresh();
-    }
-  }, [isMobile]);
 
   // Écoute des changements fullscreen
   useEffect(() => {
@@ -1977,7 +1948,8 @@ const CommunicationRoom = ({ user }) => {
     if (presenterId) {
       const totalParticipants = participantCount;
       
-      // ✅ FIX : utiliser le state isMobile réactif
+      // Configuration responsive
+      const isMobile = window.innerWidth < 768;
       const isTablet = window.innerWidth < 1024;
       
       if (isMobile) {
@@ -2036,7 +2008,7 @@ const CommunicationRoom = ({ user }) => {
     }
     
     // Mode grille normale avec responsive
-    // ✅ FIX : isMobile vient du state React (réactif), isTablet reste local (ok car pas de state dédié)
+    const isMobile = window.innerWidth < 768;
     const isTablet = window.innerWidth < 1024;
     
     if (isMobile) {
@@ -3228,212 +3200,269 @@ const CommunicationRoom = ({ user }) => {
           overflow: 'hidden',
           background: '#1E293B',
           position: 'relative',
-          // ✅ FIX : utiliser le state isMobile (réactif) au lieu de window.innerWidth (statique)
-          flexDirection: isMobile ? 'column' : 'row'
+          flexDirection: window.innerWidth < 768 ? 'column' : 'row'
         }}>
-          {/* =========================================================
-               ZONE VIDÉO — CSS GRID PUR style Google Meet
-               Règles :
-                 1 participant  → 1 colonne,  1 ligne  (plein écran)
-                 2 participants → 2 colonnes, 1 ligne
-                 3-4 parts      → 2 colonnes, 2 lignes
-                 5-6 parts      → 3 colonnes, 2 lignes
-                 7-9 parts      → 3 colonnes, 3 lignes
-                 Sur mobile     → 1 colonne toujours
-               Le VideoLayoutManager (position:absolute) est désactivé ici
-               pour éviter le conflit avec le flux CSS grid.
-          ========================================================= */}
-          <div
+          {/* ✅ NOUVEAU: Container pour VideoLayoutManager */}
+          <div 
             ref={videoContainerRef}
-            style={{
+            className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
+            style={{ 
               flex: isChatOpen ? 3 : 1,
-              display: 'flex',
-              flexDirection: 'column',
+              position: 'relative',
               overflow: 'hidden',
-              background: '#1E293B',
-              minHeight: isMobile ? '55vh' : undefined,
+              background: '#1E293B'
             }}
           >
-            {(() => {
-              // ── Liste complète des participants à afficher ──────────────
-              const allParticipants = [
-                {
-                  id: 'local',
-                  stream: localStream,
-                  name: participantsInfo['local']?.userName || `${user?.firstname || ''} ${user?.lastname || ''} (Vous)`,
-                  isLocal: true,
-                  isVideoEnabled,
-                  isAudioEnabled,
-                  isScreenSharing,
-                  connectionQuality: participantsInfo['local']?.connectionQuality,
-                  isSpeaking: activeSpeaker === 'local',
-                  isHandRaised: isRaiseHand,
-                },
-                ...Object.entries(peers).map(([peerId, peer]) => {
-                  const info = participantsInfo[peerId];
-                  return {
-                    id: peerId,
-                    stream: peer.stream,
-                    name: info?.userName || `Participant ${peerId.substring(0, 6)}`,
-                    isLocal: false,
-                    isVideoEnabled: info?.isVideoEnabled ?? true,
-                    isAudioEnabled: info?.isAudioEnabled ?? true,
-                    isScreenSharing: info?.isScreenSharing ?? false,
-                    connectionQuality: info?.connectionQuality,
-                    isSpeaking: activeSpeaker === peerId,
-                    isHandRaised: info?.isHandRaised,
-                    role: info?.role,
-                  };
-                }),
-              ];
-
-              const total = allParticipants.length;
-
-              // ── MODE PRÉSENTATEUR (partage d'écran) ────────────────────
-              if (presenterId) {
-                const presInfo = participantsInfo[presenterId];
-                const presStream = presenterId === 'local' ? localStream : peers[presenterId]?.stream;
-                const others = allParticipants.filter(p => p.id !== presenterId);
-
-                return (
-                  <div style={{
-                    display: 'flex',
-                    flexDirection: isMobile ? 'column' : 'row',
-                    width: '100%',
-                    height: '100%',
-                    gap: '0.5rem',
-                    padding: '0.5rem',
-                    boxSizing: 'border-box',
-                  }}>
-                    {/* Vidéo principale du présentateur */}
-                    <div style={{ flex: isMobile ? '0 0 55%' : '0 0 72%', borderRadius: '12px', overflow: 'hidden', position: 'relative' }}>
+            {/* Fallback: Utiliser l'ancien système si le layout manager n'est pas encore prêt */}
+            {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
+              <>
+                {gridConfig.mode === 'presenter' ? (
+                  // MODE PRÉSENTATEUR (Stage Mode) OPTIMISÉ - Fallback
+                  <>
+                    {/* Zone du présentateur */}
+                    <div className="presenter-main" style={{
+                      width: gridConfig.presenterArea?.width || '100%',
+                      height: gridConfig.presenterArea?.height || '70%',
+                      marginRight: gridConfig.galleryArea?.direction === 'vertical' ? '0.5rem' : 0,
+                      marginBottom: gridConfig.galleryArea?.direction === 'horizontal' ? '0.5rem' : 0,
+                      position: 'relative',
+                      flexShrink: 0
+                    }}>
+                      {presenterInfo && (() => {
+                        const isLocalPresenter = presenterId === 'local';
+                        const stream = isLocalPresenter ? localStream : peers[presenterId]?.stream;
+                        
+                        return (
+                          <>
+                            <ParticipantVideo
+                              stream={stream}
+                              name={presenterInfo.userName}
+                              isLocal={isLocalPresenter}
+                              videoRef={isLocalPresenter ? localVideoRef : null}
+                              isVideoEnabled={presenterInfo.isVideoEnabled ?? true}
+                              isAudioEnabled={presenterInfo.isAudioEnabled ?? true}
+                              isScreenSharing={presenterInfo.isScreenSharing ?? false}
+                              connectionQuality={presenterInfo.connectionQuality}
+                              role={presenterInfo.role}
+                              isPresenter={true}
+                              isSpeaking={activeSpeaker === presenterId}
+                              style={{ 
+                                width: '100%', 
+                                height: '100%',
+                                borderRadius: '12px'
+                              }}
+                            />
+                            
+                            {/* Badge Présentateur */}
+                            <div style={{
+                              position: 'absolute',
+                              top: '1rem',
+                              left: '1rem',
+                              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.9), rgba(217, 119, 6, 0.9))',
+                              color: 'white',
+                              padding: '0.5rem 1rem',
+                              borderRadius: '20px',
+                              fontSize: '0.875rem',
+                              fontWeight: '600',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.5rem',
+                              backdropFilter: 'blur(10px)',
+                              border: '1px solid rgba(255,255,255,0.2)',
+                              zIndex: 10
+                            }}>
+                              <i className="fas fa-desktop"></i>
+                              Présentateur
+                            </div>
+                            
+                            {/* Indicateur de parole */}
+                            {activeSpeaker === presenterId && (
+                              <div style={{
+                                position: 'absolute',
+                                bottom: '1rem',
+                                right: '1rem',
+                                background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
+                                color: 'white',
+                                padding: '0.5rem 1rem',
+                                borderRadius: '20px',
+                                fontSize: '0.875rem',
+                                fontWeight: '600',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.5rem',
+                                backdropFilter: 'blur(10px)',
+                                border: '1px solid rgba(255,255,255,0.2)',
+                                zIndex: 10,
+                                animation: 'pulse 2s infinite'
+                              }}>
+                                <i className="fas fa-volume-up"></i>
+                                Parle en ce moment
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </div>
+                    
+                    {/* Galerie des autres participants */}
+                    {gridConfig.galleryArea?.visible !== false && (
+                      <div className={`presenter-sidebar-${gridConfig.galleryArea?.direction || 'vertical'}`} style={{
+                        width: gridConfig.galleryArea?.width || '30%',
+                        height: gridConfig.galleryArea?.height || '100%',
+                        background: 'rgba(0,0,0,0.2)',
+                        borderRadius: '8px',
+                        padding: '0.75rem',
+                        backdropFilter: 'blur(10px)',
+                        border: '1px solid rgba(255,255,255,0.1)',
+                        overflow: 'hidden'
+                      }}>
+                        {gridConfig.galleryArea?.direction === 'vertical' ? (
+                          // Galerie verticale
+                          <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: `repeat(${gridConfig.galleryCols || 1}, 1fr)`,
+                            gridTemplateRows: `repeat(${gridConfig.galleryRows || 4}, 1fr)`,
+                            gap: '0.75rem',
+                            height: '100%'
+                          }}>
+                            {otherParticipants.map(([participantId, info]) => {
+                              const isLocal = participantId === 'local';
+                              const stream = isLocal ? localStream : peers[participantId]?.stream;
+                              
+                              return (
+                                <div key={participantId} className="presenter-video-item">
+                                  <ParticipantVideo
+                                    stream={stream}
+                                    name={info.userName}
+                                    isLocal={isLocal}
+                                    videoRef={isLocal ? localVideoRef : null}
+                                    isVideoEnabled={info.isVideoEnabled}
+                                    isAudioEnabled={info.isAudioEnabled}
+                                    isScreenSharing={info.isScreenSharing}
+                                    connectionQuality={info.connectionQuality}
+                                    role={info.role}
+                                    isSpeaking={activeSpeaker === participantId}
+                                    isCompact={gridConfig.isCompactGallery}
+                                    isHandRaised={info.isHandRaised}
+                                    style={{ 
+                                      width: '100%', 
+                                      height: '100%',
+                                      borderRadius: '6px'
+                                    }}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          // Galerie horizontale (carrousel)
+                          <div className="presenter-sidebar-horizontal">
+                            {otherParticipants.map(([participantId, info]) => {
+                              const isLocal = participantId === 'local';
+                              const stream = isLocal ? localStream : peers[participantId]?.stream;
+                              
+                              return (
+                                <div key={participantId} className="presenter-video-item presenter-video-item-compact">
+                                  <ParticipantVideo
+                                    stream={stream}
+                                    name={info.userName}
+                                    isLocal={isLocal}
+                                    videoRef={isLocal ? localVideoRef : null}
+                                    isVideoEnabled={info.isVideoEnabled}
+                                    isAudioEnabled={info.isAudioEnabled}
+                                    isScreenSharing={info.isScreenSharing}
+                                    connectionQuality={info.connectionQuality}
+                                    role={info.role}
+                                    isSpeaking={activeSpeaker === participantId}
+                                    isCompact={true}
+                                    isHandRaised={info.isHandRaised}
+                                    style={{ 
+                                      width: '100%', 
+                                      height: '100%',
+                                      borderRadius: '4px'
+                                    }}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  // MODE GRID NORMAL avec responsive - Fallback
+                  <div 
+                    className="participant-grid"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: `repeat(${gridConfig.columns || 2}, 1fr)`,
+                      gridTemplateRows: `repeat(${gridConfig.rows || 1}, 1fr)`,
+                      gap: isFullscreen ? '0.5rem' : '1rem',
+                      width: '100%',
+                      height: '100%',
+                      padding: isFullscreen ? '0.5rem' : '1rem'
+                    }}
+                  >
+                    {/* Vidéo locale */}
+                    <div className={gridConfig.isCompact ? 'compact-video' : 'grid-video'}>
                       <ParticipantVideo
-                        stream={presStream}
-                        name={presInfo?.userName || 'Présentateur'}
-                        isLocal={presenterId === 'local'}
-                        videoRef={presenterId === 'local' ? localVideoRef : null}
-                        isVideoEnabled={presInfo?.isVideoEnabled ?? true}
-                        isAudioEnabled={presInfo?.isAudioEnabled ?? true}
-                        isScreenSharing={presInfo?.isScreenSharing ?? false}
-                        connectionQuality={presInfo?.connectionQuality}
-                        isPresenter={true}
-                        isSpeaking={activeSpeaker === presenterId}
-                        style={{ width: '100%', height: '100%' }}
+                        stream={localStream}
+                        name={participantsInfo['local']?.userName || `${user?.firstname || ''} ${user?.lastname || ''} (Vous)`}
+                        isLocal={true}
+                        videoRef={localVideoRef}
+                        isVideoEnabled={isVideoEnabled}
+                        isAudioEnabled={isAudioEnabled}
+                        isScreenSharing={isScreenSharing}
+                        connectionQuality={participantsInfo['local']?.connectionQuality}
+                        isSpeaking={activeSpeaker === 'local'}
+                        isHandRaised={isRaiseHand}
+                        isCompact={gridConfig.isCompact}
                       />
                     </div>
-                    {/* Galerie des autres */}
-                    <div style={{
-                      flex: 1,
-                      display: 'flex',
-                      flexDirection: isMobile ? 'row' : 'column',
-                      gap: '0.5rem',
-                      overflowY: isMobile ? 'hidden' : 'auto',
-                      overflowX: isMobile ? 'auto' : 'hidden',
-                    }}>
-                      {others.map(p => (
-                        <div key={p.id} style={{
-                          flex: isMobile ? '0 0 140px' : '0 0 120px',
-                          borderRadius: '8px',
-                          overflow: 'hidden',
-                          aspectRatio: '16/9',
-                        }}>
+
+                    {/* Vidéos des autres participants */}
+                    {Object.entries(peers).map(([peerId, peer]) => {
+                      const info = participantsInfo[peerId];
+                      return (
+                        <div key={peerId} className={gridConfig.isCompact ? 'compact-video' : 'grid-video'}>
                           <ParticipantVideo
-                            stream={p.stream}
-                            name={p.name}
-                            isLocal={p.isLocal}
-                            videoRef={p.isLocal ? localVideoRef : null}
-                            isVideoEnabled={p.isVideoEnabled}
-                            isAudioEnabled={p.isAudioEnabled}
-                            isScreenSharing={p.isScreenSharing}
-                            connectionQuality={p.connectionQuality}
-                            isSpeaking={p.isSpeaking}
-                            isHandRaised={p.isHandRaised}
-                            isCompact={true}
-                            style={{ width: '100%', height: '100%' }}
+                            stream={peer.stream}
+                            name={info?.userName || `Participant ${peerId.substring(0, 6)}`}
+                            isLocal={false}
+                            isVideoEnabled={info?.isVideoEnabled ?? true}
+                            isAudioEnabled={info?.isAudioEnabled ?? true}
+                            isScreenSharing={info?.isScreenSharing ?? false}
+                            connectionQuality={info?.connectionQuality}
+                            role={info?.role}
+                            isSpeaking={activeSpeaker === peerId}
+                            isHandRaised={info?.isHandRaised}
+                            isCompact={gridConfig.isCompact}
                           />
                         </div>
-                      ))}
-                    </div>
+                      );
+                    })}
                   </div>
-                );
-              }
-
-              // ── MODE GRILLE GOOGLE MEET ────────────────────────────────
-              // Calcul du nombre de colonnes selon le total et l'appareil
-              let cols;
-              if (isMobile) {
-                cols = 1; // mobile → toujours 1 colonne
-              } else if (total === 1) {
-                cols = 1;
-              } else if (total === 2) {
-                cols = 2;
-              } else if (total <= 4) {
-                cols = 2;
-              } else if (total <= 6) {
-                cols = 3;
-              } else if (total <= 9) {
-                cols = 3;
-              } else {
-                cols = 4;
-              }
-
-              return (
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: `repeat(${cols}, 1fr)`,
-                  // Chaque ligne prend une fraction égale de la hauteur disponible
-                  gridAutoRows: '1fr',
-                  gap: isMobile ? '0.4rem' : '0.6rem',
-                  width: '100%',
-                  height: '100%',
-                  padding: isMobile ? '0.4rem' : '0.75rem',
-                  boxSizing: 'border-box',
-                }}>
-                  {allParticipants.map(p => (
-                    <div key={p.id} style={{
-                      borderRadius: '12px',
-                      overflow: 'hidden',
-                      minHeight: isMobile ? '180px' : '140px',
-                      // Sur mobile 1 colonne, on force l'aspect ratio pour que
-                      // chaque tuile soit proportionnée même sans hauteur parent
-                      aspectRatio: isMobile ? '4/3' : undefined,
-                    }}>
-                      <ParticipantVideo
-                        stream={p.stream}
-                        name={p.name}
-                        isLocal={p.isLocal}
-                        videoRef={p.isLocal ? localVideoRef : null}
-                        isVideoEnabled={p.isVideoEnabled}
-                        isAudioEnabled={p.isAudioEnabled}
-                        isScreenSharing={p.isScreenSharing}
-                        connectionQuality={p.connectionQuality}
-                        isSpeaking={p.isSpeaking}
-                        isHandRaised={p.isHandRaised}
-                        role={p.role}
-                        style={{ width: '100%', height: '100%' }}
-                      />
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
+                )}
+              </>
+            )}
           </div>
           
           {/* Panneau latéral avec chat et participants - OPTIMISÉ et RESPONSIVE */}
-          {/* ✅ FIX : sur mobile le chat est en bas dans le flux (pas position:absolute) */}
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.95)',
-            borderLeft: !isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
-            borderTop: isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
-            display: isChatOpen ? 'flex' : 'none',
+            borderLeft: window.innerWidth >= 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            borderTop: window.innerWidth < 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            display: 'flex',
             flexDirection: 'column',
             backdropFilter: 'blur(10px)',
-            // Desktop : largeur fixe sur le côté
-            // Mobile  : hauteur fixe en bas, largeur 100%
-            width: isMobile ? '100%' : (window.innerWidth < 1024 ? '320px' : '380px'),
-            height: isMobile ? '38vh' : 'auto',
-            flexShrink: 0,
-            zIndex: 10,
+            transition: 'all 0.3s ease',
+            width: isChatOpen ? (window.innerWidth < 768 ? '100%' : window.innerWidth < 1024 ? '320px' : '380px') : '0',
+            height: window.innerWidth < 768 && isChatOpen ? '40vh' : 'auto',
+            opacity: isChatOpen ? 1 : 0,
+            position: window.innerWidth < 768 && isChatOpen ? 'absolute' : 'relative',
+            bottom: window.innerWidth < 768 && isChatOpen ? '80px' : 'auto',
+            zIndex: 1000
           }}>
             {/* Onglets Chat/Participants */}
             <div style={{
@@ -3446,7 +3475,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(false)}
                 style={{
                   flex: 1,
-                  padding: isMobile ? '0.75rem' : '1rem',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
                   background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3467,7 +3496,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(true)}
                 style={{
                   flex: 1,
-                  padding: isMobile ? '0.75rem' : '1rem',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
                   background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3880,7 +3909,7 @@ const CommunicationRoom = ({ user }) => {
   };
 
   // MODE LISTE DES SESSIONS — RESPONSIVE COMPLET
-  // ✅ FIX : on réutilise le state isMobile réactif (défini en haut du composant)
+  const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
 
   return (
     <div style={{ padding: '1rem', minHeight: 'calc(100vh - 80px)', boxSizing: 'border-box' }}>

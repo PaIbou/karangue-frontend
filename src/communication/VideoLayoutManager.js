@@ -291,8 +291,16 @@ class VideoLayoutManager {
 
     const gap     = this.options.gap;
     const padding = this.options.padding;
-    const ratio   = this.options.aspectRatio; // 16/9
+    // ✅ FIX : sur mobile portrait, les caméras envoient du 9/16 → on accepte les deux
+    // On utilise le ratio qui maximise la surface selon l'orientation du container
     const isMobile = width <= 768;
+    const isPortrait = height > width;
+    // Ratio effectif : portrait sur mobile, 16/9 en paysage/desktop
+    const ratio = (isMobile && isPortrait) ? (9 / 16) : this.options.aspectRatio;
+
+    // ✅ FIX : sur mobile, le seuil minimal est abaissé pour éviter que l'algo abandonne
+    const minW = isMobile ? 80 : this.options.minVideoWidth;
+    const minH = isMobile ? 60 : this.options.minVideoHeight;
 
     // Zone utilisable (padding global)
     const usableW = width  - padding * 2;
@@ -317,8 +325,8 @@ class VideoLayoutManager {
         tileW = tileH * ratio;
       }
 
-      // Contraintes minimales
-      if (tileW < this.options.minVideoWidth || tileH < this.options.minVideoHeight) continue;
+      // Contraintes minimales adaptées au device
+      if (tileW < minW || tileH < minH) continue;
 
       const area = tileW * tileH;
       if (area > bestArea) {
@@ -329,7 +337,15 @@ class VideoLayoutManager {
       }
     }
 
-    // Sur mobile, max 2 colonnes
+    // ✅ FIX : si l'algo n'a rien trouvé (container trop petit), forcer 1 colonne
+    if (bestArea === 0) {
+      bestCols  = 1;
+      const rows = count;
+      bestTileH = Math.max(minH, (usableH - gap * (rows - 1)) / rows);
+      bestTileW = Math.min(usableW, bestTileH * ratio);
+    }
+
+    // Sur mobile, max 2 colonnes (portrait) ou 1 colonne (très étroit)
     if (isMobile && bestCols > 2) {
       bestCols  = 2;
       const rows = Math.ceil(count / bestCols);
@@ -545,6 +561,14 @@ class VideoLayoutManager {
       participant.element.style.top = `${presenterHeight + row * cellHeight + this.options.gap / 2}px`;
       participant.element.style.zIndex = '1';
     });
+  }
+
+  /**
+   * ✅ FIX : Forcer un recalcul immédiat (utile après mount ou resize externe)
+   */
+  forceRefresh() {
+    this._updateContainerSize();
+    this._scheduleLayoutUpdate();
   }
 
   /**

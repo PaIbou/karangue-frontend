@@ -102,8 +102,13 @@ const ParticipantVideo = ({
       background: '#111827',
       borderRadius: '12px',
       overflow: 'hidden',
+      // ✅ FIX : En mode compact on applique le ratio 16/9.
+      // En mode normal on force height:100% pour remplir la cellule de grille parente.
+      // Sans cette règle, la div fait 0px quand le VideoLayoutManager n'a pas encore
+      // posé de dimensions absolues (ex: premier rendu sur mobile).
       aspectRatio: isCompact ? '16/9' : undefined,
-      height: isCompact ? '100%' : undefined,
+      height: isCompact ? '100%' : '100%',
+      minHeight: isCompact ? undefined : '120px', // sécurité anti-zero-height
       boxShadow: isSpeaking
         ? '0 0 0 3px #3B82F6, 0 0 20px rgba(59, 130, 246, 0.5)'
         : '0 8px 20px rgba(0,0,0,0.3)',

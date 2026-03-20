@@ -2012,8 +2012,10 @@ const CommunicationRoom = ({ user }) => {
     const isTablet = window.innerWidth < 1024;
     
     if (isMobile) {
-      // Mobile: 1 colonne
-      return { mode: 'grid', columns: 1, rows: participantCount, isCompact: false, isMobile: true };
+      // Mobile: approche Zoom — grille égale, 1 colonne si seul, 2 colonnes pour 2-4 participants
+      if (participantCount === 1) return { mode: 'grid', columns: 1, rows: 1, isCompact: false, isMobile: true };
+      if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: Math.ceil(participantCount / 2), isCompact: false, isMobile: true };
+      return { mode: 'grid', columns: 2, rows: Math.ceil(participantCount / 2), isCompact: true, isMobile: true };
     } else if (isTablet) {
       // Tablet: 2 colonnes max
       if (participantCount <= 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
@@ -2535,6 +2537,10 @@ const CommunicationRoom = ({ user }) => {
       overflow: hidden;
       position: relative;
       background: #000;
+      /* Forcer le ratio 16/9 sur chaque cellule — évite qu'une vidéo portrait
+         (mobile) ou paysage (desktop) dicte la hauteur de la ligne CSS grid */
+      aspect-ratio: 16 / 9;
+      width: 100%;
     }
     
     .waiting-user-card {
@@ -2817,7 +2823,6 @@ const CommunicationRoom = ({ user }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
-          minHeight: '85vh',
           backgroundColor: '#0F172A',
           borderRadius: isFullscreen ? '0' : '20px',
           overflow: 'hidden',
@@ -2827,7 +2832,10 @@ const CommunicationRoom = ({ user }) => {
           border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
           position: 'relative',
           width: '100%',
-          height: isFullscreen ? '100vh' : 'auto'
+          // Hauteur fixe indispensable pour que les 1fr du CSS grid se calculent correctement
+          // sans hauteur définie, chaque ligne prend la hauteur intrinsèque du contenu vidéo
+          height: isFullscreen ? '100vh' : '100vh',
+          maxHeight: '100vh'
         }}
       >
         <style>{globalStyles}</style>
@@ -3397,11 +3405,16 @@ const CommunicationRoom = ({ user }) => {
                     style={{
                       display: 'grid',
                       gridTemplateColumns: `repeat(${gridConfig.columns || 2}, 1fr)`,
-                      gridTemplateRows: `repeat(${gridConfig.rows || 1}, 1fr)`,
+                      // Ne pas utiliser repeat(N, 1fr) en hauteur — ça force les cellules à
+                      // s'étirer si le container n'a pas de hauteur fixe (cas desktop→mobile).
+                      // On laisse les cellules se dimensionner via leur aspect-ratio: 16/9.
+                      gridAutoRows: 'auto',
+                      alignContent: 'center',
                       gap: isFullscreen ? '0.5rem' : '1rem',
                       width: '100%',
                       height: '100%',
-                      padding: isFullscreen ? '0.5rem' : '1rem'
+                      padding: isFullscreen ? '0.5rem' : '1rem',
+                      overflowY: 'auto'
                     }}
                   >
                     {/* Vidéo locale */}

@@ -107,13 +107,12 @@ const computeTikTokLayout = (count, isMobile, isTablet) => {
 // ─── Styles CSS injectés une seule fois ──────────────────────────────────────
 const GRID_STYLES = `
   .tktk-grid-root {
-    width: 100%;
-    height: 100%;
+    position: absolute;
+    inset: 0;
     display: flex;
     flex-direction: column;
     background: #000;
     overflow: hidden;
-    position: relative;
     box-sizing: border-box;
   }
 
@@ -199,7 +198,6 @@ const GRID_STYLES = `
     flex-shrink: 0;
   }
   .tktk-grid-remainder .tktk-remainder-row .tktk-cell {
-    /* largeur = 1/cols de la grille principale */
     flex: 0 0 auto;
   }
 
@@ -209,8 +207,6 @@ const GRID_STYLES = `
     width: 100%;
     height: 100%;
     gap: 2px;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
   }
 
   /* === CELLULE GÉNÉRIQUE === */
@@ -218,6 +214,8 @@ const GRID_STYLES = `
     position: relative;
     overflow: hidden;
     background: #111;
+    min-height: 0;
+    min-width: 0;
   }
 
   /* Bordure orateur actif */
@@ -225,35 +223,6 @@ const GRID_STYLES = `
     outline: 2px solid #22c55e;
     outline-offset: -2px;
     z-index: 1;
-  }
-
-  /* Overlay nom du participant */
-  .tktk-name-badge {
-    position: absolute;
-    bottom: 6px;
-    left: 8px;
-    background: rgba(0, 0, 0, 0.55);
-    color: #fff;
-    font-size: 11px;
-    font-weight: 500;
-    padding: 2px 7px;
-    border-radius: 10px;
-    pointer-events: none;
-    z-index: 10;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: calc(100% - 16px);
-    backdrop-filter: blur(4px);
-    letter-spacing: 0.01em;
-  }
-
-  /* === Responsive override mobile === */
-  @media (max-width: 767px) {
-    .tktk-name-badge {
-      font-size: 10px;
-      padding: 2px 5px;
-    }
   }
 `;
 
@@ -307,7 +276,7 @@ const TikTokVideoGrid = ({
     [count, isMobile, isTablet]
   );
 
-  // Render helper : une cellule
+  // Render helper : une cellule (sans badge nom — ParticipantVideo le gère déjà)
   const renderCell = useCallback(
     (participant, extraStyle = {}, key) => {
       if (!participant) return null;
@@ -320,10 +289,6 @@ const TikTokVideoGrid = ({
           style={extraStyle}
         >
           {renderParticipant(participant, { width: '100%', height: '100%' })}
-          <div className="tktk-name-badge">
-            {participant.name}
-            {participant.isLocal ? ' (Vous)' : ''}
-          </div>
         </div>
       );
     },
@@ -383,7 +348,6 @@ const TikTokVideoGrid = ({
             {stackItems.map((p) => (
               <div key={p.id} className="tktk-cell" style={{ flex: 1, minHeight: 0 }}>
                 {renderParticipant(p, { width: '100%', height: '100%' })}
-                <div className="tktk-name-badge">{p.name}{p.isLocal ? ' (Vous)' : ''}</div>
               </div>
             ))}
           </div>
@@ -457,7 +421,6 @@ const TikTokVideoGrid = ({
                 }}
               >
                 {renderParticipant(p, { width: '100%', height: '100%' })}
-                <div className="tktk-name-badge">{p.name}{p.isLocal ? ' (Vous)' : ''}</div>
               </div>
             ))}
           </div>
@@ -469,17 +432,21 @@ const TikTokVideoGrid = ({
   // --- Mobile stack ---
   if (layout.type === 'mobile-stack') {
     const { columns } = layout;
-    // Sur mobile : hauteur fixe par cellule pour permettre le scroll
-    const cellHeight = columns === 1 ? '50vh' : '30vh';
+    // Mobile TikTok : chaque cellule prend (100/count)% de la hauteur
+    // pour que tout rentre SANS scroll, comme sur TikTok
+    const cellHeightPercent = Math.floor(100 / allParticipants.length);
     return (
-      <div className="tktk-grid-root" style={{ overflow: 'hidden' }}>
+      <div className="tktk-grid-root">
         <div
           className="tktk-mobile-stack"
-          style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}
+          style={{
+            gridTemplateColumns: `repeat(${columns}, 1fr)`,
+            gridTemplateRows: columns === 1
+              ? `repeat(${allParticipants.length}, 1fr)`
+              : `repeat(${Math.ceil(allParticipants.length / 2)}, 1fr)`,
+          }}
         >
-          {allParticipants.map((p) =>
-            renderCell(p, { height: cellHeight, minHeight: cellHeight })
-          )}
+          {allParticipants.map((p) => renderCell(p))}
         </div>
       </div>
     );

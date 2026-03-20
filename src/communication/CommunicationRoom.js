@@ -3,7 +3,6 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import axios from 'axios';
 import io from 'socket.io-client';
 import ParticipantVideo from './ParticipantVideo';
-import TikTokVideoGrid from './TikTokVideoGrid';
 import SessionControls from './SessionControls';
 import WebRTCReconnectionManager from './WebRTCReconnectionManager';
 import ActiveSpeakerDetector from './ActiveSpeakerDetector';
@@ -50,7 +49,8 @@ const CommunicationRoom = ({ user }) => {
   const [newChatMessage, setNewChatMessage] = useState('');
   
   // NOUVEAUX ÉTATS PROFESSIONNELS
-  const [isChatOpen, setIsChatOpen] = useState(true);
+  // Sur mobile, chat fermé par défaut pour maximiser l'espace vidéo
+  const [isChatOpen, setIsChatOpen] = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [presenterId, setPresenterId] = useState(null);
   const [activeSpeaker, setActiveSpeaker] = useState(null);
@@ -1934,44 +1934,6 @@ const CommunicationRoom = ({ user }) => {
     return Object.keys(participantsInfo).length;
   }, [participantsInfo]);
 
-  // ── Participants formatés pour TikTokVideoGrid ────────────────────────────
-  const tikTokParticipants = useMemo(() => {
-    return Object.entries(peers).map(([peerId, peer]) => {
-      const info = participantsInfo[peerId] || {};
-      return {
-        id: peerId,
-        stream: peer.stream || null,
-        name: info.userName || `Participant ${peerId.substring(0, 6)}`,
-        isLocal: false,
-        isVideoEnabled: info.isVideoEnabled ?? true,
-        isAudioEnabled: info.isAudioEnabled ?? true,
-        isScreenSharing: info.isScreenSharing ?? false,
-        connectionQuality: info.connectionQuality || 'good',
-        isSpeaking: activeSpeaker === peerId,
-        isHandRaised: info.isHandRaised ?? false,
-      };
-    });
-  }, [peers, participantsInfo, activeSpeaker]);
-
-  const tikTokLocalParticipant = useMemo(() => ({
-    id: 'local',
-    stream: localStream,
-    name: participantsInfo['local']?.userName
-      || `${user?.firstname || ''} ${user?.lastname || ''}`.trim()
-      || 'Vous',
-    isLocal: true,
-    videoRef: localVideoRef,
-    isVideoEnabled,
-    isAudioEnabled,
-    isScreenSharing,
-    connectionQuality: participantsInfo['local']?.connectionQuality || 'good',
-    isSpeaking: activeSpeaker === 'local',
-    isHandRaised: isRaiseHand,
-  }), [
-    localStream, participantsInfo, user, isVideoEnabled,
-    isAudioEnabled, isScreenSharing, activeSpeaker, isRaiseHand
-  ]);
-
   const gridConfig = useMemo(() => {
     // ✅ NOUVEAU: Utiliser le layout manager si disponible
     if (videoLayoutManagerRef.current) {
@@ -3234,12 +3196,14 @@ const CommunicationRoom = ({ user }) => {
 
         {/* Contenu principal avec vidéos et chat - STRUCTURE RESPONSIVE */}
         <div style={{ 
-          flex: 1, 
+          flex: 1,
+          minHeight: 0,
           display: 'flex',
           overflow: 'hidden',
           background: '#1E293B',
           position: 'relative',
-          flexDirection: window.innerWidth < 768 ? 'column' : 'row'
+          flexDirection: window.innerWidth < 768 ? 'column' : 'row',
+          height: window.innerWidth < 768 ? 'calc(100vh - 220px)' : 'auto'
         }}>
           {/* ✅ NOUVEAU: Container pour VideoLayoutManager */}
           <div 
@@ -3247,13 +3211,15 @@ const CommunicationRoom = ({ user }) => {
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
               flex: isChatOpen ? 3 : 1,
+              minHeight: 0,
               position: 'relative',
               overflow: 'hidden',
-              background: '#1E293B'
+              background: '#1E293B',
+              height: window.innerWidth < 768 ? '100%' : 'auto'
             }}
           >
-            {/* Fallback: Utiliser l'ancien système si le layout manager n'est pas encore prêt */}
-            {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
+            {/* Grille TikTok + fallback mode présentateur */}
+            {(!videoLayoutManagerRef.current || true) && (
               <>
                 {gridConfig.mode === 'presenter' ? (
                   // MODE PRÉSENTATEUR (Stage Mode) OPTIMISÉ - Fallback
@@ -3430,29 +3396,58 @@ const CommunicationRoom = ({ user }) => {
                     )}
                   </>
                 ) : (
-                  // ✅ Grille style TikTok Live
-                  <TikTokVideoGrid
-                    participants={tikTokParticipants}
-                    localParticipant={tikTokLocalParticipant}
-                    activeSpeaker={activeSpeaker}
-                    isFullscreen={isFullscreen}
-                    renderParticipant={(participant, style) => (
+                  // MODE GRID NORMAL avec responsive - Fallback
+                  <div 
+                    className="participant-grid"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: `repeat(${gridConfig.columns || 2}, 1fr)`,
+                      gridTemplateRows: `repeat(${gridConfig.rows || 1}, 1fr)`,
+                      gap: isFullscreen ? '0.5rem' : '1rem',
+                      width: '100%',
+                      height: '100%',
+                      padding: isFullscreen ? '0.5rem' : '1rem'
+                    }}
+                  >
+                    {/* Vidéo locale */}
+                    <div className={gridConfig.isCompact ? 'compact-video' : 'grid-video'}>
                       <ParticipantVideo
-                        stream={participant.stream}
-                        name={participant.name}
-                        isLocal={participant.isLocal}
-                        videoRef={participant.isLocal ? localVideoRef : null}
-                        isVideoEnabled={participant.isVideoEnabled}
-                        isAudioEnabled={participant.isAudioEnabled}
-                        isScreenSharing={participant.isScreenSharing}
-                        connectionQuality={participant.connectionQuality}
-                        isSpeaking={participant.isSpeaking}
-                        isHandRaised={participant.isHandRaised}
-                        isCompact={false}
-                        style={style}
+                        stream={localStream}
+                        name={participantsInfo['local']?.userName || `${user?.firstname || ''} ${user?.lastname || ''} (Vous)`}
+                        isLocal={true}
+                        videoRef={localVideoRef}
+                        isVideoEnabled={isVideoEnabled}
+                        isAudioEnabled={isAudioEnabled}
+                        isScreenSharing={isScreenSharing}
+                        connectionQuality={participantsInfo['local']?.connectionQuality}
+                        isSpeaking={activeSpeaker === 'local'}
+                        isHandRaised={isRaiseHand}
+                        isCompact={gridConfig.isCompact}
                       />
-                    )}
-                  />
+                    </div>
+
+                    {/* Vidéos des autres participants */}
+                    {Object.entries(peers).map(([peerId, peer]) => {
+                      const info = participantsInfo[peerId];
+                      return (
+                        <div key={peerId} className={gridConfig.isCompact ? 'compact-video' : 'grid-video'}>
+                          <ParticipantVideo
+                            stream={peer.stream}
+                            name={info?.userName || `Participant ${peerId.substring(0, 6)}`}
+                            isLocal={false}
+                            isVideoEnabled={info?.isVideoEnabled ?? true}
+                            isAudioEnabled={info?.isAudioEnabled ?? true}
+                            isScreenSharing={info?.isScreenSharing ?? false}
+                            connectionQuality={info?.connectionQuality}
+                            role={info?.role}
+                            isSpeaking={activeSpeaker === peerId}
+                            isHandRaised={info?.isHandRaised}
+                            isCompact={gridConfig.isCompact}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </>
             )}

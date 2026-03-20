@@ -57,21 +57,7 @@ const CommunicationRoom = ({ user }) => {
   const [showParticipantsList, setShowParticipantsList] = useState(true);
   const [isRaiseHand, setIsRaiseHand] = useState(false);
   const [currentLayout, setCurrentLayout] = useState('grid'); // NOUVEAU: Suivi du layout actuel
-
-  // Hook window size — remplace tous les window.innerWidth inline dans le rendu.
-  // Sans ça, le composant ne se re-render pas lors d'un redimensionnement,
-  // donc un desktop qui ouvre DevTools en mode mobile ne voit pas le changement.
-  const [windowWidth, setWindowWidth] = useState(
-    typeof window !== 'undefined' ? window.innerWidth : 1024
-  );
-  useEffect(() => {
-    const handleResize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-  const isMobileView = windowWidth < 768;
-  const isTabletView = windowWidth < 1024;
-
+  
   // ÉTATS POUR LA SALLE D'ATTENTE
   const [waitingRoomUsers, setWaitingRoomUsers] = useState([]);
   const [showWaitingRoomModal, setShowWaitingRoomModal] = useState(false);
@@ -1962,10 +1948,9 @@ const CommunicationRoom = ({ user }) => {
     if (presenterId) {
       const totalParticipants = participantCount;
       
-      // Configuration responsive — utiliser windowWidth (state) et non window.innerWidth
-      // pour que le useMemo se recalcule lors d'un redimensionnement
-      const isMobile = windowWidth < 768;
-      const isTablet = windowWidth < 1024;
+      // Configuration responsive
+      const isMobile = window.innerWidth < 768;
+      const isTablet = window.innerWidth < 1024;
       
       if (isMobile) {
         return { 
@@ -2022,15 +2007,13 @@ const CommunicationRoom = ({ user }) => {
       }
     }
     
-    // Mode grille normale avec responsive — windowWidth déclenche le recalcul
-    const isMobile = windowWidth < 768;
-    const isTablet = windowWidth < 1024;
+    // Mode grille normale avec responsive
+    const isMobile = window.innerWidth < 768;
+    const isTablet = window.innerWidth < 1024;
     
     if (isMobile) {
-      // Mobile: approche Zoom — grille égale, 1 colonne si seul, 2 colonnes pour 2-4 participants
-      if (participantCount === 1) return { mode: 'grid', columns: 1, rows: 1, isCompact: false, isMobile: true };
-      if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: Math.ceil(participantCount / 2), isCompact: false, isMobile: true };
-      return { mode: 'grid', columns: 2, rows: Math.ceil(participantCount / 2), isCompact: true, isMobile: true };
+      // Mobile: 1 colonne
+      return { mode: 'grid', columns: 1, rows: participantCount, isCompact: false, isMobile: true };
     } else if (isTablet) {
       // Tablet: 2 colonnes max
       if (participantCount <= 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
@@ -2046,7 +2029,7 @@ const CommunicationRoom = ({ user }) => {
       if (participantCount <= 12) return { mode: 'grid', columns: 4, rows: 3, isCompact: true };
       return { mode: 'grid', columns: 5, rows: Math.ceil(participantCount / 5), isCompact: true };
     }
-  }, [participantCount, presenterId, windowWidth]);
+  }, [participantCount, presenterId]);
 
   // Styles CSS globaux améliorés avec responsive
   const globalStyles = `
@@ -2552,10 +2535,6 @@ const CommunicationRoom = ({ user }) => {
       overflow: hidden;
       position: relative;
       background: #000;
-      /* Forcer le ratio 16/9 sur chaque cellule — évite qu'une vidéo portrait
-         (mobile) ou paysage (desktop) dicte la hauteur de la ligne CSS grid */
-      aspect-ratio: 16 / 9;
-      width: 100%;
     }
     
     .waiting-user-card {
@@ -2838,6 +2817,7 @@ const CommunicationRoom = ({ user }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
+          minHeight: '85vh',
           backgroundColor: '#0F172A',
           borderRadius: isFullscreen ? '0' : '20px',
           overflow: 'hidden',
@@ -2847,10 +2827,7 @@ const CommunicationRoom = ({ user }) => {
           border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
           position: 'relative',
           width: '100%',
-          // Hauteur fixe indispensable pour que les 1fr du CSS grid se calculent correctement
-          // sans hauteur définie, chaque ligne prend la hauteur intrinsèque du contenu vidéo
-          height: isFullscreen ? '100vh' : '100vh',
-          maxHeight: '100vh'
+          height: isFullscreen ? '100vh' : 'auto'
         }}
       >
         <style>{globalStyles}</style>
@@ -3223,7 +3200,7 @@ const CommunicationRoom = ({ user }) => {
           overflow: 'hidden',
           background: '#1E293B',
           position: 'relative',
-          flexDirection: isMobileView ? 'column' : 'row'
+          flexDirection: window.innerWidth < 768 ? 'column' : 'row'
         }}>
           {/* ✅ NOUVEAU: Container pour VideoLayoutManager */}
           <div 
@@ -3420,16 +3397,11 @@ const CommunicationRoom = ({ user }) => {
                     style={{
                       display: 'grid',
                       gridTemplateColumns: `repeat(${gridConfig.columns || 2}, 1fr)`,
-                      // Ne pas utiliser repeat(N, 1fr) en hauteur — ça force les cellules à
-                      // s'étirer si le container n'a pas de hauteur fixe (cas desktop→mobile).
-                      // On laisse les cellules se dimensionner via leur aspect-ratio: 16/9.
-                      gridAutoRows: 'auto',
-                      alignContent: 'center',
+                      gridTemplateRows: `repeat(${gridConfig.rows || 1}, 1fr)`,
                       gap: isFullscreen ? '0.5rem' : '1rem',
                       width: '100%',
                       height: '100%',
-                      padding: isFullscreen ? '0.5rem' : '1rem',
-                      overflowY: 'auto'
+                      padding: isFullscreen ? '0.5rem' : '1rem'
                     }}
                   >
                     {/* Vidéo locale */}
@@ -3479,17 +3451,17 @@ const CommunicationRoom = ({ user }) => {
           {/* Panneau latéral avec chat et participants - OPTIMISÉ et RESPONSIVE */}
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.95)',
-            borderLeft: !isMobileView ? '1px solid rgba(255,255,255,0.1)' : 'none',
-            borderTop: isMobileView ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            borderLeft: window.innerWidth >= 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            borderTop: window.innerWidth < 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
             display: 'flex',
             flexDirection: 'column',
             backdropFilter: 'blur(10px)',
             transition: 'all 0.3s ease',
-            width: isChatOpen ? (isMobileView ? '100%' : isTabletView ? '320px' : '380px') : '0',
-            height: isMobileView && isChatOpen ? '40vh' : 'auto',
+            width: isChatOpen ? (window.innerWidth < 768 ? '100%' : window.innerWidth < 1024 ? '320px' : '380px') : '0',
+            height: window.innerWidth < 768 && isChatOpen ? '40vh' : 'auto',
             opacity: isChatOpen ? 1 : 0,
-            position: isMobileView && isChatOpen ? 'absolute' : 'relative',
-            bottom: isMobileView && isChatOpen ? '80px' : 'auto',
+            position: window.innerWidth < 768 && isChatOpen ? 'absolute' : 'relative',
+            bottom: window.innerWidth < 768 && isChatOpen ? '80px' : 'auto',
             zIndex: 1000
           }}>
             {/* Onglets Chat/Participants */}
@@ -3503,7 +3475,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(false)}
                 style={{
                   flex: 1,
-                  padding: isMobileView ? '0.75rem' : '1rem',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
                   background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3524,7 +3496,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(true)}
                 style={{
                   flex: 1,
-                  padding: isMobileView ? '0.75rem' : '1rem',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
                   background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3937,7 +3909,7 @@ const CommunicationRoom = ({ user }) => {
   };
 
   // MODE LISTE DES SESSIONS — RESPONSIVE COMPLET
-  // isMobileView est déjà défini au niveau du composant via le hook windowWidth
+  const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
 
   return (
     <div style={{ padding: '1rem', minHeight: 'calc(100vh - 80px)', boxSizing: 'border-box' }}>

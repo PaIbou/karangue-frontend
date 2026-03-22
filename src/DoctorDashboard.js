@@ -1257,34 +1257,17 @@ const DoctorDashboard = () => {
 
   // Rendu des onglets
   const renderConferenceTab = useCallback(() => (
-    // FIX : hauteur définie pour que CommunicationRoom puisse remplir l'espace
-    // ~64px header + ~52px tabs = 116px. Ajustez si votre layout diffère.
-    <div
-      className="conference-container"
-      style={{
-        height: 'calc(100vh - 116px)',
-        minHeight: 480,
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-      }}
-    >
-      {/* En-tête compact pour laisser plus de place à la grille vidéo */}
-      <div
-        className="conference-header"
-        style={{ flexShrink: 0, padding: '0.75rem 1.5rem' }}
-      >
-        <h3 style={{ color: 'white', margin: 0, fontSize: '1rem', fontWeight: 600 }}>
-          <i className="fas fa-video" style={{ marginRight: '0.5rem' }}></i>
-          Salle de Conférence
+    <div className="conference-container">
+      <div className="conference-header">
+        <h3 style={{ color: 'white', marginBottom: '0.5rem' }}>
+          <i className="fas fa-video" style={{ marginRight: '0.5rem' }}></i> Salle de Conférence
         </h3>
-        <p style={{ color: 'rgba(255,255,255,0.85)', fontSize: '0.8rem', margin: '0.2rem 0 0' }}>
+        <p style={{ color: 'rgba(255, 255, 255, 0.9)', fontSize: '0.875rem' }}>
           Organisez des conférences multi-participants avec vos patients ou collègues
         </p>
       </div>
-
-      {/* flex:1 + minHeight:0 → CommunicationRoom prend tout l'espace restant */}
-      <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
+      
+      <div style={{ padding: '1.5rem' }}>
         <CommunicationRoom user={user} />
       </div>
     </div>
@@ -1942,9 +1925,6 @@ const DoctorDashboard = () => {
           border-radius: 12px;
           box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
           overflow: hidden;
-          /* FIX : flex column pour que le contenu vidéo puisse grandir */
-          display: flex;
-          flex-direction: column;
         }
         
         .messaging-header {

@@ -90,15 +90,6 @@ const PatientDashboard = () => {
   // Référence pour vérifier si le composant est monté
   const isMountedRef = React.useRef(true);
 
-  // FIX BUG 2 : isMobileDash réactif via matchMedia (remplace window.innerWidth statique)
-  const [isMobileDash, setIsMobileDash] = useState(() => window.innerWidth <= 768);
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 768px)');
-    const handler = (e) => setIsMobileDash(e.matches);
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  }, []);
-
   // Hook pour les sons de notification
   const { playSentSound } = useNotificationSound();
 
@@ -1227,19 +1218,7 @@ const PatientDashboard = () => {
   }, [setActiveTab, handleCallStatusChange]);
 
   const renderConferenceTab = useCallback(() => (
-    // FIX : pas de "tab-content" (padding 2rem supprimé) + hauteur définie
-    // ~64px header + ~52px tab-nav + ~32px padding dashboard-main = ~148px
-    <div
-      style={{
-        height: 'calc(100vh - 148px)',
-        minHeight: 420,
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        borderRadius: 12,
-        boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
-      }}
-    >
+    <div className="tab-content">
       <CommunicationRoom user={user} />
     </div>
   ), [user]);
@@ -1428,8 +1407,7 @@ const PatientDashboard = () => {
         </header>
 
         {/* MODIFICATION 3: Mise à jour de la className du main */}
-        {/* FIX BUG 2 : isMobileDash remplace window.innerWidth statique */}
-        <main className={`dashboard-main ${activeTab === 'teleconsultation' && isMobileDash ? 'teleconsult-mobile' : ''}`}>
+        <main className={`dashboard-main ${activeTab === 'teleconsultation' && window.innerWidth <= 768 ? 'teleconsult-mobile' : ''}`}>
           
           {/* Navigation par onglets */}
           <div className="tab-navigation">

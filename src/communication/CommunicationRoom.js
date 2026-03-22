@@ -10,7 +10,6 @@ import ActiveSpeakerDetector from './ActiveSpeakerDetector';
 import VideoLayoutManager from './VideoLayoutManager';
 import useCommunicationSync from './useCommunicationSync'; // ✅ Hook de sync temps réel
 import MeetingRoom from './MeetingRoom';                   // ✅ LiveKit — conférences multi-participants
-import useVideoGridState from './useVideoGridState';        // ✅ hook layout TikTok mobile
 import { API_BASE_URL, SOCKET_URL } from '../config';
 
 const CommunicationRoom = ({ user }) => {
@@ -1935,27 +1934,43 @@ const CommunicationRoom = ({ user }) => {
     return Object.keys(participantsInfo).length;
   }, [participantsInfo]);
 
-  // ── useVideoGridState : participants + styles responsives (ResizeObserver) ──
-  const {
-    participants: tikTokParticipants,
-    localParticipant: tikTokLocalParticipant,
-    isMobile,
-    videoContainerStyle,
-    roomWrapperStyle,
-    chatPanelStyle,
-  } = useVideoGridState({
-    peers,
-    participantsInfo,
-    localStream,
-    localVideoRef,
-    activeSpeaker,
+  // ── Participants formatés pour TikTokVideoGrid ────────────────────────────
+  const tikTokParticipants = useMemo(() => {
+    return Object.entries(peers).map(([peerId, peer]) => {
+      const info = participantsInfo[peerId] || {};
+      return {
+        id: peerId,
+        stream: peer.stream || null,
+        name: info.userName || `Participant ${peerId.substring(0, 6)}`,
+        isLocal: false,
+        isVideoEnabled: info.isVideoEnabled ?? true,
+        isAudioEnabled: info.isAudioEnabled ?? true,
+        isScreenSharing: info.isScreenSharing ?? false,
+        connectionQuality: info.connectionQuality || 'good',
+        isSpeaking: activeSpeaker === peerId,
+        isHandRaised: info.isHandRaised ?? false,
+      };
+    });
+  }, [peers, participantsInfo, activeSpeaker]);
+
+  const tikTokLocalParticipant = useMemo(() => ({
+    id: 'local',
+    stream: localStream,
+    name: participantsInfo['local']?.userName
+      || `${user?.firstname || ''} ${user?.lastname || ''}`.trim()
+      || 'Vous',
+    isLocal: true,
+    videoRef: localVideoRef,
     isVideoEnabled,
     isAudioEnabled,
     isScreenSharing,
-    isRaiseHand,
-    user,
-    containerRef: videoContainerRef,
-  });
+    connectionQuality: participantsInfo['local']?.connectionQuality || 'good',
+    isSpeaking: activeSpeaker === 'local',
+    isHandRaised: isRaiseHand,
+  }), [
+    localStream, participantsInfo, user, isVideoEnabled,
+    isAudioEnabled, isScreenSharing, activeSpeaker, isRaiseHand
+  ]);
 
   const gridConfig = useMemo(() => {
     // ✅ NOUVEAU: Utiliser le layout manager si disponible
@@ -1972,7 +1987,9 @@ const CommunicationRoom = ({ user }) => {
     if (presenterId) {
       const totalParticipants = participantCount;
       
-      // isMobile/isTablet du hook useVideoGridState (ResizeObserver)
+      // Configuration responsive
+      const isMobile = window.innerWidth < 768;
+      const isTablet = window.innerWidth < 1024;
       
       if (isMobile) {
         return { 
@@ -2029,7 +2046,9 @@ const CommunicationRoom = ({ user }) => {
       }
     }
     
-    // Mode grille normale — isMobile/isTablet du hook useVideoGridState
+    // Mode grille normale avec responsive
+    const isMobile = window.innerWidth < 768;
+    const isTablet = window.innerWidth < 1024;
     
     if (isMobile) {
       // Mobile: 1 colonne
@@ -3214,15 +3233,23 @@ const CommunicationRoom = ({ user }) => {
         </div>
 
         {/* Contenu principal avec vidéos et chat - STRUCTURE RESPONSIVE */}
-        <div style={roomWrapperStyle}>
-          {/* Container vidéo — videoContainerStyle fixe la hauteur mobile */}
-          <div
+        <div style={{ 
+          flex: 1, 
+          display: 'flex',
+          overflow: 'hidden',
+          background: '#1E293B',
+          position: 'relative',
+          flexDirection: window.innerWidth < 768 ? 'column' : 'row'
+        }}>
+          {/* ✅ NOUVEAU: Container pour VideoLayoutManager */}
+          <div 
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
-            style={{
-              ...videoContainerStyle,
+            style={{ 
               flex: isChatOpen ? 3 : 1,
-              background: '#1E293B',
+              position: 'relative',
+              overflow: 'hidden',
+              background: '#1E293B'
             }}
           >
             {/* Fallback: Utiliser l'ancien système si le layout manager n'est pas encore prêt */}
@@ -3431,11 +3458,22 @@ const CommunicationRoom = ({ user }) => {
             )}
           </div>
           
-          {/* Panneau latéral chat/participants — chatPanelStyle (ResizeObserver) */}
-          <div
-            className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`}
-            style={chatPanelStyle(isChatOpen)}
-          >
+          {/* Panneau latéral avec chat et participants - OPTIMISÉ et RESPONSIVE */}
+          <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
+            background: 'rgba(15, 23, 42, 0.95)',
+            borderLeft: window.innerWidth >= 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            borderTop: window.innerWidth < 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            backdropFilter: 'blur(10px)',
+            transition: 'all 0.3s ease',
+            width: isChatOpen ? (window.innerWidth < 768 ? '100%' : window.innerWidth < 1024 ? '320px' : '380px') : '0',
+            height: window.innerWidth < 768 && isChatOpen ? '40vh' : 'auto',
+            opacity: isChatOpen ? 1 : 0,
+            position: window.innerWidth < 768 && isChatOpen ? 'absolute' : 'relative',
+            bottom: window.innerWidth < 768 && isChatOpen ? '80px' : 'auto',
+            zIndex: 1000
+          }}>
             {/* Onglets Chat/Participants */}
             <div style={{
               display: 'flex',
@@ -3447,7 +3485,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(false)}
                 style={{
                   flex: 1,
-                  padding: isMobile ? '0.75rem' : '1rem',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
                   background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3468,7 +3506,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(true)}
                 style={{
                   flex: 1,
-                  padding: isMobile ? '0.75rem' : '1rem',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
                   background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3881,7 +3919,7 @@ const CommunicationRoom = ({ user }) => {
   };
 
   // MODE LISTE DES SESSIONS — RESPONSIVE COMPLET
-  const isMobileView = isMobile; // hook useVideoGridState (ResizeObserver)
+  const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
 
   return (
     <div style={{ padding: '1rem', minHeight: 'calc(100vh - 80px)', boxSizing: 'border-box' }}>

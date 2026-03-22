@@ -224,7 +224,12 @@ const ParticipantVideo = ({
         playsInline
         muted={isLocal} // toujours muted en local (écho)
         style={{
-          width: '100%', height: '100%', objectFit: 'cover',
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          // ✅ FIX MOBILE : cadrage centré-haut pour mieux afficher les visages
+          // quand un flux vertical 9:16 (téléphone) est affiché dans une cellule 16:9
+          objectPosition: isScreenSharing ? 'center center' : 'center 20%',
           transform: isLocal && !isScreenSharing ? 'scaleX(-1)' : 'none',
         }}
       />

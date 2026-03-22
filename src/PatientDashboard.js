@@ -1218,7 +1218,16 @@ const PatientDashboard = () => {
   }, [setActiveTab, handleCallStatusChange]);
 
   const renderConferenceTab = useCallback(() => (
-    <div className="tab-content">
+    // ✅ Pas de tab-content ni de padding — CommunicationRoom gère sa propre hauteur
+    // via useVideoGridState (calc(100vh - header - tabs - controls))
+    <div style={{
+      height: 'calc(100vh - 196px)',
+      display: 'flex',
+      flexDirection: 'column',
+      overflow: 'hidden',
+      padding: 0,
+      margin: 0,
+    }}>
       <CommunicationRoom user={user} />
     </div>
   ), [user]);
@@ -1326,6 +1335,13 @@ const PatientDashboard = () => {
         // MODIFICATION 2: Règle CSS avec ajout de la classe teleconsult-mobile
         .dashboard-main { max-width: 1200px; margin: 0 auto; padding: 2rem 1rem; }
         .dashboard-main.teleconsult-mobile { padding: 0 !important; }
+        /* ✅ Onglet conférence : retire le padding et le max-width pour laisser
+           CommunicationRoom occuper toute la largeur et calculer sa hauteur */
+        .dashboard-main.conference-active {
+          max-width: 100%;
+          padding: 0 !important;
+          margin: 0 !important;
+        }
         
         .welcome-section { background: linear-gradient(135deg, #EBF4FF 0%, #ECFDF5 100%); padding: 2rem; border-radius: 12px; margin-bottom: 2rem; text-align: center; } 
         .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; } 
@@ -1407,7 +1423,7 @@ const PatientDashboard = () => {
         </header>
 
         {/* MODIFICATION 3: Mise à jour de la className du main */}
-        <main className={`dashboard-main ${activeTab === 'teleconsultation' && window.innerWidth <= 768 ? 'teleconsult-mobile' : ''}`}>
+        <main className={`dashboard-main ${(activeTab === 'teleconsultation' || activeTab === 'conference') && window.innerWidth <= 768 ? 'teleconsult-mobile' : ''} ${activeTab === 'conference' ? 'conference-active' : ''}`}>
           
           {/* Navigation par onglets */}
           <div className="tab-navigation">

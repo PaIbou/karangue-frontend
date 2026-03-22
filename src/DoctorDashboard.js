@@ -1257,19 +1257,20 @@ const DoctorDashboard = () => {
 
   // Rendu des onglets
   const renderConferenceTab = useCallback(() => (
-    <div className="conference-container">
-      <div className="conference-header">
-        <h3 style={{ color: 'white', marginBottom: '0.5rem' }}>
-          <i className="fas fa-video" style={{ marginRight: '0.5rem' }}></i> Salle de Conférence
-        </h3>
-        <p style={{ color: 'rgba(255, 255, 255, 0.9)', fontSize: '0.875rem' }}>
-          Organisez des conférences multi-participants avec vos patients ou collègues
-        </p>
-      </div>
-      
-      <div style={{ padding: '1.5rem' }}>
-        <CommunicationRoom user={user} />
-      </div>
+    // ✅ Le bandeau conference-header est supprimé : CommunicationRoom affiche
+    // son propre en-tête avec le titre de session + contrôles.
+    // Le padding '1.5rem' est supprimé car il écrasait la hauteur de la grille.
+    // userType='medecin' est transmis via user.userType dans CommunicationRoom
+    // → useVideoGridState utilise les bonnes hauteurs de chrome (header 72px).
+    <div style={{
+      height: 'calc(100vh - 200px)',
+      display: 'flex',
+      flexDirection: 'column',
+      overflow: 'hidden',
+      padding: 0,
+      margin: 0,
+    }}>
+      <CommunicationRoom user={user} />
     </div>
   ), [user]);
 
@@ -1821,6 +1822,23 @@ const DoctorDashboard = () => {
           padding: 2rem;
         }
 
+        /* ✅ Onglet conférence — retire padding/background/shadow du tab-content
+           et du tabs-container pour laisser CommunicationRoom occuper toute
+           la zone disponible sans chrome parasite */
+        .tabs-container.conference-active {
+          background: transparent;
+          box-shadow: none;
+          border-radius: 0;
+          margin-bottom: 0;
+          overflow: visible;
+        }
+        .tabs-container.conference-active .tabs-header {
+          display: none;
+        }
+        .tabs-container.conference-active .tab-content {
+          padding: 0 !important;
+        }
+
         .appointments-list {
           display: flex;
           flex-direction: column;
@@ -2077,7 +2095,7 @@ const DoctorDashboard = () => {
             </div>
           )}
 
-          <div className="tabs-container">
+          <div className={`tabs-container${activeTab === 'conference' ? ' conference-active' : ''}`}>
             <div className="tabs-header">
               <div
                 className={`tab ${activeTab === 'dashboard' ? 'active' : ''}`}

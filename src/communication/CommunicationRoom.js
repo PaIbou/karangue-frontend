@@ -2876,7 +2876,6 @@ const CommunicationRoom = ({ user }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
-          minHeight: '85vh',
           backgroundColor: '#0F172A',
           borderRadius: isFullscreen ? '0' : '20px',
           overflow: 'hidden',
@@ -2886,7 +2885,9 @@ const CommunicationRoom = ({ user }) => {
           border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
           position: 'relative',
           width: '100%',
-          height: isFullscreen ? '100vh' : 'auto'
+          // ✅ FIX CRITIQUE : height fixe pour que flex:1 des enfants ait un parent dimensionné
+          // 'auto' empêche les enfants flex de calculer leur hauteur → zone noire
+          height: isFullscreen ? '100vh' : isMobile ? '100svh' : '85vh',
         }}
       >
         <style>{globalStyles}</style>
@@ -3195,7 +3196,7 @@ const CommunicationRoom = ({ user }) => {
           // ✅ FIX MOBILE : minHeight 0 garantit que flex:1 fonctionne dans un parent flex column
           minHeight: 0,
         }}>
-          {/* ✅ Container vidéo — hauteur explicite sur mobile pour éviter le bug 0px */}
+          {/* Container vidéo — flex:1 fonctionne car le parent a maintenant height:85vh */}
           <div 
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
@@ -3204,12 +3205,7 @@ const CommunicationRoom = ({ user }) => {
               position: 'relative',
               overflow: 'hidden',
               background: '#1E293B',
-              // ✅ FIX MOBILE : hauteur calculée = viewport - header(~52px) - controls(~90px)
-              // Sur desktop : height:'100%' suffit car le parent a une hauteur définie
-              height: isMobile
-                ? `calc(${windowHeight}px - 52px - 90px${isChatOpen ? ' - 40vh' : ''})`
-                : '100%',
-              minHeight: isMobile ? '200px' : 0,
+              minHeight: 0,
             }}
           >
             {/* Fallback: Utiliser l'ancien système si le layout manager n'est pas encore prêt */}

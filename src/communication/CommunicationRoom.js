@@ -3231,8 +3231,7 @@ const CommunicationRoom = ({ user }) => {
               background: '#1E293B',
             }}
           >
-            {/* FIX BUG 3 : plus de condition sur videoLayoutManagerRef (bloquait l'affichage) */}
-            {/* La grille TikTok est toujours rendue, même seul. */}
+            {/* FIX BUG 3 : ternaire simple — présentateur OU grille TikTok */}
             {presenterId ? (
               /* ── MODE PRÉSENTATEUR ── */
               <>
@@ -3410,33 +3409,10 @@ const CommunicationRoom = ({ user }) => {
                       </div>
                     )}
                   </>
-                ) : (
-                  // ✅ Grille style TikTok Live
-                  <TikTokVideoGrid
-                    participants={tikTokParticipants}
-                    localParticipant={tikTokLocalParticipant}
-                    activeSpeaker={activeSpeaker}
-                    isFullscreen={isFullscreen}
-                    renderParticipant={(participant, style) => (
-                      <ParticipantVideo
-                        stream={participant.stream}
-                        name={participant.name}
-                        isLocal={participant.isLocal}
-                        videoRef={participant.isLocal ? localVideoRef : null}
-                        isVideoEnabled={participant.isVideoEnabled}
-                        isAudioEnabled={participant.isAudioEnabled}
-                        isScreenSharing={participant.isScreenSharing}
-                        connectionQuality={participant.connectionQuality}
-                        isSpeaking={participant.isSpeaking}
-                        isHandRaised={participant.isHandRaised}
-                        isCompact={false}
-                        style={style}
-                      />
-                    )}
-                  />
                 )}
+              </>
             ) : (
-              /* ── FIX BUG 3 : grille TikTok toujours rendue (même quand peers est vide) ── */
+              /* ── Grille TikTok — rendue même quand on est seul ── */
               <TikTokVideoGrid
                 participants={tikTokParticipants}
                 localParticipant={tikTokLocalParticipant}

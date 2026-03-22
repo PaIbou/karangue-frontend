@@ -10,7 +10,7 @@ import ActiveSpeakerDetector from './ActiveSpeakerDetector';
 import VideoLayoutManager from './VideoLayoutManager';
 import useCommunicationSync from './useCommunicationSync'; // ✅ Hook de sync temps réel
 import MeetingRoom from './MeetingRoom';                   // ✅ LiveKit — conférences multi-participants
-import useVideoGridState from './useVideoGridState';        // ✅ Hook grille TikTok
+import useVideoGridState from './useVideoGridState';        // ✅ FIX: hook centralisé layout TikTok
 import { API_BASE_URL, SOCKET_URL } from '../config';
 
 const CommunicationRoom = ({ user }) => {
@@ -1935,18 +1935,18 @@ const CommunicationRoom = ({ user }) => {
     return Object.keys(participantsInfo).length;
   }, [participantsInfo]);
 
-  // ── Hook useVideoGridState — source unique de vérité pour la grille ────────
-  // ✅ Remplace les deux useMemo manuels tikTokParticipants / tikTokLocalParticipant.
-  //    Expose videoContainerRef, videoContainerStyle et roomWrapperStyle
-  //    qui résolvent les bugs de hauteur mobile.
+  // ── FIX BUG 4 : useVideoGridState remplace les deux useMemo manuels ────────
+  // tikTokParticipants, tikTokLocalParticipant, isMobile, videoContainerStyle,
+  // roomWrapperStyle et chatPanelStyle sont maintenant gérés par le hook.
+  // Le hook utilise un ResizeObserver réactif → plus de window.innerWidth figé.
   const {
-    videoContainerRef:   gridContainerRef,
-    participants:        tikTokParticipants,
-    localParticipant:    tikTokLocalParticipant,
-    videoContainerStyle: gridContainerStyle,
-    roomWrapperStyle:    gridRoomWrapperStyle,
-    chatPanelStyle:      gridChatPanelStyle,
-    isMobile:            gridIsMobile,
+    participants: tikTokParticipants,
+    localParticipant: tikTokLocalParticipant,
+    isMobile,
+    isTablet,
+    videoContainerStyle,
+    roomWrapperStyle,
+    chatPanelStyle,
   } = useVideoGridState({
     peers,
     participantsInfo,
@@ -1958,8 +1958,7 @@ const CommunicationRoom = ({ user }) => {
     isScreenSharing,
     isRaiseHand,
     user,
-    // ✅ Transmet le type utilisateur pour calculer les bonnes hauteurs de chrome
-    userType: user?.userType || 'patient',
+    containerRef: videoContainerRef,  // ← ResizeObserver sur le vrai container
   });
 
   const gridConfig = useMemo(() => {
@@ -1977,9 +1976,8 @@ const CommunicationRoom = ({ user }) => {
     if (presenterId) {
       const totalParticipants = participantCount;
       
-      // Configuration responsive
-      const isMobile = window.innerWidth < 768;
-      const isTablet = window.innerWidth < 1024;
+      // FIX BUG 2 : isMobile/isTablet du hook (ResizeObserver réactif)
+      // Note: isMobile et isTablet viennent du useVideoGridState appelé juste au-dessus
       
       if (isMobile) {
         return { 
@@ -2036,9 +2034,7 @@ const CommunicationRoom = ({ user }) => {
       }
     }
     
-    // Mode grille normale avec responsive
-    const isMobile = window.innerWidth < 768;
-    const isTablet = window.innerWidth < 1024;
+    // Mode grille normale — FIX BUG 2 : isMobile/isTablet du hook utilisés
     
     if (isMobile) {
       // Mobile: 1 colonne
@@ -3223,15 +3219,22 @@ const CommunicationRoom = ({ user }) => {
         </div>
 
         {/* Contenu principal avec vidéos et chat - STRUCTURE RESPONSIVE */}
-        <div style={gridRoomWrapperStyle}>
-          {/* ✅ Container vidéo — ref + style calculés par useVideoGridState */}
-          <div 
-            ref={gridContainerRef}
+        {/* FIX BUG 2 : roomWrapperStyle du hook (ResizeObserver réactif) */}
+        <div style={roomWrapperStyle}>
+          {/* FIX BUG 1 : videoContainerStyle fournit height mobile calculé par le hook */}
+          <div
+            ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
-            style={gridContainerStyle}
+            style={{
+              ...videoContainerStyle,
+              flex: isChatOpen ? 3 : 1,
+              background: '#1E293B',
+            }}
           >
-            {/* Fallback: Utiliser l'ancien système si le layout manager n'est pas encore prêt */}
-            {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
+            {/* FIX BUG 3 : plus de condition sur videoLayoutManagerRef (bloquait l'affichage) */}
+            {/* La grille TikTok est toujours rendue, même seul. */}
+            {presenterId ? (
+              /* ── MODE PRÉSENTATEUR ── */
               <>
                 {gridConfig.mode === 'presenter' ? (
                   // MODE PRÉSENTATEUR (Stage Mode) OPTIMISÉ - Fallback
@@ -3414,7 +3417,6 @@ const CommunicationRoom = ({ user }) => {
                     localParticipant={tikTokLocalParticipant}
                     activeSpeaker={activeSpeaker}
                     isFullscreen={isFullscreen}
-                    containerRef={gridContainerRef}
                     renderParticipant={(participant, style) => (
                       <ParticipantVideo
                         stream={participant.stream}
@@ -3433,12 +3435,38 @@ const CommunicationRoom = ({ user }) => {
                     )}
                   />
                 )}
-              </>
+            ) : (
+              /* ── FIX BUG 3 : grille TikTok toujours rendue (même quand peers est vide) ── */
+              <TikTokVideoGrid
+                participants={tikTokParticipants}
+                localParticipant={tikTokLocalParticipant}
+                activeSpeaker={activeSpeaker}
+                isFullscreen={isFullscreen}
+                renderParticipant={(participant, style) => (
+                  <ParticipantVideo
+                    stream={participant.stream}
+                    name={participant.name}
+                    isLocal={participant.isLocal}
+                    videoRef={participant.isLocal ? localVideoRef : null}
+                    isVideoEnabled={participant.isVideoEnabled}
+                    isAudioEnabled={participant.isAudioEnabled}
+                    isScreenSharing={participant.isScreenSharing}
+                    connectionQuality={participant.connectionQuality}
+                    isSpeaking={participant.isSpeaking}
+                    isHandRaised={participant.isHandRaised}
+                    isCompact={false}
+                    style={style}
+                  />
+                )}
+              />
             )}
           </div>
           
-          {/* Panneau latéral avec chat et participants - OPTIMISÉ et RESPONSIVE */}
-          <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={gridChatPanelStyle(isChatOpen)}>
+          {/* Panneau latéral chat/participants - FIX BUG 2 : chatPanelStyle du hook */}
+          <div
+            className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`}
+            style={chatPanelStyle(isChatOpen)}
+          >
             {/* Onglets Chat/Participants */}
             <div style={{
               display: 'flex',
@@ -3450,7 +3478,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(false)}
                 style={{
                   flex: 1,
-                  padding: gridIsMobile ? '0.75rem' : '1rem',
+                  padding: isMobile ? '0.75rem' : '1rem',  // FIX BUG 2
                   background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3471,7 +3499,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(true)}
                 style={{
                   flex: 1,
-                  padding: gridIsMobile ? '0.75rem' : '1rem',
+                  padding: isMobile ? '0.75rem' : '1rem',  // FIX BUG 2
                   background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3884,7 +3912,8 @@ const CommunicationRoom = ({ user }) => {
   };
 
   // MODE LISTE DES SESSIONS — RESPONSIVE COMPLET
-  const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
+  // FIX BUG 2 : isMobile du hook (ResizeObserver) remplace window.innerWidth
+  const isMobileView = isMobile;
 
   return (
     <div style={{ padding: '1rem', minHeight: 'calc(100vh - 80px)', boxSizing: 'border-box' }}>

@@ -1257,20 +1257,36 @@ const DoctorDashboard = () => {
 
   // Rendu des onglets
   const renderConferenceTab = useCallback(() => (
-    // ✅ Le bandeau conference-header est supprimé : CommunicationRoom affiche
-    // son propre en-tête avec le titre de session + contrôles.
-    // Le padding '1.5rem' est supprimé car il écrasait la hauteur de la grille.
-    // userType='medecin' est transmis via user.userType dans CommunicationRoom
-    // → useVideoGridState utilise les bonnes hauteurs de chrome (header 72px).
-    <div style={{
-      height: 'calc(100vh - 200px)',
-      display: 'flex',
-      flexDirection: 'column',
-      overflow: 'hidden',
-      padding: 0,
-      margin: 0,
-    }}>
-      <CommunicationRoom user={user} />
+    // FIX : hauteur définie pour que CommunicationRoom puisse remplir l'espace
+    // ~64px header + ~52px tabs = 116px. Ajustez si votre layout diffère.
+    <div
+      className="conference-container"
+      style={{
+        height: 'calc(100vh - 116px)',
+        minHeight: 480,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+      }}
+    >
+      {/* En-tête compact pour laisser plus de place à la grille vidéo */}
+      <div
+        className="conference-header"
+        style={{ flexShrink: 0, padding: '0.75rem 1.5rem' }}
+      >
+        <h3 style={{ color: 'white', margin: 0, fontSize: '1rem', fontWeight: 600 }}>
+          <i className="fas fa-video" style={{ marginRight: '0.5rem' }}></i>
+          Salle de Conférence
+        </h3>
+        <p style={{ color: 'rgba(255,255,255,0.85)', fontSize: '0.8rem', margin: '0.2rem 0 0' }}>
+          Organisez des conférences multi-participants avec vos patients ou collègues
+        </p>
+      </div>
+
+      {/* flex:1 + minHeight:0 → CommunicationRoom prend tout l'espace restant */}
+      <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
+        <CommunicationRoom user={user} />
+      </div>
     </div>
   ), [user]);
 
@@ -1822,23 +1838,6 @@ const DoctorDashboard = () => {
           padding: 2rem;
         }
 
-        /* ✅ Onglet conférence — retire padding/background/shadow du tab-content
-           et du tabs-container pour laisser CommunicationRoom occuper toute
-           la zone disponible sans chrome parasite */
-        .tabs-container.conference-active {
-          background: transparent;
-          box-shadow: none;
-          border-radius: 0;
-          margin-bottom: 0;
-          overflow: visible;
-        }
-        .tabs-container.conference-active .tabs-header {
-          display: none;
-        }
-        .tabs-container.conference-active .tab-content {
-          padding: 0 !important;
-        }
-
         .appointments-list {
           display: flex;
           flex-direction: column;
@@ -1943,6 +1942,9 @@ const DoctorDashboard = () => {
           border-radius: 12px;
           box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
           overflow: hidden;
+          /* FIX : flex column pour que le contenu vidéo puisse grandir */
+          display: flex;
+          flex-direction: column;
         }
         
         .messaging-header {
@@ -2095,7 +2097,7 @@ const DoctorDashboard = () => {
             </div>
           )}
 
-          <div className={`tabs-container${activeTab === 'conference' ? ' conference-active' : ''}`}>
+          <div className="tabs-container">
             <div className="tabs-header">
               <div
                 className={`tab ${activeTab === 'dashboard' ? 'active' : ''}`}

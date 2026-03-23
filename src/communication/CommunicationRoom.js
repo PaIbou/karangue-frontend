@@ -64,11 +64,6 @@ const CommunicationRoom = ({ user }) => {
   const [showWaitingRoomModal, setShowWaitingRoomModal] = useState(false);
   const [userRole, setUserRole] = useState('participant'); // 'host', 'co-host', 'participant', 'guest'
   
-  // ✅ FIX MOBILE : états responsive réactifs (remplacent window.innerWidth dans le JSX)
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
-  const [isTablet, setIsTablet] = useState(window.innerWidth >= 768 && window.innerWidth < 1024);
-  const [showMobileMenu, setShowMobileMenu] = useState(false); // Pour menu mobile
-  
   // Références
   const localVideoRef = useRef(null);
   const socketRef = useRef(null);
@@ -145,16 +140,6 @@ const CommunicationRoom = ({ user }) => {
     sampleSize: 16,
     volume: 1.0
   }), []);
-
-  // ✅ FIX MOBILE : écouteur de redimensionnement
-  useEffect(() => {
-    const onResize = () => {
-      setIsMobile(window.innerWidth < 768);
-      setIsTablet(window.innerWidth >= 768 && window.innerWidth < 1024);
-    };
-    window.addEventListener('resize', onResize, { passive: true });
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
 
   // ✅ NOUVEAU: Initialisation des managers professionnels
   useEffect(() => {
@@ -2003,10 +1988,10 @@ const CommunicationRoom = ({ user }) => {
       const totalParticipants = participantCount;
       
       // Configuration responsive
-      const isMobileView = window.innerWidth < 768;
-      const isTableView = window.innerWidth < 1024;
+      const isMobile = window.innerWidth < 768;
+      const isTablet = window.innerWidth < 1024;
       
-      if (isMobileView) {
+      if (isMobile) {
         return { 
           mode: 'presenter',
           presenterArea: { width: '100%', height: '60%' },
@@ -2015,7 +2000,7 @@ const CommunicationRoom = ({ user }) => {
           galleryCols: Math.min(4, totalParticipants - 1),
           isCompactGallery: true
         };
-      } else if (isTableView) {
+      } else if (isTablet) {
         return { 
           mode: 'presenter',
           presenterArea: { width: '70%', height: '100%' },
@@ -2062,13 +2047,13 @@ const CommunicationRoom = ({ user }) => {
     }
     
     // Mode grille normale avec responsive
-    const isMobileView = window.innerWidth < 768;
-    const isTableView = window.innerWidth < 1024;
+    const isMobile = window.innerWidth < 768;
+    const isTablet = window.innerWidth < 1024;
     
-    if (isMobileView) {
+    if (isMobile) {
       // Mobile: 1 colonne
       return { mode: 'grid', columns: 1, rows: participantCount, isCompact: false, isMobile: true };
-    } else if (isTableView) {
+    } else if (isTablet) {
       // Tablet: 2 colonnes max
       if (participantCount <= 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
       if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
@@ -2606,50 +2591,6 @@ const CommunicationRoom = ({ user }) => {
       box-shadow: 0 8px 20px rgba(0,0,0,0.15);
     }
     
-    /* ===== MOBILE RESPONSIVE ===== */
-    @media (max-width: 767px) {
-      /* Header compact */
-      .room-header-info {
-        display: none !important;
-      }
-      
-      /* Chat panel en overlay partiel */
-      .chat-panel {
-        width: 100% !important;
-        max-height: 45vh !important;
-      }
-      
-      /* Grille vidéo : hauteur calculée */
-      .video-area-expanded,
-      .video-area-full {
-        flex: none !important;
-      }
-      
-      /* TikTok grid : forcer une hauteur sur mobile */
-      .tktk-grid-root {
-        min-height: 200px !important;
-      }
-      
-      /* Réduire l'en-tête interne */
-      .room-header-badges {
-        display: none !important;
-      }
-      
-      /* Boutons plus compacts */
-      .btn-tertiary, .btn-danger, .btn-warning {
-        padding: 0.5rem 0.75rem !important;
-        font-size: 0.75rem !important;
-      }
-    }
-    
-    /* Tablette */
-    @media (min-width: 768px) and (max-width: 1024px) {
-      .btn-tertiary, .btn-danger, .btn-warning {
-        padding: 0.6rem 1rem !important;
-        font-size: 0.8rem !important;
-      }
-    }
-    
     /* Responsive Design - Correction des problèmes */
     @media (max-width: 768px) {
       .video-grid {
@@ -3061,108 +3002,105 @@ const CommunicationRoom = ({ user }) => {
                   {selectedSession.title}
                 </h2>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
-                  {/* Badges masqués sur mobile */}
-                  {!isMobile && (
-                    <>
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    color: 'rgba(255,255,255,0.95)',
+                    fontSize: isFullscreen ? '0.85rem' : '0.95rem',
+                    fontWeight: '500'
+                  }}>
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: isFullscreen ? '24px' : '32px',
+                      height: isFullscreen ? '24px' : '32px',
+                      borderRadius: '6px',
+                      background: 'rgba(255,255,255,0.15)',
+                      backdropFilter: 'blur(10px)'
+                    }}>
+                      <i className="fas fa-users"></i>
+                    </div>
+                    <span>{participantCount} participant(s)</span>
+                  </div>
+                  
+                  {/* ✅ NOUVEAU: Indicateur de layout */}
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    color: 'rgba(255,255,255,0.95)',
+                    fontSize: isFullscreen ? '0.85rem' : '0.95rem',
+                    fontWeight: '500'
+                  }}>
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: isFullscreen ? '24px' : '32px',
+                      height: isFullscreen ? '24px' : '32px',
+                      borderRadius: '6px',
+                      background: 'rgba(59, 130, 246, 0.3)',
+                      backdropFilter: 'blur(10px)'
+                    }}>
+                      <i className={`fas fa-${currentLayout === 'grid' ? 'th' : currentLayout === 'spotlight' ? 'user' : 'columns'}`}></i>
+                    </div>
+                    <span>Layout: {currentLayout}</span>
+                  </div>
+                  
+                  {presenterId && (
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      color: 'rgba(255,255,255,0.95)',
+                      fontSize: isFullscreen ? '0.85rem' : '0.95rem',
+                      fontWeight: '500'
+                    }}>
                       <div style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '0.5rem',
-                        color: 'rgba(255,255,255,0.95)',
-                        fontSize: isFullscreen ? '0.85rem' : '0.95rem',
-                        fontWeight: '500'
+                        justifyContent: 'center',
+                        width: isFullscreen ? '24px' : '32px',
+                        height: isFullscreen ? '24px' : '32px',
+                        borderRadius: '6px',
+                        background: 'rgba(245, 158, 11, 0.3)',
+                        backdropFilter: 'blur(10px)'
                       }}>
-                        <div style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          width: isFullscreen ? '24px' : '32px',
-                          height: isFullscreen ? '24px' : '32px',
-                          borderRadius: '6px',
-                          background: 'rgba(255,255,255,0.15)',
-                          backdropFilter: 'blur(10px)'
-                        }}>
-                          <i className="fas fa-users"></i>
-                        </div>
-                        <span>{participantCount} participant(s)</span>
+                        <i className="fas fa-desktop"></i>
                       </div>
-                      
+                      <span>Présentation active</span>
+                    </div>
+                  )}
+                  
+                  {/* NOUVEAU: Badge pour la salle d'attente (médecin seulement) */}
+                  {userRole === 'host' && waitingRoomUsers.length > 0 && (
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      color: 'rgba(255,255,255,0.95)',
+                      fontSize: isFullscreen ? '0.85rem' : '0.95rem',
+                      fontWeight: '500',
+                      cursor: 'pointer',
+                      onClick: () => setShowWaitingRoomModal(true)
+                    }}>
                       <div style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '0.5rem',
-                        color: 'rgba(255,255,255,0.95)',
-                        fontSize: isFullscreen ? '0.85rem' : '0.95rem',
-                        fontWeight: '500'
+                        justifyContent: 'center',
+                        width: isFullscreen ? '24px' : '32px',
+                        height: isFullscreen ? '24px' : '32px',
+                        borderRadius: '6px',
+                        background: 'rgba(245, 158, 11, 0.3)',
+                        backdropFilter: 'blur(10px)',
+                        animation: 'pulse 1s infinite'
                       }}>
-                        <div style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          width: isFullscreen ? '24px' : '32px',
-                          height: isFullscreen ? '24px' : '32px',
-                          borderRadius: '6px',
-                          background: 'rgba(59, 130, 246, 0.3)',
-                          backdropFilter: 'blur(10px)'
-                        }}>
-                          <i className={`fas fa-${currentLayout === 'grid' ? 'th' : currentLayout === 'spotlight' ? 'user' : 'columns'}`}></i>
-                        </div>
-                        <span>Layout: {currentLayout}</span>
+                        <i className="fas fa-user-clock"></i>
                       </div>
-                      
-                      {presenterId && (
-                        <div style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.5rem',
-                          color: 'rgba(255,255,255,0.95)',
-                          fontSize: isFullscreen ? '0.85rem' : '0.95rem',
-                          fontWeight: '500'
-                        }}>
-                          <div style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            width: isFullscreen ? '24px' : '32px',
-                            height: isFullscreen ? '24px' : '32px',
-                            borderRadius: '6px',
-                            background: 'rgba(245, 158, 11, 0.3)',
-                            backdropFilter: 'blur(10px)'
-                          }}>
-                            <i className="fas fa-desktop"></i>
-                          </div>
-                          <span>Présentation active</span>
-                        </div>
-                      )}
-                      
-                      {userRole === 'host' && waitingRoomUsers.length > 0 && (
-                        <div style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.5rem',
-                          color: 'rgba(255,255,255,0.95)',
-                          fontSize: isFullscreen ? '0.85rem' : '0.95rem',
-                          fontWeight: '500',
-                          cursor: 'pointer',
-                          onClick: () => setShowWaitingRoomModal(true)
-                        }}>
-                          <div style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            width: isFullscreen ? '24px' : '32px',
-                            height: isFullscreen ? '24px' : '32px',
-                            borderRadius: '6px',
-                            background: 'rgba(245, 158, 11, 0.3)',
-                            backdropFilter: 'blur(10px)',
-                            animation: 'pulse 1s infinite'
-                          }}>
-                            <i className="fas fa-user-clock"></i>
-                          </div>
-                          <span>{waitingRoomUsers.length} en attente</span>
-                        </div>
-                      )}
-                    </>
+                      <span>{waitingRoomUsers.length} en attente</span>
+                    </div>
                   )}
                   
                   {isReconnecting && (
@@ -3176,107 +3114,120 @@ const CommunicationRoom = ({ user }) => {
             </div>
           </div>
           
-          {/* Boutons de contrôle - version mobile simplifiée */}
-          <div style={{ 
-            display: 'flex', 
-            gap: isMobile ? '0.4rem' : '0.75rem', 
-            position: 'relative', 
-            zIndex: 1, 
-            flexShrink: 0,
-            flexWrap: isMobile ? 'nowrap' : 'wrap',
-            alignItems: 'center'
-          }}>
-            {/* Sur desktop : tous les boutons */}
-            {!isMobile ? (
-              <>
-                <button onClick={() => videoLayoutManagerRef.current?.setLayout('grid')} className="btn-tertiary"
-                  style={{ padding: '0.75rem 1.5rem', background: currentLayout === 'grid' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)' }}>
-                  <i className="fas fa-th"></i> Grille
-                </button>
-                <button onClick={() => videoLayoutManagerRef.current?.setLayout('spotlight')} className="btn-tertiary"
-                  style={{ padding: '0.75rem 1.5rem', background: currentLayout === 'spotlight' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)' }}>
-                  <i className="fas fa-user"></i> Orateur
-                </button>
-                <button onClick={() => videoLayoutManagerRef.current?.setLayout('sidebar')} className="btn-tertiary"
-                  style={{ padding: '0.75rem 1.5rem', background: currentLayout === 'sidebar' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)' }}>
-                  <i className="fas fa-columns"></i> Sidebar
-                </button>
-                {userRole === 'host' && waitingRoomUsers.length > 0 && (
-                  <button onClick={() => setShowWaitingRoomModal(true)} className="btn-warning"
-                    style={{ padding: '0.75rem 1.5rem', animation: 'pulse 1s infinite' }}>
-                    <i className="fas fa-user-clock"></i> ({waitingRoomUsers.length})
-                  </button>
-                )}
-                <button onClick={toggleRecording} className="btn-tertiary"
-                  style={{ background: isRecording ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.1)', color: isRecording ? '#FECACA' : 'white', padding: '0.75rem 1.5rem' }}>
-                  <i className={`fas ${isRecording ? 'fa-stop-circle' : 'fa-circle'}`}></i> {isRecording ? 'Arrêter' : 'Enregistrer'}
-                </button>
-                <button onClick={toggleFullscreen} className="btn-tertiary" style={{ padding: '0.75rem 1.5rem' }}>
-                  <i className={`fas fa-${isFullscreen ? 'compress' : 'expand'}`}></i> Plein écran
-                </button>
-              </>
-            ) : (
-              /* Mobile : menu flottant avec bouton "..." */
-              <div style={{ position: 'relative' }}>
-                <button onClick={() => setShowMobileMenu(!showMobileMenu)} className="btn-tertiary"
-                  style={{ padding: '0.5rem 0.75rem', fontSize: '0.8rem' }}>
-                  <i className="fas fa-ellipsis-v"></i>
-                </button>
-                {showMobileMenu && (
-                  <div style={{
-                    position: 'absolute',
-                    top: '40px',
-                    right: 0,
-                    background: '#1F2937',
-                    borderRadius: '12px',
-                    padding: '0.5rem',
-                    boxShadow: '0 10px 25px rgba(0,0,0,0.3)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    zIndex: 1000,
-                    minWidth: '160px'
-                  }}>
-                    <button onClick={() => { videoLayoutManagerRef.current?.setLayout('grid'); setShowMobileMenu(false); }} 
-                      className="btn-tertiary" style={{ display: 'block', width: '100%', textAlign: 'left', marginBottom: '0.25rem' }}>
-                      <i className="fas fa-th"></i> Grille
-                    </button>
-                    <button onClick={() => { videoLayoutManagerRef.current?.setLayout('spotlight'); setShowMobileMenu(false); }} 
-                      className="btn-tertiary" style={{ display: 'block', width: '100%', textAlign: 'left', marginBottom: '0.25rem' }}>
-                      <i className="fas fa-user"></i> Orateur
-                    </button>
-                    <button onClick={() => { videoLayoutManagerRef.current?.setLayout('sidebar'); setShowMobileMenu(false); }} 
-                      className="btn-tertiary" style={{ display: 'block', width: '100%', textAlign: 'left', marginBottom: '0.25rem' }}>
-                      <i className="fas fa-columns"></i> Sidebar
-                    </button>
-                    {userRole === 'host' && waitingRoomUsers.length > 0 && (
-                      <button onClick={() => { setShowWaitingRoomModal(true); setShowMobileMenu(false); }} 
-                        className="btn-warning" style={{ display: 'block', width: '100%', textAlign: 'left', marginBottom: '0.25rem' }}>
-                        <i className="fas fa-user-clock"></i> Attente ({waitingRoomUsers.length})
-                      </button>
-                    )}
-                    <button onClick={() => { toggleRecording(); setShowMobileMenu(false); }} 
-                      className="btn-tertiary" style={{ display: 'block', width: '100%', textAlign: 'left', marginBottom: '0.25rem' }}>
-                      <i className={`fas ${isRecording ? 'fa-stop-circle' : 'fa-circle'}`}></i> {isRecording ? 'Arrêter' : 'Enregistrer'}
-                    </button>
-                    <button onClick={() => { toggleFullscreen(); setShowMobileMenu(false); }} 
-                      className="btn-tertiary" style={{ display: 'block', width: '100%', textAlign: 'left' }}>
-                      <i className={`fas fa-${isFullscreen ? 'compress' : 'expand'}`}></i> {isFullscreen ? 'Quitter' : 'Plein écran'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-            
-            {/* Toujours visible : Chat + Quitter */}
-            <button onClick={() => setIsChatOpen(!isChatOpen)} className="btn-tertiary"
-              style={{ padding: isMobile ? '0.5rem 0.75rem' : '0.75rem 1.5rem', fontSize: isMobile ? '0.8rem' : '0.875rem' }}>
-              <i className={`fas fa-${isChatOpen ? 'comments' : 'comment-alt'}`}></i>
-              {!isMobile && ' Chat'}
+          <div style={{ display: 'flex', gap: '0.75rem', position: 'relative', zIndex: 1, flexShrink: 0 }}>
+            {/* ✅ NOUVEAU: Boutons de contrôle du layout */}
+            <button
+              onClick={() => videoLayoutManagerRef.current?.setLayout('grid')}
+              className="btn-tertiary"
+              style={{
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                background: currentLayout === 'grid' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
+              }}
+              title="Vue en grille"
+            >
+              <i className="fas fa-th"></i>
+              {!isFullscreen && 'Grille'}
             </button>
             
-            <button onClick={leaveRoom} className="btn-danger"
-              style={{ padding: isMobile ? '0.5rem 0.75rem' : '0.75rem 1.5rem', fontSize: isMobile ? '0.8rem' : '0.875rem' }}>
+            <button
+              onClick={() => videoLayoutManagerRef.current?.setLayout('spotlight')}
+              className="btn-tertiary"
+              style={{
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                background: currentLayout === 'spotlight' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
+              }}
+              title="Vue orateur"
+            >
+              <i className="fas fa-user"></i>
+              {!isFullscreen && 'Orateur'}
+            </button>
+            
+            <button
+              onClick={() => videoLayoutManagerRef.current?.setLayout('sidebar')}
+              className="btn-tertiary"
+              style={{
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                background: currentLayout === 'sidebar' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
+              }}
+              title="Vue avec barre latérale"
+            >
+              <i className="fas fa-columns"></i>
+              {!isFullscreen && 'Sidebar'}
+            </button>
+            
+            {/* NOUVEAU: Bouton pour la salle d'attente (médecin seulement) */}
+            {userRole === 'host' && waitingRoomUsers.length > 0 && (
+              <button
+                onClick={() => setShowWaitingRoomModal(true)}
+                className="btn-warning"
+                style={{
+                  padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                  fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                  animation: 'pulse 1s infinite'
+                }}
+                title={`${waitingRoomUsers.length} patient(s) en attente`}
+              >
+                <i className="fas fa-user-clock"></i>
+                {!isFullscreen && `(${waitingRoomUsers.length})`}
+              </button>
+            )}
+            
+            <button
+              onClick={toggleRecording}
+              className="btn-tertiary"
+              style={{
+                background: isRecording ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.1)',
+                color: isRecording ? '#FECACA' : 'white',
+                borderColor: isRecording ? 'rgba(239, 68, 68, 0.3)' : 'rgba(255, 255, 255, 0.2)',
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
+              }}
+              title={isRecording ? 'Arrêter l\'enregistrement' : 'Démarrer l\'enregistrement'}
+            >
+              <i className={`fas ${isRecording ? 'fa-stop-circle' : 'fa-circle'}`}></i>
+              {!isFullscreen && (isRecording ? 'Arrêter' : 'Enregistrer')}
+            </button>
+            
+            <button
+              onClick={toggleFullscreen}
+              className="btn-tertiary"
+              style={{
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
+              }}
+              title={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+            >
+              <i className={`fas fa-${isFullscreen ? 'compress' : 'expand'}`}></i>
+              {!isFullscreen && 'Plein écran'}
+            </button>
+            
+            <button
+              onClick={() => setIsChatOpen(!isChatOpen)}
+              className="btn-tertiary"
+              style={{
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
+              }}
+              title={isChatOpen ? 'Masquer le chat' : 'Afficher le chat'}
+            >
+              <i className={`fas fa-${isChatOpen ? 'comments' : 'comment-alt'}`}></i>
+              {!isFullscreen && 'Chat'}
+            </button>
+            
+            <button
+              onClick={leaveRoom}
+              className="btn-danger"
+              style={{
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
+              }}
+              title="Quitter la conférence"
+            >
               <i className="fas fa-sign-out-alt"></i>
-              {!isMobile && ' Quitter'}
+              {!isFullscreen && 'Quitter'}
             </button>
           </div>
         </div>
@@ -3288,21 +3239,17 @@ const CommunicationRoom = ({ user }) => {
           overflow: 'hidden',
           background: '#1E293B',
           position: 'relative',
-          flexDirection: isMobile ? 'column' : 'row'
+          flexDirection: window.innerWidth < 768 ? 'column' : 'row'
         }}>
           {/* ✅ NOUVEAU: Container pour VideoLayoutManager */}
           <div 
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
-              flex: isMobile ? 'none' : (isChatOpen ? 3 : 1),
-              height: isMobile
-                ? (isChatOpen ? '55vh' : 'calc(100vh - 180px)')
-                : '100%',
+              flex: isChatOpen ? 3 : 1,
               position: 'relative',
               overflow: 'hidden',
-              background: '#1E293B',
-              minHeight: isMobile ? '200px' : 0,
+              background: '#1E293B'
             }}
           >
             {/* Fallback: Utiliser l'ancien système si le layout manager n'est pas encore prêt */}
@@ -3514,17 +3461,17 @@ const CommunicationRoom = ({ user }) => {
           {/* Panneau latéral avec chat et participants - OPTIMISÉ et RESPONSIVE */}
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.95)',
-            borderLeft: !isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
-            borderTop: isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            borderLeft: window.innerWidth >= 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            borderTop: window.innerWidth < 768 ? '1px solid rgba(255,255,255,0.1)' : 'none',
             display: 'flex',
             flexDirection: 'column',
             backdropFilter: 'blur(10px)',
             transition: 'all 0.3s ease',
-            width: isChatOpen ? (isMobile ? '100%' : isTablet ? '320px' : '380px') : '0',
-            height: isMobile && isChatOpen ? '40vh' : 'auto',
+            width: isChatOpen ? (window.innerWidth < 768 ? '100%' : window.innerWidth < 1024 ? '320px' : '380px') : '0',
+            height: window.innerWidth < 768 && isChatOpen ? '40vh' : 'auto',
             opacity: isChatOpen ? 1 : 0,
-            position: isMobile && isChatOpen ? 'absolute' : 'relative',
-            bottom: isMobile && isChatOpen ? '80px' : 'auto',
+            position: window.innerWidth < 768 && isChatOpen ? 'absolute' : 'relative',
+            bottom: window.innerWidth < 768 && isChatOpen ? '80px' : 'auto',
             zIndex: 1000
           }}>
             {/* Onglets Chat/Participants */}
@@ -3538,7 +3485,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(false)}
                 style={{
                   flex: 1,
-                  padding: isMobile ? '0.75rem' : '1rem',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
                   background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3559,7 +3506,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(true)}
                 style={{
                   flex: 1,
-                  padding: isMobile ? '0.75rem' : '1rem',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
                   background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3879,6 +3826,7 @@ const CommunicationRoom = ({ user }) => {
           userRole={userRole}
           waitingRoomCount={waitingRoomUsers.length}
           onOpenWaitingRoom={() => setShowWaitingRoomModal(true)}
+          // ✅ NOUVEAU: Props supplémentaires pour le layout
           currentLayout={currentLayout}
           onLayoutChange={(layout) => videoLayoutManagerRef.current?.setLayout(layout)}
         />

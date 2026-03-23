@@ -1,112 +1,23 @@
 // communication/TikTokVideoGrid.js
-//
-// ─── GRILLE VIDÉO STYLE TIKTOK LIVE ─────────────────────────────────────────
-//
-// Implémente exactement la logique de grille observée sur TikTok Live :
-//
-//  1 participant  → plein écran
-//  2 participants → 1×2 symétrique (50/50 vertical)
-//  3 participants → 1 featured (gauche) + 2 empilés (droite) — asymétrique
-//  4 participants → 2×2 symétrique
-//  5 participants → 1 featured (gauche) + 2×2 (droite) — asymétrique
-//  6 participants → 3×2 symétrique
-//  7 participants → 3×2 (6 premiers) + 1 centré en dessous
-//  8 participants → 3×2 + 2 centrés en dessous
-//  9 participants → 3×3 symétrique
-//
-// Mobile : empile tout en colonnes (1 ou 2 selon le count)
-//
-// ─── PROPS ───────────────────────────────────────────────────────────────────
-//  participants   : Array<{ id, stream, name, isLocal, isVideoEnabled,
-//                           isAudioEnabled, isScreenSharing,
-//                           connectionQuality, isSpeaking, isHandRaised,
-//                           videoRef? }>
-//  localParticipant : { id, stream, name, ... }  (injecté automatiquement en pos 0)
-//  activeSpeaker  : string | null  (peerId)
-//  isFullscreen   : bool
-//  renderParticipant : (participant, style) => ReactNode  — callback de rendu
-// ─────────────────────────────────────────────────────────────────────────────
+// Grille vidéo style TikTok Live avec carrousel swipe
+// Version COMPLÈTE et PRÊTE À L'EMPLOI
 
-import React, { useMemo, useEffect, useState, useCallback } from 'react';
+import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 
-// ─── Détection mobile (SSR-safe) ─────────────────────────────────────────────
-const getIsMobile = () =>
-  typeof window !== 'undefined' && window.innerWidth < 768;
-
-const getIsTablet = () =>
-  typeof window !== 'undefined' &&
-  window.innerWidth >= 768 &&
-  window.innerWidth < 1024;
-
-// ─── Calcul du layout TikTok ─────────────────────────────────────────────────
-const computeTikTokLayout = (count, isMobile, isTablet) => {
-  if (count <= 0) return { type: 'empty' };
-
-  // Mobile : 1 colonne jusqu'à 4, puis 2 colonnes
-  if (isMobile) {
-    if (count === 1) return { type: 'single' };
-    if (count <= 4) return { type: 'mobile-stack', columns: 1 };
-    return { type: 'mobile-stack', columns: 2 };
-  }
-
-  // Tablet : 2 colonnes max, comportement simplifié
-  if (isTablet) {
-    if (count === 1) return { type: 'single' };
-    if (count === 2) return { type: 'symmetric', cols: 2, rows: 1 };
-    if (count <= 4) return { type: 'symmetric', cols: 2, rows: 2 };
-    return { type: 'symmetric', cols: 2, rows: Math.ceil(count / 2) };
-  }
-
-  // Desktop : logique TikTok exacte
-  switch (count) {
-    case 1:
-      return { type: 'single' };
-
-    case 2:
-      // 1×2 symétrique
-      return { type: 'symmetric', cols: 2, rows: 1 };
-
-    case 3:
-      // 1 featured (gauche) + 2 empilés (droite)
-      return { type: 'featured-plus-stack', featuredIndex: 0, stackCount: 2 };
-
-    case 4:
-      // 2×2
-      return { type: 'symmetric', cols: 2, rows: 2 };
-
-    case 5:
-      // 1 featured (gauche) + 2×2 (droite)
-      return { type: 'featured-plus-grid', featuredIndex: 0, gridCols: 2, gridRows: 2 };
-
-    case 6:
-      // 3×2
-      return { type: 'symmetric', cols: 3, rows: 2 };
-
-    case 7:
-      // 3×2 (6 premiers) + 1 centré en dessous
-      return { type: 'grid-with-remainder', mainCols: 3, mainRows: 2, remainder: 1 };
-
-    case 8:
-      // 3×2 + 2 centrés en dessous
-      return { type: 'grid-with-remainder', mainCols: 3, mainRows: 2, remainder: 2 };
-
-    case 9:
-      // 3×3 plein
-      return { type: 'symmetric', cols: 3, rows: 3 };
-
-    default:
-      // 10+ : grille 3×N
-      return {
-        type: 'symmetric',
-        cols: 3,
-        rows: Math.ceil(count / 3)
-      };
-  }
+// Détection mobile
+const getIsMobile = () => {
+  if (typeof window === 'undefined') return false;
+  return window.innerWidth < 768;
 };
 
-// ─── Styles CSS injectés une seule fois ──────────────────────────────────────
+const getIsTablet = () => {
+  if (typeof window === 'undefined') return false;
+  return window.innerWidth >= 768 && window.innerWidth < 1024;
+};
+
+// Styles CSS injectés une seule fois
 const GRID_STYLES = `
-  .tktk-grid-root {
+  .tktk-root {
     position: absolute;
     inset: 0;
     display: flex;
@@ -116,100 +27,68 @@ const GRID_STYLES = `
     box-sizing: border-box;
   }
 
-  /* === SINGLE === */
   .tktk-single {
     width: 100%;
     height: 100%;
   }
 
-  /* === SYMMETRIC GRID === */
-  .tktk-symmetric {
+  .tktk-split-horizontal {
+    display: flex;
+    flex-direction: row;
+    width: 100%;
+    height: 100%;
+    gap: 2px;
+  }
+  .tktk-split-horizontal .tktk-split-cell {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+    background: #111;
+  }
+
+  .tktk-grid {
     display: grid;
     width: 100%;
     height: 100%;
     gap: 2px;
   }
 
-  /* === FEATURED + STACK (cas 3) === */
-  .tktk-featured-stack {
-    display: flex;
-    width: 100%;
-    height: 100%;
-    gap: 2px;
-  }
-  .tktk-featured-stack .tktk-featured-cell {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-  }
-  .tktk-featured-stack .tktk-stack-col {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .tktk-featured-stack .tktk-stack-col .tktk-cell {
-    flex: 1;
-    min-height: 0;
-  }
-
-  /* === FEATURED + GRID 2×2 (cas 5) === */
-  .tktk-featured-grid {
-    display: flex;
-    width: 100%;
-    height: 100%;
-    gap: 2px;
-  }
-  .tktk-featured-grid .tktk-featured-cell {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-  }
-  .tktk-featured-grid .tktk-grid-right {
-    flex: 1;
-    min-width: 0;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-    gap: 2px;
-    height: 100%;
-  }
-
-  /* === GRID + REMAINDER (cas 7, 8) === */
-  .tktk-grid-remainder {
+  .tktk-stack {
     display: flex;
     flex-direction: column;
     width: 100%;
     height: 100%;
     gap: 2px;
   }
-  .tktk-grid-remainder .tktk-main-grid {
+  .tktk-stack .tktk-stack-cell {
     flex: 1;
     min-height: 0;
-    display: grid;
-    gap: 2px;
+    position: relative;
+    overflow: hidden;
+    background: #111;
   }
-  .tktk-grid-remainder .tktk-remainder-row {
+
+  .tktk-carousel-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    touch-action: pan-y pinch-zoom;
+  }
+  .tktk-carousel-track {
     display: flex;
-    justify-content: center;
-    gap: 2px;
+    height: 100%;
+    transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.4, 1.1);
+    will-change: transform;
+  }
+  .tktk-carousel-slide {
     flex-shrink: 0;
-  }
-  .tktk-grid-remainder .tktk-remainder-row .tktk-cell {
-    flex: 0 0 auto;
-  }
-
-  /* === MOBILE STACK === */
-  .tktk-mobile-stack {
-    display: grid;
     width: 100%;
     height: 100%;
-    gap: 2px;
+    position: relative;
   }
 
-  /* === CELLULE GÉNÉRIQUE === */
   .tktk-cell {
     position: relative;
     overflow: hidden;
@@ -218,15 +97,94 @@ const GRID_STYLES = `
     min-width: 0;
   }
 
-  /* Bordure orateur actif */
-  .tktk-cell.tktk-speaking {
+  .tktk-speaking {
     outline: 2px solid #22c55e;
     outline-offset: -2px;
-    z-index: 1;
+    z-index: 2;
+  }
+
+  .tktk-page-indicators {
+    position: absolute;
+    bottom: 80px;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    z-index: 20;
+  }
+  .tktk-page-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(255,255,255,0.5);
+    transition: all 0.2s ease;
+    cursor: pointer;
+  }
+  .tktk-page-dot.active {
+    width: 20px;
+    background: #3B82F6;
+  }
+
+  .tktk-live-badge {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    background: linear-gradient(135deg, #EF4444, #DC2626);
+    color: white;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: bold;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    animation: pulse-live 1.5s infinite;
+  }
+  @keyframes pulse-live {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+  }
+
+  .tktk-counter {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(8px);
+    border-radius: 20px;
+    padding: 4px 12px;
+    font-size: 12px;
+    color: white;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tktk-creator-name {
+    position: absolute;
+    bottom: 100px;
+    left: 16px;
+    color: white;
+    font-size: 14px;
+    font-weight: 600;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  @media (max-width: 768px) {
+    .tktk-live-badge { top: 8px; left: 8px; font-size: 10px; padding: 3px 10px; }
+    .tktk-counter { top: 8px; right: 8px; font-size: 10px; padding: 3px 10px; }
+    .tktk-creator-name { bottom: 80px; font-size: 12px; }
+    .tktk-page-indicators { bottom: 70px; }
   }
 `;
 
-// ─── Injection de styles (une fois) ──────────────────────────────────────────
 let stylesInjected = false;
 const injectStyles = () => {
   if (stylesInjected || typeof document === 'undefined') return;
@@ -237,19 +195,27 @@ const injectStyles = () => {
   stylesInjected = true;
 };
 
-// ─── Composant principal ──────────────────────────────────────────────────────
 const TikTokVideoGrid = ({
-  participants = [],         // Array de participants (sans le local, il sera inséré en 0)
-  localParticipant = null,   // Participant local (optionnel, inséré en position 0)
+  participants = [],
+  localParticipant = null,
   activeSpeaker = null,
   isFullscreen = false,
-  renderParticipant,         // (participant, style) => ReactNode — REQUIS
+  renderParticipant,
+  onParticipantClick = null,
+  mobileLayout = null,
+  showLiveBadge = true,
+  showCounter = true,
+  creatorName = null
 }) => {
   injectStyles();
 
-  // État responsive
   const [isMobile, setIsMobile] = useState(getIsMobile);
   const [isTablet, setIsTablet] = useState(getIsTablet);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  
+  const touchStartX = useRef(0);
+  const touchStartY = useRef(0);
+  const isSwiping = useRef(false);
 
   useEffect(() => {
     const onResize = () => {
@@ -260,7 +226,7 @@ const TikTokVideoGrid = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Construire la liste complète (local en premier)
+  // Construction de la liste complète des participants (local en premier)
   const allParticipants = useMemo(() => {
     const list = [];
     if (localParticipant) list.push(localParticipant);
@@ -270,13 +236,18 @@ const TikTokVideoGrid = ({
 
   const count = allParticipants.length;
 
-  // Layout calculé
-  const layout = useMemo(
-    () => computeTikTokLayout(count, isMobile, isTablet),
-    [count, isMobile, isTablet]
-  );
+  // Layout: utiliser mobileLayout si fourni, sinon fallback
+  const effectiveLayout = useMemo(() => {
+    if (mobileLayout && isMobile) return mobileLayout;
+    
+    // Fallback pour desktop/tablet
+    if (count === 1) return { type: 'fullscreen' };
+    if (count === 2 && !isMobile) return { type: 'split', direction: 'horizontal' };
+    if (count <= 4) return { type: 'grid', columns: Math.min(2, count), rows: Math.ceil(count / 2) };
+    return { type: 'carousel' };
+  }, [mobileLayout, isMobile, count]);
 
-  // Render helper : une cellule (sans badge nom — ParticipantVideo le gère déjà)
+  // Rendu d'une cellule vidéo
   const renderCell = useCallback(
     (participant, extraStyle = {}, key) => {
       if (!participant) return null;
@@ -287,167 +258,269 @@ const TikTokVideoGrid = ({
           key={key ?? participant.id}
           className={`tktk-cell${isSpeaking ? ' tktk-speaking' : ''}`}
           style={extraStyle}
+          onClick={() => {
+            if (onParticipantClick) {
+              onParticipantClick(participant.id);
+            }
+          }}
         >
           {renderParticipant(participant, { width: '100%', height: '100%' })}
         </div>
       );
     },
-    [activeSpeaker, renderParticipant]
+    [activeSpeaker, renderParticipant, onParticipantClick]
   );
 
-  // ── Rendu selon le layout ──────────────────────────────────────────────────
+  // Gestion du swipe pour le carrousel
+  const handleTouchStart = useCallback((e) => {
+    touchStartX.current = e.touches[0].clientX;
+    touchStartY.current = e.touches[0].clientY;
+    isSwiping.current = true;
+  }, []);
 
-  if (layout.type === 'empty' || count === 0) {
+  const handleTouchMove = useCallback((e) => {
+    if (!isSwiping.current) return;
+    const deltaX = e.touches[0].clientX - touchStartX.current;
+    const deltaY = e.touches[0].clientY - touchStartY.current;
+    // Empêcher le scroll vertical si le swipe est horizontal
+    if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 10) {
+      e.preventDefault();
+    }
+  }, []);
+
+  const handleTouchEnd = useCallback((e) => {
+    if (!isSwiping.current) return;
+    const deltaX = e.changedTouches[0].clientX - touchStartX.current;
+    if (Math.abs(deltaX) > 50) {
+      if (deltaX > 0 && currentIndex > 0) {
+        setCurrentIndex(currentIndex - 1);
+      } else if (deltaX < 0 && currentIndex < count - 1) {
+        setCurrentIndex(currentIndex + 1);
+      }
+    }
+    isSwiping.current = false;
+  }, [currentIndex, count]);
+
+  // Réinitialiser l'index quand le nombre de participants change
+  useEffect(() => {
+    setCurrentIndex(0);
+  }, [count]);
+
+  // État vide
+  if (count === 0) {
     return (
-      <div className="tktk-grid-root" style={{ alignItems: 'center', justifyContent: 'center' }}>
+      <div className="tktk-root" style={{ alignItems: 'center', justifyContent: 'center' }}>
         <span style={{ color: '#555', fontSize: 14 }}>En attente de participants…</span>
       </div>
     );
   }
 
-  // --- Single ---
-  if (layout.type === 'single') {
+  // ============================================================
+  // MODE FULLSCREEN
+  // ============================================================
+  if (effectiveLayout.type === 'fullscreen') {
     return (
-      <div className="tktk-grid-root">
+      <div className="tktk-root">
         <div className="tktk-single">
           {renderCell(allParticipants[0], { width: '100%', height: '100%' })}
         </div>
+        
+        {showLiveBadge && (
+          <div className="tktk-live-badge">
+            <span>🔴</span> LIVE
+          </div>
+        )}
+        
+        {showCounter && (
+          <div className="tktk-counter">
+            <i className="fas fa-users" style={{ fontSize: 10 }}></i>
+            {count}
+          </div>
+        )}
+        
+        {creatorName && (
+          <div className="tktk-creator-name">
+            <i className="fas fa-user-circle"></i>
+            {creatorName}
+          </div>
+        )}
       </div>
     );
   }
 
-  // --- Symmetric grid ---
-  if (layout.type === 'symmetric') {
-    const { cols, rows } = layout;
+  // ============================================================
+  // MODE SPLIT (50/50)
+  // ============================================================
+  if (effectiveLayout.type === 'split') {
+    const participant1 = allParticipants[0];
+    const participant2 = allParticipants[1];
     return (
-      <div className="tktk-grid-root">
+      <div className="tktk-root">
+        <div className="tktk-split-horizontal">
+          <div className="tktk-split-cell">
+            {renderCell(participant1, { width: '100%', height: '100%' })}
+          </div>
+          <div className="tktk-split-cell">
+            {renderCell(participant2, { width: '100%', height: '100%' })}
+          </div>
+        </div>
+        
+        {showLiveBadge && (
+          <div className="tktk-live-badge">
+            <span>🔴</span> LIVE
+          </div>
+        )}
+        
+        {showCounter && (
+          <div className="tktk-counter">
+            <i className="fas fa-users"></i> {count}
+          </div>
+        )}
+        
+        {creatorName && (
+          <div className="tktk-creator-name">
+            <i className="fas fa-user-circle"></i>
+            {creatorName}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ============================================================
+  // MODE GRID
+  // ============================================================
+  if (effectiveLayout.type === 'grid') {
+    const { columns = 2, rows = Math.ceil(count / 2), gap = 2 } = effectiveLayout;
+    
+    return (
+      <div className="tktk-root">
         <div
-          className="tktk-symmetric"
-          style={{
-            gridTemplateColumns: `repeat(${cols}, 1fr)`,
-            gridTemplateRows: `repeat(${rows}, 1fr)`,
-          }}
-        >
-          {allParticipants.slice(0, cols * rows).map((p) => renderCell(p))}
-        </div>
-      </div>
-    );
-  }
-
-  // --- Featured + stack (cas 3) ---
-  if (layout.type === 'featured-plus-stack') {
-    const featured = allParticipants[0];
-    const stackItems = allParticipants.slice(1, 3);
-    return (
-      <div className="tktk-grid-root">
-        <div className="tktk-featured-stack">
-          <div className="tktk-featured-cell">
-            {renderCell(featured, { width: '100%', height: '100%' })}
-          </div>
-          <div className="tktk-stack-col">
-            {stackItems.map((p) => (
-              <div key={p.id} className="tktk-cell" style={{ flex: 1, minHeight: 0 }}>
-                {renderParticipant(p, { width: '100%', height: '100%' })}
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // --- Featured + grille 2×2 (cas 5) ---
-  if (layout.type === 'featured-plus-grid') {
-    const featured = allParticipants[0];
-    const gridItems = allParticipants.slice(1, 5);
-    return (
-      <div className="tktk-grid-root">
-        <div className="tktk-featured-grid">
-          <div className="tktk-featured-cell">
-            {renderCell(featured, { width: '100%', height: '100%' })}
-          </div>
-          <div className="tktk-grid-right">
-            {gridItems.map((p) => renderCell(p))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // --- Grille principale + reste en dessous (cas 7, 8) ---
-  if (layout.type === 'grid-with-remainder') {
-    const { mainCols, mainRows, remainder } = layout;
-    const mainCount = mainCols * mainRows;
-    const mainItems = allParticipants.slice(0, mainCount);
-    const remainderItems = allParticipants.slice(mainCount, mainCount + remainder);
-
-    // Largeur d'une cellule du reste = 1/mainCols de la largeur totale
-    const cellWidthPercent = 100 / mainCols;
-    // Hauteur du reste = proportionnelle aux lignes
-    // mainRows lignes occupent (mainRows/(mainRows+1)) de la hauteur
-    const mainHeightFraction = mainRows / (mainRows + 1);
-    const remainderHeightFraction = 1 / (mainRows + 1);
-
-    return (
-      <div className="tktk-grid-root">
-        <div className="tktk-grid-remainder">
-          {/* Grille principale 3×2 */}
-          <div
-            className="tktk-main-grid"
-            style={{
-              gridTemplateColumns: `repeat(${mainCols}, 1fr)`,
-              gridTemplateRows: `repeat(${mainRows}, 1fr)`,
-              flex: mainRows,
-            }}
-          >
-            {mainItems.map((p) => renderCell(p))}
-          </div>
-
-          {/* Ligne du dessous centrée */}
-          <div
-            className="tktk-remainder-row"
-            style={{ height: `calc(100% * ${remainderHeightFraction})` }}
-          >
-            {remainderItems.map((p) => (
-              <div
-                key={p.id}
-                className={`tktk-cell${activeSpeaker === p.id ? ' tktk-speaking' : ''}`}
-                style={{
-                  width: `${cellWidthPercent}%`,
-                  height: '100%',
-                  position: 'relative',
-                  overflow: 'hidden',
-                  background: '#111',
-                }}
-              >
-                {renderParticipant(p, { width: '100%', height: '100%' })}
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // --- Mobile stack ---
-  if (layout.type === 'mobile-stack') {
-    const { columns } = layout;
-    // Mobile TikTok : chaque cellule prend (100/count)% de la hauteur
-    // pour que tout rentre SANS scroll, comme sur TikTok
-    const cellHeightPercent = Math.floor(100 / allParticipants.length);
-    return (
-      <div className="tktk-grid-root">
-        <div
-          className="tktk-mobile-stack"
+          className="tktk-grid"
           style={{
             gridTemplateColumns: `repeat(${columns}, 1fr)`,
-            gridTemplateRows: columns === 1
-              ? `repeat(${allParticipants.length}, 1fr)`
-              : `repeat(${Math.ceil(allParticipants.length / 2)}, 1fr)`,
+            gridTemplateRows: `repeat(${rows}, 1fr)`,
+            gap: `${gap}px`
           }}
         >
-          {allParticipants.map((p) => renderCell(p))}
+          {allParticipants.slice(0, columns * rows).map((p) => renderCell(p))}
         </div>
+        
+        {showLiveBadge && (
+          <div className="tktk-live-badge">
+            <span>🔴</span> LIVE
+          </div>
+        )}
+        
+        {showCounter && (
+          <div className="tktk-counter">
+            <i className="fas fa-users"></i> {count}
+          </div>
+        )}
+        
+        {creatorName && (
+          <div className="tktk-creator-name">
+            <i className="fas fa-user-circle"></i>
+            {creatorName}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ============================================================
+  // MODE STACK (vertical)
+  // ============================================================
+  if (effectiveLayout.type === 'stack') {
+    return (
+      <div className="tktk-root">
+        <div className="tktk-stack">
+          {allParticipants.map((p, idx) => (
+            <div key={p.id} className="tktk-stack-cell">
+              {renderCell(p, { width: '100%', height: '100%' })}
+            </div>
+          ))}
+        </div>
+        
+        {showLiveBadge && (
+          <div className="tktk-live-badge">
+            <span>🔴</span> LIVE
+          </div>
+        )}
+        
+        {showCounter && (
+          <div className="tktk-counter">
+            <i className="fas fa-users"></i> {count}
+          </div>
+        )}
+        
+        {creatorName && (
+          <div className="tktk-creator-name">
+            <i className="fas fa-user-circle"></i>
+            {creatorName}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ============================================================
+  // MODE CARROUSEL (swipe horizontal) - Style TikTok Live
+  // ============================================================
+  if (effectiveLayout.type === 'carousel') {
+    return (
+      <div className="tktk-root">
+        <div
+          className="tktk-carousel-container"
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+        >
+          <div
+            className="tktk-carousel-track"
+            style={{
+              transform: `translateX(-${currentIndex * 100}%)`,
+              width: `${count * 100}%`
+            }}
+          >
+            {allParticipants.map((p, idx) => (
+              <div key={p.id} className="tktk-carousel-slide">
+                {renderCell(p, { width: '100%', height: '100%' })}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {showLiveBadge && (
+          <div className="tktk-live-badge">
+            <span>🔴</span> LIVE
+          </div>
+        )}
+
+        {showCounter && (
+          <div className="tktk-counter">
+            <i className="fas fa-users"></i> {currentIndex + 1}/{count}
+          </div>
+        )}
+
+        {effectiveLayout.showPageIndicators && count > 1 && (
+          <div className="tktk-page-indicators">
+            {allParticipants.map((_, idx) => (
+              <div
+                key={idx}
+                className={`tktk-page-dot ${idx === currentIndex ? 'active' : ''}`}
+                onClick={() => setCurrentIndex(idx)}
+              />
+            ))}
+          </div>
+        )}
+
+        {creatorName && (
+          <div className="tktk-creator-name">
+            <i className="fas fa-user-circle"></i>
+            {creatorName}
+          </div>
+        )}
       </div>
     );
   }

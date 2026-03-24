@@ -8,8 +8,6 @@
 //   2. Exposer isMobile / isTablet via ResizeObserver (réactif au resize)
 //   3. Exposer containerStyle pour que videoContainerRef ait toujours
 //      une hauteur définie sur mobile (le bug racine qu'on a corrigé)
-//   4. ✅ NOUVEAU : Prendre en compte l'ouverture/fermeture du chat
-//   5. ✅ NOUVEAU : Fournir des styles dynamiques pour le wrapper et le chat
 //
 // Ce hook ne gère PAS : WebRTC, socket, media — il ne fait que transformer.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -19,11 +17,6 @@ import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 // ─── Seuils breakpoints ───────────────────────────────────────────────────────
 const MOBILE_BP = 768;
 const TABLET_BP = 1024;
-
-// ─── Dimensions fixes pour les calculs de hauteur ─────────────────────────────
-const HEADER_HEIGHT = 80;      // Hauteur approximative de l'en-tête
-const CONTROLS_HEIGHT = 90;    // Hauteur approximative des contrôles
-const MOBILE_EXTRA_OFFSET = 20; // Marge supplémentaire sur mobile
 
 // ─── Hook principal ───────────────────────────────────────────────────────────
 const useVideoGridState = ({
@@ -40,8 +33,6 @@ const useVideoGridState = ({
   user,
   // Optionnel : ref du container pour ResizeObserver précis
   containerRef = null,
-  // ✅ NOUVEAU : état du chat pour adapter les dimensions
-  isChatOpen = false,
 }) => {
 
   // ── Responsive state via ResizeObserver ──────────────────────────────────
@@ -50,16 +41,10 @@ const useVideoGridState = ({
     height: typeof window !== 'undefined' ? window.innerHeight : 768,
   }));
 
-  // Référence pour le container observé
-  const observedElementRef = useRef(null);
-
   useEffect(() => {
     // Si un containerRef est fourni, on observe le container
     // Sinon on observe window (fallback)
-    const elementToObserve = containerRef?.current || null;
-    
-    if (elementToObserve && typeof ResizeObserver !== 'undefined') {
-      observedElementRef.current = elementToObserve;
+    if (containerRef?.current && typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(entries => {
         const entry = entries[0];
         if (entry) {
@@ -69,7 +54,7 @@ const useVideoGridState = ({
           });
         }
       });
-      ro.observe(elementToObserve);
+      ro.observe(containerRef.current);
       return () => ro.disconnect();
     }
 
@@ -84,7 +69,6 @@ const useVideoGridState = ({
     return () => window.removeEventListener('resize', onResize);
   }, [containerRef]);
 
-  // Calcul des flags responsive
   const isMobile = viewport.width < MOBILE_BP;
   const isTablet = viewport.width >= MOBILE_BP && viewport.width < TABLET_BP;
   const isDesktop = viewport.width >= TABLET_BP;
@@ -146,49 +130,21 @@ const useVideoGridState = ({
   // ── Nombre total de participants (local inclus) ───────────────────────────
   const totalCount = participants.length + 1; // +1 pour le local
 
-  // ── ✅ STYLE DU CONTAINER VIDÉO (CORRIGÉ) ─────────────────────────────────
-  // Résout le bug mobile : hauteur calculée dynamiquement
-  const videoContainerStyle = useMemo(() => {
-    if (typeof window === 'undefined') {
-      return { flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', background: '#000' };
-    }
+  // ── Style du container vidéo ─────────────────────────────────────────────
+  // Résout le bug mobile : flex:1 sans hauteur parente = 0px
+  const videoContainerStyle = useMemo(() => ({
+    flex: 1,
+    minHeight: 0,
+    position: 'relative',
+    overflow: 'hidden',
+    background: '#000',
+    // Sur mobile : hauteur calculée = viewport - header (~80px) - controls (~100px)
+    height: isMobile
+      ? `calc(${viewport.height}px - 180px)`
+      : '100%',
+  }), [isMobile, viewport.height]);
 
-    // Calcul de la largeur disponible
-    let availableWidth = viewport.width;
-    
-    // Sur desktop, si le chat est ouvert, on réduit la largeur
-    if (!isMobile && isChatOpen) {
-      const chatWidth = isTablet ? 320 : 380;
-      availableWidth = Math.max(viewport.width - chatWidth, 320);
-    }
-
-    // Calcul de la hauteur disponible
-    let availableHeight;
-    
-    if (isMobile) {
-      // Sur mobile : viewport - header - controls - marge
-      availableHeight = viewport.height - HEADER_HEIGHT - CONTROLS_HEIGHT - MOBILE_EXTRA_OFFSET;
-      // S'assurer que la hauteur n'est pas négative
-      availableHeight = Math.max(availableHeight, 200);
-    } else {
-      // Sur desktop : 100% du parent
-      availableHeight = '100%';
-    }
-
-    return {
-      flex: 1,
-      minHeight: 0,
-      position: 'relative',
-      overflow: 'hidden',
-      background: '#000',
-      width: isMobile ? '100%' : `${availableWidth}px`,
-      height: isMobile ? `${availableHeight}px` : '100%',
-      // ✅ Transition douce quand le chat s'ouvre/ferme
-      transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1), height 0.3s ease',
-    };
-  }, [isMobile, isTablet, viewport, isChatOpen]);
-
-  // ── ✅ STYLE DU WRAPPER PRINCIPAL (flex row/column) ───────────────────────
+  // ── Style du wrapper principal (flex column) ─────────────────────────────
   const roomWrapperStyle = useMemo(() => ({
     flex: 1,
     minHeight: 0,
@@ -197,75 +153,26 @@ const useVideoGridState = ({
     background: '#1E293B',
     position: 'relative',
     flexDirection: isMobile ? 'column' : 'row',
-    transition: 'flex-direction 0.3s ease',
   }), [isMobile]);
 
-  // ── ✅ STYLE DU PANEL CHAT (avec calcul de hauteur sur mobile) ────────────
-  const chatPanelStyle = useCallback((isOpen) => {
-    if (!isOpen) {
-      return {
-        width: 0,
-        opacity: 0,
-        overflow: 'hidden',
-        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-      };
-    }
-
-    // Base style
-    const baseStyle = {
-      background: 'rgba(15, 23, 42, 0.95)',
-      backdropFilter: 'blur(10px)',
-      display: 'flex',
-      flexDirection: 'column',
-      transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-      borderLeft: !isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
-      borderTop: isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
-      zIndex: 1000,
-    };
-
-    if (isMobile) {
-      // Sur mobile : le chat occupe toute la largeur et une hauteur fixe
-      return {
-        ...baseStyle,
-        width: '100%',
-        height: '40vh',
-        position: 'absolute',
-        bottom: '80px',
-        left: 0,
-        right: 0,
-        opacity: 1,
-      };
-    } else {
-      // Sur desktop : largeur fixe, position relative
-      const width = isTablet ? 320 : 380;
-      return {
-        ...baseStyle,
-        width: `${width}px`,
-        height: 'auto',
-        position: 'relative',
-        opacity: 1,
-        flexShrink: 0,
-      };
-    }
-  }, [isMobile, isTablet]);
-
-  // ── ✅ STYLE POUR LE CONTAINER DE LA GRILLE (fallback) ────────────────────
-  const gridContainerStyle = useMemo(() => ({
-    width: '100%',
-    height: '100%',
-    position: 'relative',
-    overflow: 'hidden',
-  }), []);
-
-  // ── ✅ HAUTEUR DISPONIBLE POUR TikTokVideoGrid (en pixels) ────────────────
-  const availableHeightPx = useMemo(() => {
-    if (typeof window === 'undefined') return 400;
-    
-    if (isMobile) {
-      return viewport.height - HEADER_HEIGHT - CONTROLS_HEIGHT - MOBILE_EXTRA_OFFSET;
-    }
-    return viewport.height;
-  }, [isMobile, viewport]);
+  // ── Style du chat panel ───────────────────────────────────────────────────
+  const chatPanelStyle = useCallback((isChatOpen) => ({
+    background: 'rgba(15, 23, 42, 0.95)',
+    borderLeft: !isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
+    borderTop: isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
+    display: 'flex',
+    flexDirection: 'column',
+    backdropFilter: 'blur(10px)',
+    transition: 'all 0.3s ease',
+    width: isChatOpen
+      ? (isMobile ? '100%' : isTablet ? '320px' : '380px')
+      : '0',
+    height: isMobile && isChatOpen ? '40vh' : 'auto',
+    opacity: isChatOpen ? 1 : 0,
+    position: isMobile && isChatOpen ? 'absolute' : 'relative',
+    bottom: isMobile && isChatOpen ? '80px' : 'auto',
+    zIndex: 1000,
+  }), [isMobile, isTablet]);
 
   return {
     // Données transformées pour TikTokVideoGrid
@@ -279,13 +186,11 @@ const useVideoGridState = ({
     isDesktop,
     viewportWidth: viewport.width,
     viewportHeight: viewport.height,
-    availableHeightPx,
 
     // Styles pré-calculés (remplacent les window.innerWidth inline)
     videoContainerStyle,
     roomWrapperStyle,
     chatPanelStyle,
-    gridContainerStyle,
   };
 };
 

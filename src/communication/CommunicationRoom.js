@@ -1,4 +1,4 @@
-// communication/CommunicationRoom.js - VERSION PROFESSIONNELLE COMPLÈTE AVEC MANAGERS INTÉGRÉS
+// communication/CommunicationRoom.js - VERSION FINALE PROPRE
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import io from 'socket.io-client';
@@ -10,7 +10,6 @@ import ActiveSpeakerDetector from './ActiveSpeakerDetector';
 import VideoLayoutManager from './VideoLayoutManager';
 import useCommunicationSync from './useCommunicationSync';
 import MeetingRoom from './MeetingRoom';
-import DebugOverlay from './DebugOverlay';  // ✅ NOUVEAU IMPORT
 import { API_BASE_URL, SOCKET_URL } from '../config';
 
 const CommunicationRoom = ({ user }) => {
@@ -65,15 +64,6 @@ const CommunicationRoom = ({ user }) => {
   const [showWaitingRoomModal, setShowWaitingRoomModal] = useState(false);
   const [userRole, setUserRole] = useState('participant');
   
-  // ========================================
-  // ✅ NOUVEAUX ÉTATS DEBUG MOBILE
-  // ========================================
-  const [debugLayoutInfo, setDebugLayoutInfo] = useState({ type: 'unknown', cols: 0, rows: 0 });
-  const [debugContainerSize, setDebugContainerSize] = useState({ width: 0, height: 0 });
-  const [debugParticipantsCount, setDebugParticipantsCount] = useState(0);
-  const [debugIsMobile, setDebugIsMobile] = useState(false);
-  const [debugActiveLayout, setDebugActiveLayout] = useState('grid');
-  
   // Références
   const localVideoRef = useRef(null);
   const socketRef = useRef(null);
@@ -88,9 +78,6 @@ const CommunicationRoom = ({ user }) => {
   const fullscreenRef = useRef(null);
   const animationFrameRef = useRef(null);
   const videoContainerRef = useRef(null);
-  
-  // ✅ NOUVEAU REF DEBUG
-  const debugVideoContainerRef = useRef(null);
 
   // Références managers
   const reconnectionManagerRef = useRef(null);
@@ -154,56 +141,7 @@ const CommunicationRoom = ({ user }) => {
     volume: 1.0
   }), []);
 
-  // ========================================
-  // DEBUG MOBILE - Observer la taille du container vidéo
-  // ========================================
-  useEffect(() => {
-    if (!debugVideoContainerRef.current) return;
-    
-    const updateSize = () => {
-      if (debugVideoContainerRef.current) {
-        setDebugContainerSize({
-          width: debugVideoContainerRef.current.clientWidth,
-          height: debugVideoContainerRef.current.clientHeight
-        });
-        console.log('[Debug] Container size:', debugVideoContainerRef.current.clientWidth, 'x', debugVideoContainerRef.current.clientHeight);
-      }
-    };
-    
-    updateSize();
-    
-    const observer = new ResizeObserver(updateSize);
-    observer.observe(debugVideoContainerRef.current);
-    
-    return () => observer.disconnect();
-  }, [isInRoom]);
-
-  // Mettre à jour le nombre de participants pour debug
-  useEffect(() => {
-    setDebugParticipantsCount(Object.keys(participantsInfo).length);
-  }, [participantsInfo]);
-
-  // Détecter le mode mobile pour debug
-  useEffect(() => {
-    const checkMobile = () => {
-      const isMobileNow = window.innerWidth < 768;
-      setDebugIsMobile(isMobileNow);
-      console.log('[Debug] isMobile:', isMobileNow, 'width:', window.innerWidth);
-    };
-    
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
-  }, []);
-
-  // Mettre à jour le layout actif pour debug
-  useEffect(() => {
-    setDebugActiveLayout(currentLayout);
-  }, [currentLayout]);
-
-  // ========================================
   // Initialisation des managers
-  // ========================================
   useEffect(() => {
     reconnectionManagerRef.current = new WebRTCReconnectionManager({
       maxReconnectAttempts: 5,
@@ -376,7 +314,6 @@ const CommunicationRoom = ({ user }) => {
   }, [user]);
 
   // Sync temps réel
-  const syncUserId = localStorage.getItem('userId');
   useCommunicationSync({
     autoConnect: !isInRoom,
     debug: false,
@@ -1908,7 +1845,7 @@ const CommunicationRoom = ({ user }) => {
     }
   }, [participantCount, presenterId]);
 
-  // Styles CSS globaux (inchangés)
+  // Styles CSS globaux (inchangés, gardez les vôtres)
   const globalStyles = `
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(10px); }
@@ -2532,7 +2469,7 @@ const CommunicationRoom = ({ user }) => {
     }
   `;
 
-  // Modal salle d'attente
+  // Modal salle d'attente (inchangée, gardez la vôtre)
   const WaitingRoomModal = () => (
     <div className="modal-overlay" onClick={(e) => {
       if (e.target.className?.includes?.('modal-overlay')) {
@@ -3189,12 +3126,9 @@ const CommunicationRoom = ({ user }) => {
           position: 'relative',
           flexDirection: window.innerWidth < 768 ? 'column' : 'row'
         }}>
-          {/* Container vidéo avec ref combinée */}
+          {/* Container vidéo */}
           <div 
-            ref={(el) => {
-              videoContainerRef.current = el;
-              debugVideoContainerRef.current = el;
-            }}
+            ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
               flex: isChatOpen ? 3 : 1,
@@ -3207,7 +3141,7 @@ const CommunicationRoom = ({ user }) => {
             {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
               <>
                 {gridConfig.mode === 'presenter' ? (
-                  // Mode présentateur (inchangé)
+                  // Mode présentateur
                   <>
                     <div className="presenter-main" style={{
                       width: gridConfig.presenterArea?.width || '100%',
@@ -3375,16 +3309,12 @@ const CommunicationRoom = ({ user }) => {
                     )}
                   </>
                 ) : (
-                  // ✅ Grille style TikTok Live AVEC DEBUG
+                  // ✅ Grille style TikTok Live (version corrigée)
                   <TikTokVideoGrid
                     participants={tikTokParticipants}
                     localParticipant={tikTokLocalParticipant}
                     activeSpeaker={activeSpeaker}
                     isFullscreen={isFullscreen}
-                    onLayoutCalculated={(layout) => {
-                      console.log('[Debug] Layout calculé par TikTokVideoGrid:', layout);
-                      setDebugLayoutInfo(layout);
-                    }}
                     renderParticipant={(participant, style) => (
                       <ParticipantVideo
                         stream={participant.stream}
@@ -3777,23 +3707,12 @@ const CommunicationRoom = ({ user }) => {
 
         {/* Modal salle d'attente */}
         {showWaitingRoomModal && userRole === 'host' && <WaitingRoomModal />}
-        
-        {/* ✅ DEBUG OVERLAY - Visible sur mobile */}
-        <DebugOverlay
-          enabled={true}  // Mettre à false pour désactiver en production
-          layoutInfo={debugLayoutInfo}
-          containerSize={debugContainerSize}
-          participantsCount={debugParticipantsCount}
-          isMobile={debugIsMobile}
-          activeLayout={debugActiveLayout}
-          reconnectionStatus={isReconnecting ? 'reconnecting' : 'connected'}
-        />
       </div>
     );
   }
 
   // ========================================
-  // MODE LISTE DES SESSIONS (responsive complet)
+  // MODE LISTE DES SESSIONS
   // ========================================
   const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
 

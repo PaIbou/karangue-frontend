@@ -1,5 +1,4 @@
-// communication/TikTokVideoGrid.js
-// VERSION CORRIGÉE AVEC LOGS POUR DEBUG MOBILE
+// communication/TikTokVideoGrid.js - VERSION FINALE PROPRE
 
 import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 
@@ -12,8 +11,8 @@ const getIsTablet = () =>
   window.innerWidth >= 768 &&
   window.innerWidth < 1024;
 
-// ─── Calcul du layout TikTok AVEC LOGS ET CORRECTION MOBILE ───────────────────
-const computeTikTokLayout = (count, isMobile, isTablet, onLayoutCalculated = null) => {
+// ─── Calcul du layout TikTok (correction mobile intégrée) ───────────────────
+const computeTikTokLayout = (count, isMobile, isTablet) => {
   let result;
   
   if (count <= 0) {
@@ -21,23 +20,18 @@ const computeTikTokLayout = (count, isMobile, isTablet, onLayoutCalculated = nul
   }
   // ✅ CORRECTION MOBILE : 2 participants = 2 colonnes côte à côte
   else if (isMobile) {
-    console.log(`[TikTokGrid] Mobile layout - count: ${count}`);
     if (count === 1) {
       result = { type: 'single' };
-      console.log(`[TikTokGrid] → single (1 participant)`);
     } 
     else if (count === 2) {
-      // ✅ FIX CRITIQUE: 2 participants en mobile → 2 colonnes (50/50)
+      // FIX: 2 participants en mobile → 2 colonnes (50/50)
       result = { type: 'symmetric', cols: 2, rows: 1 };
-      console.log(`[TikTokGrid] ✅ FIX APPLIQUÉ: 2 participants → layout symétrique 2×1`);
     }
     else if (count <= 4) {
       result = { type: 'mobile-stack', columns: 1 };
-      console.log(`[TikTokGrid] → mobile-stack 1 colonne (${count} participants)`);
     }
     else {
       result = { type: 'mobile-stack', columns: 2 };
-      console.log(`[TikTokGrid] → mobile-stack 2 colonnes (${count} participants)`);
     }
   }
   // Tablet : 2 colonnes max
@@ -61,11 +55,6 @@ const computeTikTokLayout = (count, isMobile, isTablet, onLayoutCalculated = nul
       case 9: result = { type: 'symmetric', cols: 3, rows: 3 }; break;
       default: result = { type: 'symmetric', cols: 3, rows: Math.ceil(count / 3) };
     }
-  }
-  
-  // Appeler le callback de log si fourni
-  if (onLayoutCalculated) {
-    onLayoutCalculated({ ...result, count, isMobile, isTablet });
   }
   
   return result;
@@ -171,74 +160,35 @@ const TikTokVideoGrid = ({
   activeSpeaker = null,
   isFullscreen = false,
   renderParticipant,
-  onLayoutCalculated = null,  // ✅ NOUVEAU: Callback pour logs
 }) => {
   injectStyles();
 
   const [isMobile, setIsMobile] = useState(getIsMobile);
   const [isTablet, setIsTablet] = useState(getIsTablet);
-  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const containerRef = useRef(null);
-
-  // Log au montage pour vérifier
-  useEffect(() => {
-    console.log('[TikTokGrid] Composant monté - isMobile:', isMobile);
-  }, [isMobile]);
 
   useEffect(() => {
     const onResize = () => {
-      const newIsMobile = getIsMobile();
-      console.log('[TikTokGrid] Resize - isMobile:', newIsMobile);
-      setIsMobile(newIsMobile);
+      setIsMobile(getIsMobile());
       setIsTablet(getIsTablet());
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Observer la taille du container
-  useEffect(() => {
-    if (!containerRef.current) return;
-    
-    const updateSize = () => {
-      if (containerRef.current) {
-        const newSize = {
-          width: containerRef.current.clientWidth,
-          height: containerRef.current.clientHeight
-        };
-        setContainerSize(newSize);
-        console.log('[TikTokGrid] Container size:', newSize.width, 'x', newSize.height);
-      }
-    };
-    
-    updateSize();
-    
-    const observer = new ResizeObserver(updateSize);
-    observer.observe(containerRef.current);
-    
-    return () => observer.disconnect();
-  }, []);
-
   const allParticipants = useMemo(() => {
     const list = [];
     if (localParticipant) list.push(localParticipant);
     list.push(...participants);
-    console.log('[TikTokGrid] All participants count:', list.length);
     return list;
   }, [localParticipant, participants]);
 
   const count = allParticipants.length;
 
-  // Layout avec callback pour logs
   const layout = useMemo(
-    () => computeTikTokLayout(count, isMobile, isTablet, onLayoutCalculated),
-    [count, isMobile, isTablet, onLayoutCalculated]
+    () => computeTikTokLayout(count, isMobile, isTablet),
+    [count, isMobile, isTablet]
   );
-
-  // Log supplémentaire pour le layout final
-  useEffect(() => {
-    console.log('[TikTokGrid] Layout final:', layout);
-  }, [layout]);
 
   const renderCell = useCallback(
     (participant, extraStyle = {}, key) => {
@@ -259,7 +209,6 @@ const TikTokVideoGrid = ({
   );
 
   // ── Rendu selon le layout ──────────────────────────────────────────────────
-  
   if (layout.type === 'empty' || count === 0) {
     return (
       <div ref={containerRef} className="tktk-grid-root" style={{ alignItems: 'center', justifyContent: 'center' }}>
@@ -282,7 +231,6 @@ const TikTokVideoGrid = ({
   // --- Symmetric grid ---
   if (layout.type === 'symmetric') {
     const { cols, rows } = layout;
-    console.log('[TikTokGrid] Rendering symmetric grid:', cols, 'x', rows);
     return (
       <div ref={containerRef} className="tktk-grid-root">
         <div

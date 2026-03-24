@@ -25,6 +25,7 @@
 //  activeSpeaker  : string | null  (peerId)
 //  isFullscreen   : bool
 //  renderParticipant : (participant, style) => ReactNode  — callback de rendu
+//  containerHeight : number (optional) - hauteur explicite pour les calculs
 // ─────────────────────────────────────────────────────────────────────────────
 
 import React, { useMemo, useEffect, useState, useCallback } from 'react';
@@ -63,39 +64,30 @@ const computeTikTokLayout = (count, isMobile, isTablet) => {
       return { type: 'single' };
 
     case 2:
-      // 1×2 symétrique
       return { type: 'symmetric', cols: 2, rows: 1 };
 
     case 3:
-      // 1 featured (gauche) + 2 empilés (droite)
       return { type: 'featured-plus-stack', featuredIndex: 0, stackCount: 2 };
 
     case 4:
-      // 2×2
       return { type: 'symmetric', cols: 2, rows: 2 };
 
     case 5:
-      // 1 featured (gauche) + 2×2 (droite)
       return { type: 'featured-plus-grid', featuredIndex: 0, gridCols: 2, gridRows: 2 };
 
     case 6:
-      // 3×2
       return { type: 'symmetric', cols: 3, rows: 2 };
 
     case 7:
-      // 3×2 (6 premiers) + 1 centré en dessous
       return { type: 'grid-with-remainder', mainCols: 3, mainRows: 2, remainder: 1 };
 
     case 8:
-      // 3×2 + 2 centrés en dessous
       return { type: 'grid-with-remainder', mainCols: 3, mainRows: 2, remainder: 2 };
 
     case 9:
-      // 3×3 plein
       return { type: 'symmetric', cols: 3, rows: 3 };
 
     default:
-      // 10+ : grille 3×N
       return {
         type: 'symmetric',
         cols: 3,
@@ -107,8 +99,9 @@ const computeTikTokLayout = (count, isMobile, isTablet) => {
 // ─── Styles CSS injectés une seule fois ──────────────────────────────────────
 const GRID_STYLES = `
   .tktk-grid-root {
-    position: absolute;
-    inset: 0;
+    position: relative;
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
     background: #000;
@@ -239,11 +232,12 @@ const injectStyles = () => {
 
 // ─── Composant principal ──────────────────────────────────────────────────────
 const TikTokVideoGrid = ({
-  participants = [],         // Array de participants (sans le local, il sera inséré en 0)
-  localParticipant = null,   // Participant local (optionnel, inséré en position 0)
+  participants = [],
+  localParticipant = null,
   activeSpeaker = null,
   isFullscreen = false,
-  renderParticipant,         // (participant, style) => ReactNode — REQUIS
+  renderParticipant,
+  containerHeight = null, // ✅ NOUVEAU : hauteur explicite optionnelle
 }) => {
   injectStyles();
 
@@ -276,23 +270,52 @@ const TikTokVideoGrid = ({
     [count, isMobile, isTablet]
   );
 
-  // Render helper : une cellule (sans badge nom — ParticipantVideo le gère déjà)
+  // ✅ NOUVEAU : Calcul de la hauteur des cellules sur mobile
+  const mobileCellHeight = useMemo(() => {
+    if (!isMobile || layout.type !== 'mobile-stack') return null;
+    
+    const { columns } = layout;
+    const rows = Math.ceil(count / columns);
+    
+    // Si une hauteur explicite est fournie, l'utiliser
+    if (containerHeight && containerHeight > 0) {
+      return (containerHeight - (rows - 1) * 2) / rows;
+    }
+    
+    // Sinon, utiliser le viewport
+    if (typeof window !== 'undefined') {
+      const headerHeight = 80;
+      const controlsHeight = 90;
+      const availableHeight = window.innerHeight - headerHeight - controlsHeight - 20;
+      return (availableHeight - (rows - 1) * 2) / rows;
+    }
+    
+    return 200; // Valeur par défaut
+  }, [isMobile, layout, count, containerHeight]);
+
+  // Render helper : une cellule
   const renderCell = useCallback(
     (participant, extraStyle = {}, key) => {
       if (!participant) return null;
       const isSpeaking = activeSpeaker === participant.id;
 
+      // ✅ Sur mobile, appliquer une hauteur explicite si disponible
+      const cellStyle = {
+        ...extraStyle,
+        ...(isMobile && mobileCellHeight ? { height: `${mobileCellHeight}px` } : {}),
+      };
+
       return (
         <div
           key={key ?? participant.id}
           className={`tktk-cell${isSpeaking ? ' tktk-speaking' : ''}`}
-          style={extraStyle}
+          style={cellStyle}
         >
           {renderParticipant(participant, { width: '100%', height: '100%' })}
         </div>
       );
     },
-    [activeSpeaker, renderParticipant]
+    [activeSpeaker, renderParticipant, isMobile, mobileCellHeight]
   );
 
   // ── Rendu selon le layout ──────────────────────────────────────────────────
@@ -381,17 +404,13 @@ const TikTokVideoGrid = ({
     const mainItems = allParticipants.slice(0, mainCount);
     const remainderItems = allParticipants.slice(mainCount, mainCount + remainder);
 
-    // Largeur d'une cellule du reste = 1/mainCols de la largeur totale
     const cellWidthPercent = 100 / mainCols;
-    // Hauteur du reste = proportionnelle aux lignes
-    // mainRows lignes occupent (mainRows/(mainRows+1)) de la hauteur
     const mainHeightFraction = mainRows / (mainRows + 1);
     const remainderHeightFraction = 1 / (mainRows + 1);
 
     return (
       <div className="tktk-grid-root">
         <div className="tktk-grid-remainder">
-          {/* Grille principale 3×2 */}
           <div
             className="tktk-main-grid"
             style={{
@@ -403,7 +422,6 @@ const TikTokVideoGrid = ({
             {mainItems.map((p) => renderCell(p))}
           </div>
 
-          {/* Ligne du dessous centrée */}
           <div
             className="tktk-remainder-row"
             style={{ height: `calc(100% * ${remainderHeightFraction})` }}
@@ -429,21 +447,19 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // --- Mobile stack ---
+  // --- Mobile stack (amélioré) ---
   if (layout.type === 'mobile-stack') {
     const { columns } = layout;
-    // Mobile TikTok : chaque cellule prend (100/count)% de la hauteur
-    // pour que tout rentre SANS scroll, comme sur TikTok
-    const cellHeightPercent = Math.floor(100 / allParticipants.length);
+    const rows = Math.ceil(count / columns);
+    
     return (
       <div className="tktk-grid-root">
         <div
           className="tktk-mobile-stack"
           style={{
             gridTemplateColumns: `repeat(${columns}, 1fr)`,
-            gridTemplateRows: columns === 1
-              ? `repeat(${allParticipants.length}, 1fr)`
-              : `repeat(${Math.ceil(allParticipants.length / 2)}, 1fr)`,
+            gridTemplateRows: `repeat(${rows}, ${mobileCellHeight ? `${mobileCellHeight}px` : '1fr'})`,
+            gap: '2px',
           }}
         >
           {allParticipants.map((p) => renderCell(p))}

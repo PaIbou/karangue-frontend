@@ -10,7 +10,7 @@ import ActiveSpeakerDetector from './ActiveSpeakerDetector';
 import VideoLayoutManager from './VideoLayoutManager';
 import useCommunicationSync from './useCommunicationSync';
 import MeetingRoom from './MeetingRoom';
-import DebugOverlay from './DebugOverlay';
+import DebugOverlay from './DebugOverlay';  // ✅ NOUVEAU IMPORT
 import { API_BASE_URL, SOCKET_URL } from '../config';
 
 const CommunicationRoom = ({ user }) => {
@@ -65,7 +65,9 @@ const CommunicationRoom = ({ user }) => {
   const [showWaitingRoomModal, setShowWaitingRoomModal] = useState(false);
   const [userRole, setUserRole] = useState('participant');
   
-  // États debug
+  // ========================================
+  // ✅ NOUVEAUX ÉTATS DEBUG MOBILE
+  // ========================================
   const [debugLayoutInfo, setDebugLayoutInfo] = useState({ type: 'unknown', cols: 0, rows: 0 });
   const [debugContainerSize, setDebugContainerSize] = useState({ width: 0, height: 0 });
   const [debugParticipantsCount, setDebugParticipantsCount] = useState(0);
@@ -86,6 +88,8 @@ const CommunicationRoom = ({ user }) => {
   const fullscreenRef = useRef(null);
   const animationFrameRef = useRef(null);
   const videoContainerRef = useRef(null);
+  
+  // ✅ NOUVEAU REF DEBUG
   const debugVideoContainerRef = useRef(null);
 
   // Références managers
@@ -150,7 +154,9 @@ const CommunicationRoom = ({ user }) => {
     volume: 1.0
   }), []);
 
+  // ========================================
   // DEBUG MOBILE - Observer la taille du container vidéo
+  // ========================================
   useEffect(() => {
     if (!debugVideoContainerRef.current) return;
     
@@ -195,7 +201,9 @@ const CommunicationRoom = ({ user }) => {
     setDebugActiveLayout(currentLayout);
   }, [currentLayout]);
 
+  // ========================================
   // Initialisation des managers
+  // ========================================
   useEffect(() => {
     reconnectionManagerRef.current = new WebRTCReconnectionManager({
       maxReconnectAttempts: 5,
@@ -1900,7 +1908,7 @@ const CommunicationRoom = ({ user }) => {
     }
   }, [participantCount, presenterId]);
 
-  // Styles CSS globaux
+  // Styles CSS globaux (inchangés)
   const globalStyles = `
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(10px); }
@@ -1935,9 +1943,6 @@ const CommunicationRoom = ({ user }) => {
       transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
       will-change: grid-template-columns;
     }
-    
-    /* ✅ CORRECTIF : Suppression de la règle qui forçait 1 colonne sur mobile
-       Les classes .tktk-* de TikTokVideoGrid gèrent leur propre layout */
     
     .session-card {
       transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -2424,9 +2429,23 @@ const CommunicationRoom = ({ user }) => {
       box-shadow: 0 8px 20px rgba(0,0,0,0.15);
     }
     
-    /* ✅ CORRECTIF CRITIQUE POUR MOBILE - Force les conteneurs flex à avoir une hauteur correcte */
+    /* Responsive Design */
     @media (max-width: 768px) {
-      /* Suppression de la règle .video-grid qui forçait 1 colonne */
+      .video-grid {
+        grid-template-columns: 1fr !important;
+        gap: 1rem;
+      }
+      
+      .modal-content {
+        padding: 1.5rem;
+        margin: 1rem;
+      }
+      
+      .btn-primary, .btn-secondary {
+        padding: 12px 20px;
+        font-size: 0.875rem;
+      }
+      
       .chat-panel {
         width: 100%;
         height: 40vh;
@@ -2462,11 +2481,6 @@ const CommunicationRoom = ({ user }) => {
         font-size: 0.875rem;
         min-width: 44px;
         min-height: 44px;
-      }
-      
-      /* ✅ Force la hauteur correcte pour les conteneurs flex */
-      .flex-fix-mobile {
-        min-height: 0;
       }
     }
     
@@ -2514,13 +2528,6 @@ const CommunicationRoom = ({ user }) => {
       .presenter-video-item-compact {
         width: 140px;
         height: 79px;
-      }
-    }
-    
-    /* ✅ Support pour 100dvh sur les navigateurs modernes */
-    @supports (height: 100dvh) {
-      .fullscreen-mode {
-        height: 100dvh;
       }
     }
   `;
@@ -2777,7 +2784,9 @@ const CommunicationRoom = ({ user }) => {
     );
   };
 
+  // ========================================
   // ROUTING VERS LE BON MOTEUR
+  // ========================================
   if (isInRoom && selectedSession && selectedSession.sessionType === 'conference') {
     return (
       <MeetingRoom
@@ -2788,51 +2797,30 @@ const CommunicationRoom = ({ user }) => {
     );
   }
 
+  // ========================================
   // RENDU MODE SALLE AVEC INTERFACE ZOOM/MEET
+  // ========================================
   if (isInRoom && selectedSession) {
     const otherParticipants = Object.entries(participantsInfo).filter(([id]) => id !== presenterId);
     const presenterInfo = presenterId ? participantsInfo[presenterId] : null;
-    
-    // ✅ CORRECTIF 1 & 2 & 3: Styles optimisés pour mobile
-    const roomWrapperStyle = {
-      height: isFullscreen ? '100dvh' : '100dvh',
-      minHeight: isFullscreen ? 0 : '85vh',
-      backgroundColor: '#0F172A',
-      borderRadius: isFullscreen ? '0' : '20px',
-      overflow: 'hidden',
-      display: 'flex',
-      flexDirection: 'column',
-      boxShadow: isFullscreen ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
-      border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
-      position: 'relative',
-      width: '100%',
-    };
-    
-    const mainContentStyle = {
-      flex: 1,
-      minHeight: 0,         // ✅ FIX CRITIQUE
-      minWidth: 0,
-      display: 'flex',
-      overflow: 'hidden',
-      background: '#1E293B',
-      position: 'relative',
-      flexDirection: window.innerWidth < 768 ? 'column' : 'row',
-    };
-    
-    const videoContainerStyle = {
-      flex: isChatOpen ? 3 : 1,
-      minHeight: 0,         // ✅ FIX CRITIQUE
-      minWidth: 0,
-      position: 'relative',
-      overflow: 'hidden',
-      background: '#1E293B',
-    };
     
     return (
       <div 
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
-        style={roomWrapperStyle}
+        style={{ 
+          minHeight: '85vh',
+          backgroundColor: '#0F172A',
+          borderRadius: isFullscreen ? '0' : '20px',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          boxShadow: isFullscreen ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
+          border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
+          position: 'relative',
+          width: '100%',
+          height: isFullscreen ? '100vh' : 'auto'
+        }}
       >
         <style>{globalStyles}</style>
         
@@ -3192,8 +3180,15 @@ const CommunicationRoom = ({ user }) => {
           </div>
         </div>
 
-        {/* Contenu principal avec vidéos et chat - avec styles corrigés */}
-        <div style={mainContentStyle}>
+        {/* Contenu principal avec vidéos et chat */}
+        <div style={{ 
+          flex: 1, 
+          display: 'flex',
+          overflow: 'hidden',
+          background: '#1E293B',
+          position: 'relative',
+          flexDirection: window.innerWidth < 768 ? 'column' : 'row'
+        }}>
           {/* Container vidéo avec ref combinée */}
           <div 
             ref={(el) => {
@@ -3201,13 +3196,18 @@ const CommunicationRoom = ({ user }) => {
               debugVideoContainerRef.current = el;
             }}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
-            style={videoContainerStyle}
+            style={{ 
+              flex: isChatOpen ? 3 : 1,
+              position: 'relative',
+              overflow: 'hidden',
+              background: '#1E293B'
+            }}
           >
             {/* Fallback: TikTokVideoGrid */}
             {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
               <>
                 {gridConfig.mode === 'presenter' ? (
-                  // Mode présentateur
+                  // Mode présentateur (inchangé)
                   <>
                     <div className="presenter-main" style={{
                       width: gridConfig.presenterArea?.width || '100%',
@@ -3778,10 +3778,9 @@ const CommunicationRoom = ({ user }) => {
         {/* Modal salle d'attente */}
         {showWaitingRoomModal && userRole === 'host' && <WaitingRoomModal />}
         
-        {/* ✅ DEBUG OVERLAY - Désactivé en production automatiquement */}
+        {/* ✅ DEBUG OVERLAY - Visible sur mobile */}
         <DebugOverlay
-          enabled={process.env.NODE_ENV !== 'production'}
-          mode="floating"
+          enabled={true}  // Mettre à false pour désactiver en production
           layoutInfo={debugLayoutInfo}
           containerSize={debugContainerSize}
           participantsCount={debugParticipantsCount}
@@ -3793,7 +3792,9 @@ const CommunicationRoom = ({ user }) => {
     );
   }
 
+  // ========================================
   // MODE LISTE DES SESSIONS (responsive complet)
+  // ========================================
   const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
 
   return (

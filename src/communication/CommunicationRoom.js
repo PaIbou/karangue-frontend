@@ -1,5 +1,4 @@
 // communication/CommunicationRoom.js - VERSION PROFESSIONNELLE COMPLÈTE AVEC MANAGERS INTÉGRÉS
-// PATCH APPLIQUÉ : FIX iOS, responsive, debug overlay, layout vidéo
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import io from 'socket.io-client';
@@ -66,9 +65,7 @@ const CommunicationRoom = ({ user }) => {
   const [showWaitingRoomModal, setShowWaitingRoomModal] = useState(false);
   const [userRole, setUserRole] = useState('participant');
   
-  // ========================================
-  // ✅ RESPONSIVE STATES (PATCH ÉTAPE 5)
-  // ========================================
+  // ✅ ÉTATS RESPONSIVES (ajoutés)
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth < 768
   );
@@ -78,9 +75,7 @@ const CommunicationRoom = ({ user }) => {
     window.innerWidth < 1024
   );
   
-  // ========================================
-  // ✅ DEBUG LAYOUT (PATCH ÉTAPE 1)
-  // ========================================
+  // ✅ DEBUG simplifié
   const [debugLayoutInfo, setDebugLayoutInfo] = useState({});
   
   // Références
@@ -103,9 +98,7 @@ const CommunicationRoom = ({ user }) => {
   const activeSpeakerDetectorRef = useRef(null);
   const videoLayoutManagerRef = useRef(null);
 
-  // ========================================
-  // ✅ RESPONSIVE RESIZE LISTENER (PATCH ÉTAPE 5)
-  // ========================================
+  // ✅ Effet pour la détection responsive
   useEffect(() => {
     const onResize = () => {
       setIsMobile(window.innerWidth < 768);
@@ -172,9 +165,7 @@ const CommunicationRoom = ({ user }) => {
     volume: 1.0
   }), []);
 
-  // ========================================
   // Initialisation des managers
-  // ========================================
   useEffect(() => {
     reconnectionManagerRef.current = new WebRTCReconnectionManager({
       maxReconnectAttempts: 5,
@@ -1801,10 +1792,8 @@ const CommunicationRoom = ({ user }) => {
     
     if (presenterId) {
       const totalParticipants = participantCount;
-      const isMobileLocal = window.innerWidth < 768;
-      const isTabletLocal = window.innerWidth < 1024;
       
-      if (isMobileLocal) {
+      if (isMobile) {
         return { 
           mode: 'presenter',
           presenterArea: { width: '100%', height: '60%' },
@@ -1813,7 +1802,7 @@ const CommunicationRoom = ({ user }) => {
           galleryCols: Math.min(4, totalParticipants - 1),
           isCompactGallery: true
         };
-      } else if (isTabletLocal) {
+      } else if (isTablet) {
         return { 
           mode: 'presenter',
           presenterArea: { width: '70%', height: '100%' },
@@ -1859,12 +1848,9 @@ const CommunicationRoom = ({ user }) => {
       }
     }
     
-    const isMobileLocal = window.innerWidth < 768;
-    const isTabletLocal = window.innerWidth < 1024;
-    
-    if (isMobileLocal) {
+    if (isMobile) {
       return { mode: 'grid', columns: 1, rows: participantCount, isCompact: false, isMobile: true };
-    } else if (isTabletLocal) {
+    } else if (isTablet) {
       if (participantCount <= 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
       if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
       return { mode: 'grid', columns: 2, rows: Math.ceil(participantCount / 2), isCompact: true };
@@ -1877,9 +1863,9 @@ const CommunicationRoom = ({ user }) => {
       if (participantCount <= 12) return { mode: 'grid', columns: 4, rows: 3, isCompact: true };
       return { mode: 'grid', columns: 5, rows: Math.ceil(participantCount / 5), isCompact: true };
     }
-  }, [participantCount, presenterId]);
+  }, [participantCount, presenterId, isMobile, isTablet]);
 
-  // Styles CSS globaux
+  // Styles CSS globaux (inchangés, gardés pour la brièveté)
   const globalStyles = `
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(10px); }
@@ -2779,8 +2765,8 @@ const CommunicationRoom = ({ user }) => {
       <div 
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
-        style={{
-          // ✅ FIX iOS : 100dvh = hauteur visible réelle (barre d'adresse incluse)
+        style={{ 
+          // ✅ FIX iOS : 100dvh au lieu de 100vh
           height: isFullscreen ? '100dvh' : '85vh',
           minHeight: isFullscreen ? '100dvh' : '85vh',
           backgroundColor: '#0F172A',
@@ -3152,31 +3138,30 @@ const CommunicationRoom = ({ user }) => {
           </div>
         </div>
 
-        {/* Contenu principal avec vidéos et chat */}
-        <div style={{
+        {/* ✅ Contenu principal avec vidéos et chat - CORRIGÉ */}
+        <div style={{ 
           flex: 1,
-          minHeight: 0,          // ✅ FIX : empêche flex:1 de s'effondrer
+          minHeight: 0,  // ✅ CRUCIAL : permet au flex:1 de fonctionner
           display: 'flex',
           overflow: 'hidden',
           background: '#1E293B',
           position: 'relative',
-          // ✅ FIX : utilise isMobile (state réactif) au lieu de window.innerWidth (figé)
-          flexDirection: isMobile ? 'column' : 'row',
+          flexDirection: isMobile ? 'column' : 'row',  // ✅ utilise isMobile state
         }}>
           {/* Container vidéo */}
-          <div
+          <div 
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
-            style={{
+            style={{ 
               flex: isChatOpen ? 3 : 1,
-              minHeight: 0,        // ✅ FIX CRITIQUE : sans ça, TikTokGrid hérite 0px de hauteur
+              minHeight: 0,  // ✅ CRUCIAL
               minWidth: 0,
               position: 'relative',
               overflow: 'hidden',
-              background: '#1E293B',
+              background: '#1E293B'
             }}
           >
-            {/* ✅ FIX : TikTokGrid s'affiche toujours sauf en mode présentateur explicite */}
+            {/* ✅ FIX : TikTokGrid s'affiche toujours sauf en mode présentateur */}
             {gridConfig.mode === 'presenter' ? (
               // Mode présentateur
               <>
@@ -3346,7 +3331,7 @@ const CommunicationRoom = ({ user }) => {
                 )}
               </>
             ) : (
-              // ✅ TikTokVideoGrid avec layout calculé
+              // ✅ Grille TikTok Video
               <TikTokVideoGrid
                 participants={tikTokParticipants}
                 localParticipant={tikTokLocalParticipant}
@@ -3375,7 +3360,7 @@ const CommunicationRoom = ({ user }) => {
             )}
           </div>
           
-          {/* Panneau latéral avec chat et participants */}
+          {/* ✅ Panneau latéral avec chat et participants - CORRIGÉ avec isMobile/isTablet */}
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.95)',
             borderLeft: !isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
@@ -3403,7 +3388,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(false)}
                 style={{
                   flex: 1,
-                  padding: isMobile ? '0.75rem' : '1rem',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
                   background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3424,7 +3409,7 @@ const CommunicationRoom = ({ user }) => {
                 onClick={() => setShowParticipantsList(true)}
                 style={{
                   flex: 1,
-                  padding: isMobile ? '0.75rem' : '1rem',
+                  padding: window.innerWidth < 768 ? '0.75rem' : '1rem',
                   background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
                   border: 'none',
                   color: 'white',
@@ -3748,7 +3733,7 @@ const CommunicationRoom = ({ user }) => {
         {/* Modal salle d'attente */}
         {showWaitingRoomModal && userRole === 'host' && <WaitingRoomModal />}
         
-        {/* ✅ DEBUG OVERLAY - visible seulement en dev */}
+        {/* ✅ Debug Overlay simplifié */}
         {process.env.NODE_ENV !== 'production' && (
           <DebugOverlay
             containerRef={videoContainerRef}
@@ -3764,7 +3749,6 @@ const CommunicationRoom = ({ user }) => {
   // ========================================
   // MODE LISTE DES SESSIONS (responsive complet)
   // ========================================
-  const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
 
   return (
     <div style={{ padding: '1rem', minHeight: 'calc(100vh - 80px)', boxSizing: 'border-box' }}>

@@ -1,5 +1,5 @@
 // communication/useVideoGridState.js
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useCallback } from 'react'; // ✅ AJOUT de useCallback
 
 const MOBILE_BP = 768;
 const TABLET_BP = 1024;
@@ -115,6 +115,7 @@ const useVideoGridState = ({
     flexDirection: isMobile ? 'column' : 'row',
   }), [isMobile]);
 
+  // ✅ Correction: useCallback doit être importé et utilisé correctement
   const chatPanelStyle = useCallback((isChatOpen) => ({
     background: 'rgba(15, 23, 42, 0.95)',
     borderLeft: !isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',

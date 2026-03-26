@@ -2882,7 +2882,9 @@ const CommunicationRoom = ({ user }) => {
           border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
           position: 'relative',
           width: '100%',
-          height: isFullscreen ? '100vh' : 'auto'
+          // ✅ FIX: 'auto' empêchait flex:1 de fonctionner sur les enfants (hauteur = 0)
+          // On donne une hauteur réelle : 100vh sur fullscreen, hauteur viewport calculée sinon
+          height: isFullscreen ? '100vh' : `calc(100vh - ${isMobile ? '60px' : '80px'})`
         }}
       >
         <style>{globalStyles}</style>
@@ -3250,18 +3252,26 @@ const CommunicationRoom = ({ user }) => {
 
         {/* Contenu principal avec vidéos et chat - STRUCTURE RESPONSIVE */}
         <div style={{ 
-          flex: 1, 
+          flex: 1,
+          minHeight: 0,       // ← indispensable dans une colonne flex pour que flex:1 fonctionne
           display: 'flex',
           overflow: 'hidden',
           background: '#1E293B',
           position: 'relative',
           flexDirection: isMobile ? 'column' : 'row'
         }}>
-          {/* ✅ FIX MOBILE: Container vidéo avec hauteur calculée réactivement */}
+          {/* ✅ FIX: Container vidéo en flex:1 — fonctionne car le parent a maintenant une hauteur réelle */}
           <div 
             ref={videoContainerRef}
             className={`${isChatOpen ? 'video-area-expanded' : 'video-area-full'}`}
-            style={videoContainerStyle}
+            style={{
+              flex: 1,
+              minHeight: 0,       // ← clé: sans ça flex:1 ne descend pas sous la taille intrinsèque
+              minWidth: 0,
+              position: 'relative',
+              overflow: 'hidden',
+              background: '#000',
+            }}
           >
             {/* ✅ FIX: TikTokVideoGrid toujours actif — plus de double système avec flash */}
             {gridConfig.mode === 'presenter' ? (

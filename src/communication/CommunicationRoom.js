@@ -1,4 +1,6 @@
 // communication/CommunicationRoom.js - VERSION PROFESSIONNELLE COMPLÈTE AVEC MANAGERS INTÉGRÉS
+// ✅ VERSION OPTIMISÉE POUR MOBILE - CHAT FERMÉ PAR DÉFAUT SUR MOBILE
+
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import io from 'socket.io-client';
@@ -51,13 +53,7 @@ const CommunicationRoom = ({ user }) => {
   const [newChatMessage, setNewChatMessage] = useState('');
   
   // États professionnels
-  const [isChatOpen, setIsChatOpen] = useState(() => {
-    // Sur mobile, le chat est fermé par défaut
-    if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      return false;
-    }
-    return true;
-  });
+  const [isChatOpen, setIsChatOpen] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [presenterId, setPresenterId] = useState(null);
   const [activeSpeaker, setActiveSpeaker] = useState(null);
@@ -71,12 +67,15 @@ const CommunicationRoom = ({ user }) => {
   const [showWaitingRoomModal, setShowWaitingRoomModal] = useState(false);
   const [userRole, setUserRole] = useState('participant');
   
-  // États debug
+  // ✅ NOUVEAUX ÉTATS DEBUG MOBILE
   const [debugLayoutInfo, setDebugLayoutInfo] = useState({ type: 'unknown', cols: 0, rows: 0 });
   const [debugContainerSize, setDebugContainerSize] = useState({ width: 0, height: 0 });
   const [debugParticipantsCount, setDebugParticipantsCount] = useState(0);
   const [debugIsMobile, setDebugIsMobile] = useState(false);
   const [debugActiveLayout, setDebugActiveLayout] = useState('grid');
+  
+  // ✅ ÉTATS POUR NOTIFICATIONS CHAT MOBILE
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   
   // Références
   const localVideoRef = useRef(null);
@@ -92,6 +91,8 @@ const CommunicationRoom = ({ user }) => {
   const fullscreenRef = useRef(null);
   const animationFrameRef = useRef(null);
   const videoContainerRef = useRef(null);
+  
+  // ✅ NOUVEAU REF DEBUG
   const debugVideoContainerRef = useRef(null);
 
   // Références managers
@@ -156,7 +157,9 @@ const CommunicationRoom = ({ user }) => {
     volume: 1.0
   }), []);
 
-  // Debug - Observer la taille du container vidéo
+  // ========================================
+  // DEBUG MOBILE - Observer la taille du container vidéo
+  // ========================================
   useEffect(() => {
     if (!debugVideoContainerRef.current) return;
     
@@ -166,6 +169,7 @@ const CommunicationRoom = ({ user }) => {
           width: debugVideoContainerRef.current.clientWidth,
           height: debugVideoContainerRef.current.clientHeight
         });
+        console.log('[Debug] Container size:', debugVideoContainerRef.current.clientWidth, 'x', debugVideoContainerRef.current.clientHeight);
       }
     };
     
@@ -187,24 +191,43 @@ const CommunicationRoom = ({ user }) => {
     const checkMobile = () => {
       const isMobileNow = window.innerWidth < 768;
       setDebugIsMobile(isMobileNow);
-      
-      // ✅ Sur mobile, fermer le chat automatiquement
-      if (isMobileNow && isInRoom) {
-        setIsChatOpen(false);
-      }
+      console.log('[Debug] isMobile:', isMobileNow, 'width:', window.innerWidth);
     };
     
     checkMobile();
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
-  }, [isInRoom]);
+  }, []);
 
   // Mettre à jour le layout actif pour debug
   useEffect(() => {
     setDebugActiveLayout(currentLayout);
   }, [currentLayout]);
 
+  // ✅ Fermer automatiquement le chat sur mobile en mode conférence
+  useEffect(() => {
+    const isMobile = window.innerWidth < 768;
+    if (isMobile && isInRoom) {
+      setIsChatOpen(false);
+    }
+  }, [isInRoom]);
+
+  // ✅ Suivi des messages non lus pour le badge
+  useEffect(() => {
+    if (isChatOpen) {
+      setUnreadMessagesCount(0);
+    } else {
+      // Ne compter que les messages des autres utilisateurs
+      const lastMessage = chatMessages[chatMessages.length - 1];
+      if (lastMessage && !lastMessage.isOwn && lastMessage.type === 'user') {
+        setUnreadMessagesCount(prev => prev + 1);
+      }
+    }
+  }, [chatMessages, isChatOpen]);
+
+  // ========================================
   // Initialisation des managers
+  // ========================================
   useEffect(() => {
     reconnectionManagerRef.current = new WebRTCReconnectionManager({
       maxReconnectAttempts: 5,
@@ -377,6 +400,7 @@ const CommunicationRoom = ({ user }) => {
   }, [user]);
 
   // Sync temps réel
+  const syncUserId = localStorage.getItem('userId');
   useCommunicationSync({
     autoConnect: !isInRoom,
     debug: false,
@@ -870,7 +894,8 @@ const CommunicationRoom = ({ user }) => {
           type: 'system',
           user: 'System',
           message: `${userName} a rejoint la session`,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
+          isOwn: false
         }]);
       });
 
@@ -935,7 +960,8 @@ const CommunicationRoom = ({ user }) => {
               type: 'system',
               user: 'System',
               message: `${userName} ${action}`,
-              timestamp: new Date().toISOString()
+              timestamp: new Date().toISOString(),
+              isOwn: false
             }]);
           }
           
@@ -1025,7 +1051,8 @@ const CommunicationRoom = ({ user }) => {
             type: 'system',
             user: 'System',
             message: `${userName} a quitté la session`,
-            timestamp: new Date().toISOString()
+            timestamp: new Date().toISOString(),
+            isOwn: false
           }]);
         }
       });
@@ -1566,6 +1593,12 @@ const CommunicationRoom = ({ user }) => {
       ...messageData
     });
 
+    // Ajouter le message localement immédiatement
+    setChatMessages(prev => [...prev, {
+      ...messageData,
+      isOwn: true
+    }]);
+    
     setNewChatMessage('');
   }, [newChatMessage, user]);
 
@@ -2448,14 +2481,14 @@ const CommunicationRoom = ({ user }) => {
       
       .chat-panel {
         width: 100%;
-        height: 40vh;
+        height: 45vh;
         border-left: none;
         border-top: 1px solid rgba(255,255,255,0.1);
         position: absolute;
         bottom: 0;
         left: 0;
         right: 0;
-        z-index: 1000;
+        z-index: 1001;
       }
       
       .presenter-main {
@@ -2803,6 +2836,7 @@ const CommunicationRoom = ({ user }) => {
   if (isInRoom && selectedSession) {
     const otherParticipants = Object.entries(participantsInfo).filter(([id]) => id !== presenterId);
     const presenterInfo = presenterId ? participantsInfo[presenterId] : null;
+    const isMobile = window.innerWidth < 768;
     
     return (
       <div 
@@ -3164,7 +3198,7 @@ const CommunicationRoom = ({ user }) => {
             >
               <i className={`fas fa-${isChatOpen ? 'comments' : 'comment-alt'}`}></i>
               {!isFullscreen && 'Chat'}
-              {!isChatOpen && window.innerWidth < 768 && chatMessages.length > 0 && (
+              {!isChatOpen && unreadMessagesCount > 0 && (
                 <span style={{
                   position: 'absolute',
                   top: '-5px',
@@ -3174,12 +3208,13 @@ const CommunicationRoom = ({ user }) => {
                   borderRadius: '50%',
                   background: '#EF4444',
                   color: 'white',
-                  fontSize: '10px',
+                  fontSize: '0.7rem',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center'
+                  justifyContent: 'center',
+                  animation: 'pulse 1s infinite'
                 }}>
-                  {chatMessages.length > 9 ? '9+' : chatMessages.length}
+                  {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
                 </span>
               )}
             </button>
@@ -3394,7 +3429,7 @@ const CommunicationRoom = ({ user }) => {
                     )}
                   </>
                 ) : (
-                  // ✅ Grille style TikTok Live AVEC DEBUG
+                  // Grille style TikTok Live AVEC DEBUG
                   <TikTokVideoGrid
                     participants={tikTokParticipants}
                     localParticipant={tikTokLocalParticipant}
@@ -3434,20 +3469,48 @@ const CommunicationRoom = ({ user }) => {
             display: 'flex',
             flexDirection: 'column',
             backdropFilter: 'blur(10px)',
-            transition: 'all 0.3s ease',
+            transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
             width: isChatOpen ? (window.innerWidth < 768 ? '100%' : window.innerWidth < 1024 ? '320px' : '380px') : '0',
-            height: window.innerWidth < 768 && isChatOpen ? '40vh' : 'auto',
+            height: window.innerWidth < 768 && isChatOpen ? '45vh' : 'auto',
             opacity: isChatOpen ? 1 : 0,
             position: window.innerWidth < 768 && isChatOpen ? 'absolute' : 'relative',
-            bottom: window.innerWidth < 768 && isChatOpen ? '80px' : 'auto',
-            zIndex: 1000
+            bottom: window.innerWidth < 768 && isChatOpen ? '0' : 'auto',
+            left: window.innerWidth < 768 && isChatOpen ? '0' : 'auto',
+            zIndex: 1001,
+            boxShadow: window.innerWidth < 768 && isChatOpen ? '0 -5px 20px rgba(0,0,0,0.3)' : 'none',
+            borderRadius: window.innerWidth < 768 && isChatOpen ? '16px 16px 0 0' : '0'
           }}>
             <div style={{
               display: 'flex',
               borderBottom: '1px solid rgba(255,255,255,0.1)',
               background: 'rgba(30, 41, 59, 0.8)',
-              flexShrink: 0
+              flexShrink: 0,
+              position: 'relative'
             }}>
+              {window.innerWidth < 768 && (
+                <button
+                  onClick={() => setIsChatOpen(false)}
+                  style={{
+                    position: 'absolute',
+                    right: '8px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'rgba(255,255,255,0.1)',
+                    border: 'none',
+                    color: 'white',
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    zIndex: 10
+                  }}
+                >
+                  <i className="fas fa-times"></i>
+                </button>
+              )}
               <button
                 onClick={() => setShowParticipantsList(false)}
                 style={{
@@ -3760,6 +3823,23 @@ const CommunicationRoom = ({ user }) => {
               )}
             </div>
           </div>
+          
+          {/* Overlay pour fermer le chat sur mobile */}
+          {isChatOpen && window.innerWidth < 768 && (
+            <div
+              onClick={() => setIsChatOpen(false)}
+              style={{
+                position: 'fixed',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                background: 'rgba(0,0,0,0.5)',
+                zIndex: 1000,
+                animation: 'fadeIn 0.3s ease-out'
+              }}
+            />
+          )}
         </div>
 
         {/* Contrôles */}
@@ -3797,9 +3877,67 @@ const CommunicationRoom = ({ user }) => {
         {/* Modal salle d'attente */}
         {showWaitingRoomModal && userRole === 'host' && <WaitingRoomModal />}
         
-        {/* ✅ DEBUG OVERLAY - Désactivé en production */}
+        {/* Bouton flottant pour ouvrir le chat sur mobile */}
+        {!isChatOpen && window.innerWidth < 768 && (
+          <button
+            onClick={() => {
+              setIsChatOpen(true);
+              setUnreadMessagesCount(0);
+            }}
+            style={{
+              position: 'fixed',
+              bottom: '90px',
+              right: '16px',
+              width: '56px',
+              height: '56px',
+              borderRadius: '50%',
+              background: 'linear-gradient(135deg, #3B82F6, #1D4ED8)',
+              border: 'none',
+              color: 'white',
+              fontSize: '1.5rem',
+              cursor: 'pointer',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+              zIndex: 1000,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              transition: 'all 0.3s ease'
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'scale(1.1)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'scale(1)';
+            }}
+          >
+            <i className="fas fa-comment-dots"></i>
+            {unreadMessagesCount > 0 && (
+              <span style={{
+                position: 'absolute',
+                top: '-5px',
+                right: '-5px',
+                width: '22px',
+                height: '22px',
+                borderRadius: '50%',
+                background: '#EF4444',
+                color: 'white',
+                fontSize: '0.7rem',
+                fontWeight: 'bold',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: '2px solid white',
+                animation: 'pulse 1s infinite'
+              }}>
+                {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
+              </span>
+            )}
+          </button>
+        )}
+        
+        {/* DEBUG OVERLAY - Visible sur mobile */}
         <DebugOverlay
-          enabled={process.env.NODE_ENV === 'development'}
+          enabled={false}
           layoutInfo={debugLayoutInfo}
           containerSize={debugContainerSize}
           participantsCount={debugParticipantsCount}

@@ -10,7 +10,7 @@ import ActiveSpeakerDetector from './ActiveSpeakerDetector';
 import VideoLayoutManager from './VideoLayoutManager';
 import useCommunicationSync from './useCommunicationSync';
 import MeetingRoom from './MeetingRoom';
-import DebugOverlay from './DebugOverlay';  // ✅ NOUVEAU IMPORT
+import DebugOverlay from './DebugOverlay';
 import { API_BASE_URL, SOCKET_URL } from '../config';
 
 const CommunicationRoom = ({ user }) => {
@@ -2809,7 +2809,7 @@ const CommunicationRoom = ({ user }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
-          minHeight: '85vh',
+          minHeight: '100vh',  // ✅ MODIFIÉ: de '85vh' à '100vh' pour prendre tout l'écran
           backgroundColor: '#0F172A',
           borderRadius: isFullscreen ? '0' : '20px',
           overflow: 'hidden',
@@ -2819,7 +2819,7 @@ const CommunicationRoom = ({ user }) => {
           border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
           position: 'relative',
           width: '100%',
-          height: isFullscreen ? '100vh' : 'auto'
+          height: isFullscreen ? '100vh' : '100%'  // ✅ MODIFIÉ: de 'auto' à '100%'
         }}
       >
         <style>{globalStyles}</style>

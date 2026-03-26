@@ -52,8 +52,13 @@ const CommunicationRoom = ({ user }) => {
   const [chatMessages, setChatMessages] = useState([]);
   const [newChatMessage, setNewChatMessage] = useState('');
   
-  // États professionnels
-  const [isChatOpen, setIsChatOpen] = useState(true);
+  // États professionnels - ✅ CHAT FERMÉ PAR DÉFAUT SUR MOBILE
+  const [isChatOpen, setIsChatOpen] = useState(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      return false;
+    }
+    return true;
+  });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [presenterId, setPresenterId] = useState(null);
   const [activeSpeaker, setActiveSpeaker] = useState(null);
@@ -67,14 +72,14 @@ const CommunicationRoom = ({ user }) => {
   const [showWaitingRoomModal, setShowWaitingRoomModal] = useState(false);
   const [userRole, setUserRole] = useState('participant');
   
-  // ✅ NOUVEAUX ÉTATS DEBUG MOBILE
+  // États debug
   const [debugLayoutInfo, setDebugLayoutInfo] = useState({ type: 'unknown', cols: 0, rows: 0 });
   const [debugContainerSize, setDebugContainerSize] = useState({ width: 0, height: 0 });
   const [debugParticipantsCount, setDebugParticipantsCount] = useState(0);
   const [debugIsMobile, setDebugIsMobile] = useState(false);
   const [debugActiveLayout, setDebugActiveLayout] = useState('grid');
   
-  // ✅ ÉTATS POUR NOTIFICATIONS CHAT MOBILE
+  // États pour notifications chat mobile
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   
   // Références
@@ -91,8 +96,6 @@ const CommunicationRoom = ({ user }) => {
   const fullscreenRef = useRef(null);
   const animationFrameRef = useRef(null);
   const videoContainerRef = useRef(null);
-  
-  // ✅ NOUVEAU REF DEBUG
   const debugVideoContainerRef = useRef(null);
 
   // Références managers
@@ -158,7 +161,7 @@ const CommunicationRoom = ({ user }) => {
   }), []);
 
   // ========================================
-  // DEBUG MOBILE - Observer la taille du container vidéo
+  // DEBUG MOBILE
   // ========================================
   useEffect(() => {
     if (!debugVideoContainerRef.current) return;
@@ -169,55 +172,63 @@ const CommunicationRoom = ({ user }) => {
           width: debugVideoContainerRef.current.clientWidth,
           height: debugVideoContainerRef.current.clientHeight
         });
-        console.log('[Debug] Container size:', debugVideoContainerRef.current.clientWidth, 'x', debugVideoContainerRef.current.clientHeight);
       }
     };
     
     updateSize();
-    
     const observer = new ResizeObserver(updateSize);
     observer.observe(debugVideoContainerRef.current);
-    
     return () => observer.disconnect();
   }, [isInRoom]);
 
-  // Mettre à jour le nombre de participants pour debug
   useEffect(() => {
     setDebugParticipantsCount(Object.keys(participantsInfo).length);
   }, [participantsInfo]);
 
-  // Détecter le mode mobile pour debug
   useEffect(() => {
     const checkMobile = () => {
       const isMobileNow = window.innerWidth < 768;
       setDebugIsMobile(isMobileNow);
-      console.log('[Debug] isMobile:', isMobileNow, 'width:', window.innerWidth);
     };
-    
     checkMobile();
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  // Mettre à jour le layout actif pour debug
   useEffect(() => {
     setDebugActiveLayout(currentLayout);
   }, [currentLayout]);
 
-  // ✅ Fermer automatiquement le chat sur mobile en mode conférence
+  // ========================================
+  // ✅ GESTION DU CHAT SUR MOBILE
+  // ========================================
+  
+  // Effet 1: Fermer le chat quand on entre dans la salle sur mobile
   useEffect(() => {
     const isMobile = window.innerWidth < 768;
     if (isMobile && isInRoom) {
       setIsChatOpen(false);
     }
   }, [isInRoom]);
-
-  // ✅ Suivi des messages non lus pour le badge
+  
+  // Effet 2: Surveiller les changements de taille d'écran
+  useEffect(() => {
+    const handleResize = () => {
+      const isMobile = window.innerWidth < 768;
+      if (isMobile && isInRoom) {
+        setIsChatOpen(false);
+      }
+    };
+    
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [isInRoom]);
+  
+  // Effet 3: Gérer les notifications de messages non lus
   useEffect(() => {
     if (isChatOpen) {
       setUnreadMessagesCount(0);
     } else {
-      // Ne compter que les messages des autres utilisateurs
       const lastMessage = chatMessages[chatMessages.length - 1];
       if (lastMessage && !lastMessage.isOwn && lastMessage.type === 'user') {
         setUnreadMessagesCount(prev => prev + 1);
@@ -1593,7 +1604,6 @@ const CommunicationRoom = ({ user }) => {
       ...messageData
     });
 
-    // Ajouter le message localement immédiatement
     setChatMessages(prev => [...prev, {
       ...messageData,
       isOwn: true

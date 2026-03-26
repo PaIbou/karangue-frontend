@@ -2894,7 +2894,6 @@ const CommunicationRoom = ({ user }) => {
               : `calc(100vh - 80px)`,
           zIndex: isMobile ? 9999 : 'auto',
         }}
-        }}
       >
         <style>{globalStyles}</style>
         

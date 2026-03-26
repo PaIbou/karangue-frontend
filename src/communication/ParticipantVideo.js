@@ -222,9 +222,12 @@ const ParticipantVideo = ({
         ref={effectiveVideoRef}
         autoPlay
         playsInline
-        muted={isLocal} // toujours muted en local (écho)
+        muted={isLocal}
         style={{
-          width: '100%', height: '100%', objectFit: 'cover',
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          objectPosition: 'center',  // ✅ AJOUTÉ : centrage parfait du visage (style TikTok)
           transform: isLocal && !isScreenSharing ? 'scaleX(-1)' : 'none',
         }}
       />

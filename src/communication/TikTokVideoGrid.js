@@ -1,9 +1,82 @@
 // communication/TikTokVideoGrid.js
-// VERSION FINALE CORRIGÉE - MOBILE FIXED ✅
+// VERSION TIKTOK LIVE STYLE - Ratio contrôlé + centrage parfait
 
 import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 
-// ─── Styles CSS ──────────────────────────────────────────────────────────────
+// ─── Détection mobile (SSR-safe) ─────────────────────────────────────────────
+const getIsMobile = () =>
+  typeof window !== 'undefined' && window.innerWidth < 768;
+
+const getIsTablet = () =>
+  typeof window !== 'undefined' &&
+  window.innerWidth >= 768 &&
+  window.innerWidth < 1024;
+
+// ─── Calcul du layout avec contrôle de ratio TIKTOK STYLE ────────────────────
+const computeTikTokLayout = (count, containerHeight, isMobile, isTablet) => {
+  // ✅ TIKTOK FIX: Si la hauteur est trop faible, on force 1 colonne
+  const MIN_HEIGHT_FOR_2_COLUMNS = 400;
+  const canFit2Columns = containerHeight >= MIN_HEIGHT_FOR_2_COLUMNS;
+  
+  let result;
+  
+  if (count <= 0) {
+    result = { type: 'empty' };
+  }
+  // ✅ CORRECTION TIKTOK STYLE : 2 participants avec hauteur suffisante
+  else if (isMobile) {
+    console.log(`[TikTokGrid] Mobile - count: ${count}, height: ${containerHeight}px`);
+    
+    if (count === 1) {
+      result = { type: 'single', aspectRatio: '9/16' };
+    } 
+    else if (count === 2 && canFit2Columns) {
+      // ✅ TIKTOK STYLE: 2 colonnes avec ratio contrôlé
+      result = { 
+        type: 'symmetric', 
+        cols: 2, 
+        rows: 1,
+        aspectRatio: '9/16',
+        useDynamicHeight: true
+      };
+      console.log(`[TikTokGrid] ✅ 2 participants → 2 colonnes (hauteur ${containerHeight}px >= 400px)`);
+    }
+    else if (count === 2 && !canFit2Columns) {
+      // Fallback: 1 colonne si hauteur insuffisante
+      result = { type: 'mobile-stack', columns: 1, aspectRatio: '9/16' };
+      console.log(`[TikTokGrid] ⚠️ Hauteur trop faible → 1 colonne`);
+    }
+    else if (count <= 4) {
+      result = { type: 'mobile-stack', columns: 1, aspectRatio: '9/16' };
+    }
+    else {
+      result = { type: 'mobile-stack', columns: 2, aspectRatio: '9/16' };
+    }
+  }
+  // Tablet : 2 colonnes max
+  else if (isTablet) {
+    if (count === 1) result = { type: 'single', aspectRatio: '9/16' };
+    else if (count === 2) result = { type: 'symmetric', cols: 2, rows: 1, aspectRatio: '9/16' };
+    else if (count <= 4) result = { type: 'symmetric', cols: 2, rows: 2, aspectRatio: '9/16' };
+    else result = { type: 'symmetric', cols: 2, rows: Math.ceil(count / 2), aspectRatio: '9/16' };
+  }
+  // Desktop
+  else {
+    switch (count) {
+      case 1: result = { type: 'single', aspectRatio: '16/9' }; break;
+      case 2: result = { type: 'symmetric', cols: 2, rows: 1, aspectRatio: '16/9' }; break;
+      case 3: result = { type: 'featured-plus-stack', featuredIndex: 0, stackCount: 2, aspectRatio: '16/9' }; break;
+      case 4: result = { type: 'symmetric', cols: 2, rows: 2, aspectRatio: '16/9' }; break;
+      case 5: result = { type: 'featured-plus-grid', featuredIndex: 0, gridCols: 2, gridRows: 2, aspectRatio: '16/9' }; break;
+      case 6: result = { type: 'symmetric', cols: 3, rows: 2, aspectRatio: '16/9' }; break;
+      default: result = { type: 'symmetric', cols: 3, rows: Math.ceil(count / 3), aspectRatio: '16/9' };
+    }
+  }
+  
+  return result;
+};
+
+// ─── Styles CSS TIKTOK STYLE ─────────────────────────────────────────────────
 const GRID_STYLES = `
   .tktk-grid-root {
     position: absolute;
@@ -14,12 +87,22 @@ const GRID_STYLES = `
     overflow: hidden;
     box-sizing: border-box;
   }
-  .tktk-single { width: 100%; height: 100%; }
+  .tktk-single {
+    width: 100%;
+    height: 100%;
+  }
   .tktk-symmetric {
     display: grid;
     width: 100%;
     height: 100%;
     gap: 2px;
+  }
+  /* ✅ TIKTOK STYLE: Hauteur dynamique pour les vidéos */
+  .tktk-symmetric-dynamic {
+    display: grid;
+    width: 100%;
+    gap: 2px;
+    align-items: center;
   }
   .tktk-featured-stack {
     display: flex;
@@ -72,6 +155,7 @@ const GRID_STYLES = `
     height: 100%;
     gap: 2px;
   }
+  /* ✅ TIKTOK STYLE: Container vidéo avec ratio contrôlé */
   .tktk-cell {
     position: relative;
     overflow: hidden;
@@ -79,10 +163,25 @@ const GRID_STYLES = `
     min-height: 0;
     min-width: 0;
   }
+  /* ✅ TIKTOK STYLE: Ratio 9:16 pour mobile */
+  .tktk-cell-portrait {
+    aspect-ratio: 9 / 16;
+  }
+  /* ✅ TIKTOK STYLE: Ratio 16:9 pour desktop */
+  .tktk-cell-landscape {
+    aspect-ratio: 16 / 9;
+  }
   .tktk-cell.tktk-speaking {
     outline: 2px solid #22c55e;
     outline-offset: -2px;
     z-index: 1;
+  }
+  /* ✅ TIKTOK STYLE: Vidéo parfaitement centrée */
+  .tktk-video-element {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
   }
 `;
 
@@ -96,79 +195,7 @@ const injectStyles = () => {
   stylesInjected = true;
 };
 
-// ─── Calcul du layout AVEC LOGS ET CORRECTION MOBILE ─────────────────────────
-const computeTikTokLayout = (count, containerWidth, onLayoutCalculated = null) => {
-  // ✅ FIX 1: Détection mobile basée sur la taille RÉELLE du container
-  const isMobile = containerWidth < 768;
-  const isTablet = containerWidth >= 768 && containerWidth < 1024;
-  
-  let result;
-  
-  if (count <= 0) {
-    result = { type: 'empty' };
-  }
-  // ✅ FIX 2: Logique mobile corrigée
-  else if (isMobile) {
-    if (count === 1) {
-      result = { type: 'single' };
-    } 
-    else if (count === 2) {
-      result = { type: 'symmetric', cols: 2, rows: 1 };
-    }
-    // ✅ CORRECTION CRITIQUE: 3-4 participants = 2×2 grid (pas de stack vertical)
-    else if (count === 3 || count === 4) {
-      result = { type: 'symmetric', cols: 2, rows: 2 };
-    }
-    else if (count <= 6) {
-      result = { type: 'symmetric', cols: 2, rows: Math.ceil(count / 2) };
-    }
-    else {
-      result = { type: 'symmetric', cols: 3, rows: Math.ceil(count / 3) };
-    }
-  }
-  // Tablet : 2 colonnes max
-  else if (isTablet) {
-    if (count === 1) result = { type: 'single' };
-    else if (count === 2) result = { type: 'symmetric', cols: 2, rows: 1 };
-    else if (count <= 4) result = { type: 'symmetric', cols: 2, rows: 2 };
-    else result = { type: 'symmetric', cols: 2, rows: Math.ceil(count / 2) };
-  }
-  // Desktop : logique TikTok
-  else {
-    switch (count) {
-      case 1: result = { type: 'single' }; break;
-      case 2: result = { type: 'symmetric', cols: 2, rows: 1 }; break;
-      case 3: result = { type: 'featured-plus-stack', featuredIndex: 0, stackCount: 2 }; break;
-      case 4: result = { type: 'symmetric', cols: 2, rows: 2 }; break;
-      case 5: result = { type: 'featured-plus-grid', featuredIndex: 0, gridCols: 2, gridRows: 2 }; break;
-      case 6: result = { type: 'symmetric', cols: 3, rows: 2 }; break;
-      case 7: result = { type: 'grid-with-remainder', mainCols: 3, mainRows: 2, remainder: 1 }; break;
-      case 8: result = { type: 'grid-with-remainder', mainCols: 3, mainRows: 2, remainder: 2 }; break;
-      case 9: result = { type: 'symmetric', cols: 3, rows: 3 }; break;
-      default: result = { type: 'symmetric', cols: 3, rows: Math.ceil(count / 3) };
-    }
-  }
-  
-  // Ajouter les métadonnées utiles pour le debug
-  const finalResult = { 
-    ...result, 
-    count, 
-    containerWidth,
-    isMobile, 
-    isTablet,
-    cols: result.cols || (result.type === 'symmetric' ? result.cols : null),
-    rows: result.rows || (result.type === 'symmetric' ? result.rows : null)
-  };
-  
-  // Appeler le callback de log si fourni
-  if (onLayoutCalculated) {
-    onLayoutCalculated(finalResult);
-  }
-  
-  return finalResult;
-};
-
-// ─── Composant principal AVEC RESIZE OBSERVER ─────────────────────────────────
+// ─── Composant principal TIKTOK STYLE ────────────────────────────────────────
 const TikTokVideoGrid = ({
   participants = [],
   localParticipant = null,
@@ -179,30 +206,41 @@ const TikTokVideoGrid = ({
 }) => {
   injectStyles();
 
-  // ✅ FIX 3: State réactif pour la taille du container
+  const [isMobile, setIsMobile] = useState(getIsMobile);
+  const [isTablet, setIsTablet] = useState(getIsTablet);
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const containerRef = useRef(null);
-  const [containerWidth, setContainerWidth] = useState(0);
-  const [containerHeight, setContainerHeight] = useState(0);
 
-  // ✅ FIX 4: ResizeObserver pour détecter la taille RÉELLE du container
+  // Observer la taille du container (clé pour le calcul TikTok style)
   useEffect(() => {
     if (!containerRef.current) return;
-
+    
     const updateSize = () => {
       if (containerRef.current) {
-        setContainerWidth(containerRef.current.clientWidth);
-        setContainerHeight(containerRef.current.clientHeight);
+        const newSize = {
+          width: containerRef.current.clientWidth,
+          height: containerRef.current.clientHeight
+        };
+        setContainerSize(newSize);
+        console.log('[TikTokGrid] Container size:', newSize.width, 'x', newSize.height);
       }
     };
-
-    // Mesure initiale
+    
     updateSize();
-
-    // Observer les changements de taille
+    
     const observer = new ResizeObserver(updateSize);
     observer.observe(containerRef.current);
-
+    
     return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => {
+      setIsMobile(getIsMobile());
+      setIsTablet(getIsTablet());
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, []);
 
   const allParticipants = useMemo(() => {
@@ -214,34 +252,37 @@ const TikTokVideoGrid = ({
 
   const count = allParticipants.length;
 
-  // Layout avec callback pour logs (basé sur la taille RÉELLE du container)
+  // Layout avec la hauteur du container pour le calcul TikTok style
   const layout = useMemo(
-    () => computeTikTokLayout(count, containerWidth, onLayoutCalculated),
-    [count, containerWidth, onLayoutCalculated]
+    () => computeTikTokLayout(count, containerSize.height, isMobile, isTablet),
+    [count, containerSize.height, isMobile, isTablet]
   );
 
-  // Log au montage et quand le layout change
+  // Callback pour debug
   useEffect(() => {
-    console.log('[TikTokGrid] Container size:', containerWidth, 'x', containerHeight);
-    console.log('[TikTokGrid] Layout final:', layout);
-  }, [containerWidth, containerHeight, layout]);
+    if (onLayoutCalculated) {
+      onLayoutCalculated({ ...layout, count, containerHeight: containerSize.height });
+    }
+  }, [layout, count, containerSize.height, onLayoutCalculated]);
 
+  // ✅ TIKTOK STYLE: Rendu d'une cellule avec ratio contrôlé
   const renderCell = useCallback(
     (participant, extraStyle = {}, key) => {
       if (!participant) return null;
       const isSpeaking = activeSpeaker === participant.id;
+      const aspectClass = layout.aspectRatio === '9/16' ? 'tktk-cell-portrait' : 'tktk-cell-landscape';
 
       return (
         <div
           key={key ?? participant.id}
-          className={`tktk-cell${isSpeaking ? ' tktk-speaking' : ''}`}
+          className={`tktk-cell ${aspectClass} ${isSpeaking ? 'tktk-speaking' : ''}`}
           style={extraStyle}
         >
           {renderParticipant(participant, { width: '100%', height: '100%' })}
         </div>
       );
     },
-    [activeSpeaker, renderParticipant]
+    [activeSpeaker, layout.aspectRatio, renderParticipant]
   );
 
   // ── Rendu selon le layout ──────────────────────────────────────────────────
@@ -265,9 +306,30 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // --- Symmetric grid ---
+  // --- Symmetric grid (TIKTOK STYLE avec hauteur dynamique si besoin) ---
   if (layout.type === 'symmetric') {
-    const { cols, rows } = layout;
+    const { cols, rows, useDynamicHeight } = layout;
+    console.log('[TikTokGrid] Rendering symmetric grid:', cols, 'x', rows, 'dynamicHeight:', useDynamicHeight);
+    
+    // ✅ TIKTOK STYLE: Si hauteur dynamique, on laisse les vidéos prendre la hauteur naturelle
+    if (useDynamicHeight) {
+      return (
+        <div ref={containerRef} className="tktk-grid-root">
+          <div
+            className="tktk-symmetric-dynamic"
+            style={{
+              gridTemplateColumns: `repeat(${cols}, 1fr)`,
+              gap: '2px',
+              height: 'auto',
+              alignItems: 'center'
+            }}
+          >
+            {allParticipants.slice(0, cols * rows).map((p) => renderCell(p))}
+          </div>
+        </div>
+      );
+    }
+    
     return (
       <div ref={containerRef} className="tktk-grid-root">
         <div
@@ -370,20 +432,27 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // --- Fallback: mobile-stack (pour les cas restants) ---
-  return (
-    <div ref={containerRef} className="tktk-grid-root">
-      <div
-        className="tktk-mobile-stack"
-        style={{
-          gridTemplateColumns: `repeat(${containerWidth < 500 ? 1 : 2}, 1fr)`,
-          gridTemplateRows: `repeat(${Math.ceil(allParticipants.length / (containerWidth < 500 ? 1 : 2))}, 1fr)`,
-        }}
-      >
-        {allParticipants.map((p) => renderCell(p))}
+  // --- Mobile stack ---
+  if (layout.type === 'mobile-stack') {
+    const { columns } = layout;
+    return (
+      <div ref={containerRef} className="tktk-grid-root">
+        <div
+          className="tktk-mobile-stack"
+          style={{
+            gridTemplateColumns: `repeat(${columns}, 1fr)`,
+            gridTemplateRows: columns === 1
+              ? `repeat(${allParticipants.length}, 1fr)`
+              : `repeat(${Math.ceil(allParticipants.length / 2)}, 1fr)`,
+          }}
+        >
+          {allParticipants.map((p) => renderCell(p))}
+        </div>
       </div>
-    </div>
-  );
+    );
+  }
+
+  return null;
 };
 
 export default TikTokVideoGrid;

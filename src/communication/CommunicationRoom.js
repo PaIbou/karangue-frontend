@@ -1,4 +1,4 @@
-// communication/CommunicationRoom.js - VERSION PROFESSIONNELLE ULTIME AVEC SUPPORT MOBILE PERFECTIONNÉ
+// communication/CommunicationRoom.js - VERSION PROFESSIONNELLE COMPLÈTE AVEC MANAGERS INTÉGRÉS
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import io from 'socket.io-client';
@@ -65,20 +65,13 @@ const CommunicationRoom = ({ user }) => {
   const [showWaitingRoomModal, setShowWaitingRoomModal] = useState(false);
   const [userRole, setUserRole] = useState('participant');
   
-  // États mobile améliorés
-  const [isMobile, setIsMobile] = useState(false);
-  const [isMobileChatOpen, setIsMobileChatOpen] = useState(false);
-  const [isMobileParticipantsOpen, setIsMobileParticipantsOpen] = useState(false);
-  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
-  const [isChatClosing, setIsChatClosing] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-  const [dragStartY, setDragStartY] = useState(0);
-  
   // États debug
   const [debugLayoutInfo, setDebugLayoutInfo] = useState({ type: 'unknown', cols: 0, rows: 0 });
   const [debugContainerSize, setDebugContainerSize] = useState({ width: 0, height: 0 });
   const [debugParticipantsCount, setDebugParticipantsCount] = useState(0);
+  const [debugIsMobile, setDebugIsMobile] = useState(false);
   const [debugActiveLayout, setDebugActiveLayout] = useState('grid');
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   
   // Références
   const localVideoRef = useRef(null);
@@ -88,7 +81,6 @@ const CommunicationRoom = ({ user }) => {
   const reconnectAttemptsRef = useRef(0);
   const connectionMonitorRef = useRef(null);
   const chatContainerRef = useRef(null);
-  const chatPanelRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const recordedChunksRef = useRef([]);
   const audioAnalysersRef = useRef({});
@@ -96,8 +88,6 @@ const CommunicationRoom = ({ user }) => {
   const animationFrameRef = useRef(null);
   const videoContainerRef = useRef(null);
   const debugVideoContainerRef = useRef(null);
-  const touchStartRef = useRef({ x: 0, y: 0 });
-  const touchMoveRef = useRef({ x: 0, y: 0 });
 
   // Références managers
   const reconnectionManagerRef = useRef(null);
@@ -161,28 +151,13 @@ const CommunicationRoom = ({ user }) => {
     volume: 1.0
   }), []);
 
-  // ✅ DÉTECTION MOBILE AVEC LISTENER RESIZE
-  useEffect(() => {
-    const checkMobile = () => {
-      const mobile = window.innerWidth < 768;
-      setIsMobile(mobile);
-      if (mobile) {
-        // Sur mobile, fermer les panneaux par défaut pour maximiser l'espace vidéo
-        setIsChatOpen(false);
-        setIsMobileChatOpen(false);
-        setIsMobileParticipantsOpen(false);
-      } else {
-        // Sur desktop, rouvrir le chat
-        setIsChatOpen(true);
-      }
-    };
-    
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
+  // Détection mobile
+  const isMobile = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth < 768;
   }, []);
 
-  // ✅ GESTION DES MESSAGES NON LUS
+  // Mettre à jour les messages non lus
   useEffect(() => {
     if (!isChatOpen && chatMessages.length > 0) {
       const unread = chatMessages.filter(m => !m.isOwn && m.type !== 'system').length;
@@ -191,66 +166,6 @@ const CommunicationRoom = ({ user }) => {
       setUnreadMessagesCount(0);
     }
   }, [chatMessages, isChatOpen]);
-
-  // ✅ SWIPE POUR FERMER LE CHAT SUR MOBILE
-  useEffect(() => {
-    if (!isMobile || !chatPanelRef.current) return;
-    
-    const chatElement = chatPanelRef.current;
-    let startY = 0;
-    let startHeight = 0;
-    
-    const handleTouchStart = (e) => {
-      if (!isChatOpen) return;
-      startY = e.touches[0].clientY;
-      startHeight = chatElement.offsetHeight;
-      setIsDragging(true);
-    };
-    
-    const handleTouchMove = (e) => {
-      if (!isDragging || !isChatOpen) return;
-      
-      const currentY = e.touches[0].clientY;
-      const deltaY = currentY - startY;
-      
-      if (deltaY > 0) {
-        // Glisser vers le bas pour fermer
-        const newHeight = Math.max(100, startHeight - deltaY);
-        chatElement.style.height = `${newHeight}px`;
-        
-        if (deltaY > 100) {
-          setIsChatClosing(true);
-        }
-      }
-    };
-    
-    const handleTouchEnd = () => {
-      setIsDragging(false);
-      
-      if (isChatClosing) {
-        setIsChatOpen(false);
-        setIsChatClosing(false);
-        setTimeout(() => {
-          if (chatElement) {
-            chatElement.style.height = '';
-          }
-        }, 300);
-      } else {
-        // Réinitialiser la hauteur
-        chatElement.style.height = '';
-      }
-    };
-    
-    chatElement.addEventListener('touchstart', handleTouchStart);
-    chatElement.addEventListener('touchmove', handleTouchMove);
-    chatElement.addEventListener('touchend', handleTouchEnd);
-    
-    return () => {
-      chatElement.removeEventListener('touchstart', handleTouchStart);
-      chatElement.removeEventListener('touchmove', handleTouchMove);
-      chatElement.removeEventListener('touchend', handleTouchEnd);
-    };
-  }, [isMobile, isChatOpen, isDragging, isChatClosing]);
 
   // Observer la taille du container vidéo
   useEffect(() => {
@@ -266,8 +181,10 @@ const CommunicationRoom = ({ user }) => {
     };
     
     updateSize();
+    
     const observer = new ResizeObserver(updateSize);
     observer.observe(debugVideoContainerRef.current);
+    
     return () => observer.disconnect();
   }, [isInRoom]);
 
@@ -275,6 +192,18 @@ const CommunicationRoom = ({ user }) => {
   useEffect(() => {
     setDebugParticipantsCount(Object.keys(participantsInfo).length);
   }, [participantsInfo]);
+
+  // Détecter le mode mobile
+  useEffect(() => {
+    const checkMobile = () => {
+      const isMobileNow = window.innerWidth < 768;
+      setDebugIsMobile(isMobileNow);
+    };
+    
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
 
   // Mettre à jour le layout actif
   useEffect(() => {
@@ -439,6 +368,7 @@ const CommunicationRoom = ({ user }) => {
   }, [user]);
 
   // Sync temps réel
+  const syncUserId = localStorage.getItem('userId');
   useCommunicationSync({
     autoConnect: !isInRoom,
     debug: false,
@@ -493,10 +423,10 @@ const CommunicationRoom = ({ user }) => {
   }, [message]);
 
   useEffect(() => {
-    if (chatContainerRef.current && !isMobile) {
+    if (chatContainerRef.current) {
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
     }
-  }, [chatMessages, isMobile]);
+  }, [chatMessages]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -1755,10 +1685,6 @@ const CommunicationRoom = ({ user }) => {
     cleanup();
     setIsInRoom(false);
     setIsReconnecting(false);
-    // Fermer les overlays mobiles
-    setIsMobileChatOpen(false);
-    setIsMobileParticipantsOpen(false);
-    setIsChatOpen(false);
     
     const sessionToLeave = currentSessionRef.current || selectedSession;
     
@@ -1974,7 +1900,7 @@ const CommunicationRoom = ({ user }) => {
     }
   }, [participantCount, presenterId]);
 
-  // Styles CSS globaux avec animations mobile améliorées
+  // Styles CSS globaux
   const globalStyles = `
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(10px); }
@@ -1984,16 +1910,6 @@ const CommunicationRoom = ({ user }) => {
     @keyframes slideIn {
       from { transform: translateX(-20px); opacity: 0; }
       to { transform: translateX(0); opacity: 1; }
-    }
-    
-    @keyframes slideUp {
-      from { transform: translateY(100%); opacity: 0; }
-      to { transform: translateY(0); opacity: 1; }
-    }
-    
-    @keyframes slideDown {
-      from { transform: translateY(0); opacity: 1; }
-      to { transform: translateY(100%); opacity: 0; }
     }
     
     @keyframes pulse {
@@ -2013,9 +1929,9 @@ const CommunicationRoom = ({ user }) => {
       100% { transform: translateY(0); }
     }
     
-    @keyframes notificationBounce {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.2); }
+    @keyframes slideUp {
+      from { transform: translateY(100%); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
     }
     
     .video-grid {
@@ -2510,108 +2426,6 @@ const CommunicationRoom = ({ user }) => {
       box-shadow: 0 8px 20px rgba(0,0,0,0.15);
     }
     
-    /* ===== BOUTONS MOBILE OPTIMISÉS ===== */
-    .floating-chat-button {
-      position: fixed;
-      bottom: 80px;
-      right: 16px;
-      width: 56px;
-      height: 56px;
-      border-radius: 28px;
-      background: linear-gradient(135deg, #3B82F6, #1D4ED8);
-      border: none;
-      color: white;
-      font-size: 1.5rem;
-      cursor: pointer;
-      box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
-      z-index: 999;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
-    }
-    
-    .floating-chat-button:active {
-      transform: scale(0.95);
-    }
-    
-    .floating-chat-button.has-unread {
-      animation: notificationBounce 0.5s ease-in-out;
-    }
-    
-    .chat-badge {
-      position: absolute;
-      top: -4px;
-      right: -4px;
-      min-width: 20px;
-      height: 20px;
-      border-radius: 10px;
-      background: #EF4444;
-      color: white;
-      font-size: 10px;
-      font-weight: bold;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0 5px;
-    }
-    
-    .close-chat-button {
-      background: rgba(255,255,255,0.1);
-      border: none;
-      border-radius: 8px;
-      color: white;
-      width: 36px;
-      height: 36px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      margin-right: 0.5rem;
-      font-size: 1rem;
-      transition: background 0.2s ease;
-    }
-    
-    .close-chat-button:active {
-      background: rgba(255,255,255,0.2);
-    }
-    
-    .chat-drag-handle {
-      width: 48px;
-      height: 4px;
-      background: rgba(255,255,255,0.3);
-      border-radius: 2px;
-      margin: 8px auto;
-      cursor: grab;
-    }
-    
-    .chat-drag-handle:active {
-      cursor: grabbing;
-    }
-    
-    .unread-notification {
-      position: fixed;
-      bottom: 140px;
-      right: 16px;
-      background: linear-gradient(135deg, #EF4444, #DC2626);
-      color: white;
-      border-radius: 20px;
-      padding: 8px 16px;
-      font-size: 12px;
-      font-weight: 600;
-      z-index: 998;
-      animation: slideUp 0.3s ease-out;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      cursor: pointer;
-    }
-    
-    .unread-notification:active {
-      transform: scale(0.98);
-    }
-    
     /* ===== RESPONSIVE MOBILE ===== */
     @media (max-width: 768px) {
       .video-grid {
@@ -2633,15 +2447,12 @@ const CommunicationRoom = ({ user }) => {
         width: 100%;
         border-radius: 12px 12px 0 0 !important;
         animation: slideUp 0.3s ease-out;
-        position: fixed !important;
-        bottom: 70px !important;
-        left: 0 !important;
-        right: 0 !important;
-        max-height: 60vh;
-        z-index: 1000;
       }
       
       .chat-panel-collapsed {
+        width: 0;
+        overflow: hidden;
+        opacity: 0;
         display: none;
       }
       
@@ -2678,6 +2489,66 @@ const CommunicationRoom = ({ user }) => {
       .controls-container {
         padding: 0.75rem !important;
         gap: 0.5rem !important;
+      }
+      
+      /* Bouton chat flottant */
+      .floating-chat-button {
+        position: fixed;
+        bottom: 80px;
+        right: 16px;
+        width: 56px;
+        height: 56px;
+        border-radius: 28px;
+        background: linear-gradient(135deg, #3B82F6, #1D4ED8);
+        border: none;
+        color: white;
+        font-size: 1.5rem;
+        cursor: pointer;
+        box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
+        z-index: 999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 0.2s ease;
+      }
+      
+      .floating-chat-button:active {
+        transform: scale(0.95);
+      }
+      
+      .chat-badge {
+        position: absolute;
+        top: -4px;
+        right: -4px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: #EF4444;
+        color: white;
+        font-size: 10px;
+        font-weight: bold;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      
+      .close-chat-button {
+        background: rgba(255,255,255,0.1);
+        border: none;
+        border-radius: 8px;
+        color: white;
+        width: 36px;
+        height: 36px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        margin-right: 0.5rem;
+        font-size: 1rem;
+      }
+      
+      .close-chat-button:active {
+        background: rgba(255,255,255,0.2);
       }
     }
     
@@ -2716,13 +2587,6 @@ const CommunicationRoom = ({ user }) => {
         width: 48px;
         height: 48px;
         font-size: 1.25rem;
-      }
-      
-      .unread-notification {
-        bottom: 130px;
-        right: 12px;
-        padding: 6px 12px;
-        font-size: 10px;
       }
     }
     
@@ -3006,7 +2870,7 @@ const CommunicationRoom = ({ user }) => {
     );
   }
 
-  // RENDU MODE SALLE AVEC INTERFACE ZOOM/MEET (VERSION MOBILE ULTIME)
+  // RENDU MODE SALLE AVEC INTERFACE ZOOM/MEET
   if (isInRoom && selectedSession) {
     const otherParticipants = Object.entries(participantsInfo).filter(([id]) => id !== presenterId);
     const presenterInfo = presenterId ? participantsInfo[presenterId] : null;
@@ -3031,7 +2895,7 @@ const CommunicationRoom = ({ user }) => {
       >
         <style>{globalStyles}</style>
         
-        {/* Indicateur de qualité de connexion - Version responsive */}
+        {/* Indicateur de qualité de connexion */}
         <div style={{
           position: 'absolute',
           top: '1rem',
@@ -3039,26 +2903,23 @@ const CommunicationRoom = ({ user }) => {
           zIndex: 100,
           display: 'flex',
           gap: '0.5rem',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          justifyContent: 'flex-end'
+          alignItems: 'center'
         }}>
           <div className={`reconnecting-badge ${connectionQuality === 'good' ? 'connection-quality-good' : 
-                         connectionQuality === 'fair' ? 'connection-quality-fair' : 'connection-quality-poor'}`}
-               style={{ fontSize: isMobile ? '0.7rem' : '0.875rem', padding: isMobile ? '4px 10px' : '8px 16px' }}>
+                         connectionQuality === 'fair' ? 'connection-quality-fair' : 'connection-quality-poor'}`}>
             <i className={`fas ${connectionQuality === 'good' ? 'fa-wifi' : 
                           connectionQuality === 'fair' ? 'fa-signal' : 'fa-exclamation-triangle'}`}></i>
-            {!isMobile && (connectionQuality === 'good' ? 'Bonne connexion' : 
-             connectionQuality === 'fair' ? 'Connexion moyenne' : 'Connexion faible')}
+            {connectionQuality === 'good' ? 'Bonne connexion' : 
+             connectionQuality === 'fair' ? 'Connexion moyenne' : 'Connexion faible'}
           </div>
           
           {isRecording && (
             <div style={{
               background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(220, 38, 38, 0.2))',
               color: '#DC2626',
-              padding: isMobile ? '4px 10px' : '8px 16px',
+              padding: '8px 16px',
               borderRadius: '20px',
-              fontSize: isMobile ? '0.7rem' : '0.875rem',
+              fontSize: '0.875rem',
               fontWeight: '600',
               display: 'flex',
               alignItems: 'center',
@@ -3066,7 +2927,7 @@ const CommunicationRoom = ({ user }) => {
               border: '1px solid rgba(239, 68, 68, 0.3)'
             }}>
               <i className="fas fa-circle" style={{ animation: 'pulse 1s infinite' }}></i>
-              {!isMobile && 'Enregistrement'}
+              Enregistrement
             </div>
           )}
           
@@ -3074,9 +2935,9 @@ const CommunicationRoom = ({ user }) => {
             <div className="raise-hand-animation" style={{
               background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.2))',
               color: '#D97706',
-              padding: isMobile ? '4px 10px' : '8px 16px',
+              padding: '8px 16px',
               borderRadius: '20px',
-              fontSize: isMobile ? '0.7rem' : '0.875rem',
+              fontSize: '0.875rem',
               fontWeight: '600',
               display: 'flex',
               alignItems: 'center',
@@ -3084,15 +2945,34 @@ const CommunicationRoom = ({ user }) => {
               border: '1px solid rgba(245, 158, 11, 0.3)'
             }}>
               <i className="fas fa-hand-paper"></i>
-              {!isMobile && 'Main levée'}
+              Main levée
+            </div>
+          )}
+          
+          {userRole === 'participant' && !isInRoom && (
+            <div style={{
+              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.2))',
+              color: '#D97706',
+              padding: '8px 16px',
+              borderRadius: '20px',
+              fontSize: '0.875rem',
+              fontWeight: '600',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              border: '1px solid rgba(245, 158, 11, 0.3)',
+              animation: 'pulse 2s infinite'
+            }}>
+              <i className="fas fa-user-clock"></i>
+              En attente du médecin...
             </div>
           )}
         </div>
         
-        {/* En-tête responsive */}
+        {/* En-tête */}
         <div style={{
           background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
-          padding: isMobile ? '0.75rem 1rem' : (isFullscreen ? '1rem 1.5rem' : '1.5rem 2rem'),
+          padding: isFullscreen ? '1rem 1.5rem' : '1.5rem 2rem',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -3112,17 +2992,17 @@ const CommunicationRoom = ({ user }) => {
             opacity: 0.1
           }}></div>
           
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '0.5rem' : '1rem', marginBottom: isMobile ? '0.25rem' : '0.5rem', position: 'relative', zIndex: 1 }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.5rem', position: 'relative', zIndex: 1 }}>
               <div style={{
-                width: isMobile ? '32px' : (isFullscreen ? '40px' : '52px'),
-                height: isMobile ? '32px' : (isFullscreen ? '40px' : '52px'),
-                borderRadius: isMobile ? '8px' : (isFullscreen ? '10px' : '14px'),
+                width: isFullscreen ? '40px' : '52px',
+                height: isFullscreen ? '40px' : '52px',
+                borderRadius: isFullscreen ? '10px' : '14px',
                 background: 'rgba(255,255,255,0.2)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: isMobile ? '0.9rem' : (isFullscreen ? '1.25rem' : '1.75rem'),
+                fontSize: isFullscreen ? '1.25rem' : '1.75rem',
                 color: 'white',
                 backdropFilter: 'blur(10px)',
                 border: '1px solid rgba(255,255,255,0.3)',
@@ -3133,7 +3013,7 @@ const CommunicationRoom = ({ user }) => {
               <div style={{ overflow: 'hidden' }}>
                 <h2 style={{ 
                   color: 'white', 
-                  fontSize: isMobile ? '1rem' : (isFullscreen ? '1.5rem' : '1.875rem'), 
+                  fontSize: isFullscreen ? '1.5rem' : '1.875rem', 
                   fontWeight: '800', 
                   margin: 0,
                   textShadow: '0 2px 8px rgba(0,0,0,0.3)',
@@ -3144,29 +3024,75 @@ const CommunicationRoom = ({ user }) => {
                 }}>
                   {selectedSession.title}
                 </h2>
-                <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '0.5rem' : '1rem', marginTop: isMobile ? '0.25rem' : '0.5rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
                   <div style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.25rem',
+                    gap: '0.5rem',
                     color: 'rgba(255,255,255,0.95)',
-                    fontSize: isMobile ? '0.7rem' : (isFullscreen ? '0.85rem' : '0.95rem'),
+                    fontSize: isFullscreen ? '0.85rem' : '0.95rem',
                     fontWeight: '500'
                   }}>
-                    <i className="fas fa-users"></i>
-                    <span>{participantCount + 1}</span>
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: isFullscreen ? '24px' : '32px',
+                      height: isFullscreen ? '24px' : '32px',
+                      borderRadius: '6px',
+                      background: 'rgba(255,255,255,0.15)',
+                      backdropFilter: 'blur(10px)'
+                    }}>
+                      <i className="fas fa-users"></i>
+                    </div>
+                    <span>{participantCount} participant(s)</span>
+                  </div>
+                  
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    color: 'rgba(255,255,255,0.95)',
+                    fontSize: isFullscreen ? '0.85rem' : '0.95rem',
+                    fontWeight: '500'
+                  }}>
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: isFullscreen ? '24px' : '32px',
+                      height: isFullscreen ? '24px' : '32px',
+                      borderRadius: '6px',
+                      background: 'rgba(59, 130, 246, 0.3)',
+                      backdropFilter: 'blur(10px)'
+                    }}>
+                      <i className={`fas fa-${currentLayout === 'grid' ? 'th' : currentLayout === 'spotlight' ? 'user' : 'columns'}`}></i>
+                    </div>
+                    <span>Layout: {currentLayout}</span>
                   </div>
                   
                   {presenterId && (
                     <div style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '0.25rem',
+                      gap: '0.5rem',
                       color: 'rgba(255,255,255,0.95)',
-                      fontSize: isMobile ? '0.7rem' : (isFullscreen ? '0.85rem' : '0.95rem')
+                      fontSize: isFullscreen ? '0.85rem' : '0.95rem',
+                      fontWeight: '500'
                     }}>
-                      <i className="fas fa-desktop"></i>
-                      {!isMobile && <span>Présentation</span>}
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: isFullscreen ? '24px' : '32px',
+                        height: isFullscreen ? '24px' : '32px',
+                        borderRadius: '6px',
+                        background: 'rgba(245, 158, 11, 0.3)',
+                        backdropFilter: 'blur(10px)'
+                      }}>
+                        <i className="fas fa-desktop"></i>
+                      </div>
+                      <span>Présentation active</span>
                     </div>
                   )}
                   
@@ -3174,21 +3100,34 @@ const CommunicationRoom = ({ user }) => {
                     <div style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '0.25rem',
+                      gap: '0.5rem',
                       color: 'rgba(255,255,255,0.95)',
-                      fontSize: isMobile ? '0.7rem' : (isFullscreen ? '0.85rem' : '0.95rem'),
+                      fontSize: isFullscreen ? '0.85rem' : '0.95rem',
+                      fontWeight: '500',
                       cursor: 'pointer',
                       onClick: () => setShowWaitingRoomModal(true)
                     }}>
-                      <i className="fas fa-user-clock"></i>
-                      <span>{waitingRoomUsers.length}</span>
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: isFullscreen ? '24px' : '32px',
+                        height: isFullscreen ? '24px' : '32px',
+                        borderRadius: '6px',
+                        background: 'rgba(245, 158, 11, 0.3)',
+                        backdropFilter: 'blur(10px)',
+                        animation: 'pulse 1s infinite'
+                      }}>
+                        <i className="fas fa-user-clock"></i>
+                      </div>
+                      <span>{waitingRoomUsers.length} en attente</span>
                     </div>
                   )}
                   
                   {isReconnecting && (
-                    <div className="reconnecting-badge" style={{ fontSize: isMobile ? '0.6rem' : '0.75rem', padding: isMobile ? '2px 6px' : '4px 10px' }}>
+                    <div className="reconnecting-badge" style={{ fontSize: isFullscreen ? '0.75rem' : '0.875rem' }}>
                       <i className="fas fa-sync-alt fa-spin"></i>
-                      {!isMobile && 'Reconnexion...'}
+                      Reconnexion...
                     </div>
                   )}
                 </div>
@@ -3196,38 +3135,63 @@ const CommunicationRoom = ({ user }) => {
             </div>
           </div>
           
-          {/* Boutons de contrôle - Version mobile simplifiée */}
-          <div style={{ display: 'flex', gap: isMobile ? '0.5rem' : '0.75rem', position: 'relative', zIndex: 1, flexShrink: 0 }}>
-            {!isMobile && (
-              <>
-                <button
-                  onClick={() => videoLayoutManagerRef.current?.setLayout('grid')}
-                  className="btn-tertiary"
-                  style={{
-                    padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                    fontSize: isFullscreen ? '0.75rem' : '0.875rem',
-                    background: currentLayout === 'grid' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
-                  }}
-                  title="Vue en grille"
-                >
-                  <i className="fas fa-th"></i>
-                  Grille
-                </button>
-                
-                <button
-                  onClick={() => videoLayoutManagerRef.current?.setLayout('spotlight')}
-                  className="btn-tertiary"
-                  style={{
-                    padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
-                    fontSize: isFullscreen ? '0.75rem' : '0.875rem',
-                    background: currentLayout === 'spotlight' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
-                  }}
-                  title="Vue orateur"
-                >
-                  <i className="fas fa-user"></i>
-                  Orateur
-                </button>
-              </>
+          <div style={{ display: 'flex', gap: '0.75rem', position: 'relative', zIndex: 1, flexShrink: 0 }}>
+            <button
+              onClick={() => videoLayoutManagerRef.current?.setLayout('grid')}
+              className="btn-tertiary"
+              style={{
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                background: currentLayout === 'grid' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
+              }}
+              title="Vue en grille"
+            >
+              <i className="fas fa-th"></i>
+              {!isFullscreen && 'Grille'}
+            </button>
+            
+            <button
+              onClick={() => videoLayoutManagerRef.current?.setLayout('spotlight')}
+              className="btn-tertiary"
+              style={{
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                background: currentLayout === 'spotlight' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
+              }}
+              title="Vue orateur"
+            >
+              <i className="fas fa-user"></i>
+              {!isFullscreen && 'Orateur'}
+            </button>
+            
+            <button
+              onClick={() => videoLayoutManagerRef.current?.setLayout('sidebar')}
+              className="btn-tertiary"
+              style={{
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                background: currentLayout === 'sidebar' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
+              }}
+              title="Vue avec barre latérale"
+            >
+              <i className="fas fa-columns"></i>
+              {!isFullscreen && 'Sidebar'}
+            </button>
+            
+            {userRole === 'host' && waitingRoomUsers.length > 0 && (
+              <button
+                onClick={() => setShowWaitingRoomModal(true)}
+                className="btn-warning"
+                style={{
+                  padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                  fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                  animation: 'pulse 1s infinite'
+                }}
+                title={`${waitingRoomUsers.length} patient(s) en attente`}
+              >
+                <i className="fas fa-user-clock"></i>
+                {!isFullscreen && `(${waitingRoomUsers.length})`}
+              </button>
             )}
             
             <button
@@ -3237,64 +3201,50 @@ const CommunicationRoom = ({ user }) => {
                 background: isRecording ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.1)',
                 color: isRecording ? '#FECACA' : 'white',
                 borderColor: isRecording ? 'rgba(239, 68, 68, 0.3)' : 'rgba(255, 255, 255, 0.2)',
-                padding: isMobile ? '0.5rem' : (isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem'),
-                fontSize: isMobile ? '0.75rem' : (isFullscreen ? '0.75rem' : '0.875rem'),
-                width: isMobile ? '36px' : 'auto',
-                height: isMobile ? '36px' : 'auto',
-                borderRadius: isMobile ? '50%' : '10px'
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
               }}
               title={isRecording ? 'Arrêter l\'enregistrement' : 'Démarrer l\'enregistrement'}
             >
               <i className={`fas ${isRecording ? 'fa-stop-circle' : 'fa-circle'}`}></i>
-              {!isMobile && (isRecording ? 'Arrêter' : 'Enregistrer')}
+              {!isFullscreen && (isRecording ? 'Arrêter' : 'Enregistrer')}
             </button>
             
             <button
               onClick={toggleFullscreen}
               className="btn-tertiary"
               style={{
-                padding: isMobile ? '0.5rem' : (isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem'),
-                fontSize: isMobile ? '0.75rem' : (isFullscreen ? '0.75rem' : '0.875rem'),
-                width: isMobile ? '36px' : 'auto',
-                height: isMobile ? '36px' : 'auto',
-                borderRadius: isMobile ? '50%' : '10px'
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
               }}
               title={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
             >
               <i className={`fas fa-${isFullscreen ? 'compress' : 'expand'}`}></i>
+              {!isFullscreen && 'Plein écran'}
             </button>
             
             <button
               onClick={() => setIsChatOpen(!isChatOpen)}
               className="btn-tertiary"
               style={{
-                padding: isMobile ? '0.5rem' : (isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem'),
-                fontSize: isMobile ? '0.75rem' : (isFullscreen ? '0.75rem' : '0.875rem'),
-                width: isMobile ? '36px' : 'auto',
-                height: isMobile ? '36px' : 'auto',
-                borderRadius: isMobile ? '50%' : '10px',
-                position: 'relative'
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
               }}
               title={isChatOpen ? 'Masquer le chat' : 'Afficher le chat'}
             >
               <i className={`fas fa-${isChatOpen ? 'comments' : 'comment-alt'}`}></i>
+              {!isFullscreen && 'Chat'}
               {!isChatOpen && unreadMessagesCount > 0 && (
                 <span style={{
-                  position: 'absolute',
-                  top: '-4px',
-                  right: '-4px',
+                  marginLeft: '4px',
                   background: '#EF4444',
                   color: 'white',
                   borderRadius: '10px',
-                  minWidth: '16px',
-                  height: '16px',
-                  fontSize: '9px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: '0 3px'
+                  padding: '0 6px',
+                  fontSize: '10px',
+                  fontWeight: 'bold'
                 }}>
-                  {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
+                  {unreadMessagesCount}
                 </span>
               )}
             </button>
@@ -3303,21 +3253,18 @@ const CommunicationRoom = ({ user }) => {
               onClick={leaveRoom}
               className="btn-danger"
               style={{
-                padding: isMobile ? '0.5rem' : (isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem'),
-                fontSize: isMobile ? '0.75rem' : (isFullscreen ? '0.75rem' : '0.875rem'),
-                width: isMobile ? '36px' : 'auto',
-                height: isMobile ? '36px' : 'auto',
-                borderRadius: isMobile ? '50%' : '10px'
+                padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                fontSize: isFullscreen ? '0.75rem' : '0.875rem'
               }}
               title="Quitter la conférence"
             >
               <i className="fas fa-sign-out-alt"></i>
-              {!isMobile && 'Quitter'}
+              {!isFullscreen && 'Quitter'}
             </button>
           </div>
         </div>
 
-        {/* Contenu principal avec vidéos */}
+        {/* Contenu principal avec vidéos et chat */}
         <div style={{ 
           flex: 1, 
           display: 'flex',
@@ -3332,24 +3279,26 @@ const CommunicationRoom = ({ user }) => {
               videoContainerRef.current = el;
               debugVideoContainerRef.current = el;
             }}
+            className={`${isChatOpen && !isMobile ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
-              flex: 1,
+              flex: isChatOpen && !isMobile ? 3 : 1,
               position: 'relative',
               overflow: 'hidden',
               background: '#1E293B',
-              width: '100%',
-              height: isMobile && isChatOpen ? 'calc(100% - 0px)' : 'auto'
+              height: isMobile && isChatOpen ? 'calc(100vh - 280px)' : 'auto'
             }}
           >
             {/* Fallback: TikTokVideoGrid */}
             {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
               <>
                 {gridConfig.mode === 'presenter' ? (
-                  // Mode présentateur (version simplifiée pour mobile)
-                  <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+                  // Mode présentateur
+                  <>
                     <div className="presenter-main" style={{
-                      width: '100%',
-                      height: isMobile ? '60%' : (gridConfig.presenterArea?.height || '70%'),
+                      width: gridConfig.presenterArea?.width || '100%',
+                      height: gridConfig.presenterArea?.height || '70%',
+                      marginRight: gridConfig.galleryArea?.direction === 'vertical' ? '0.5rem' : 0,
+                      marginBottom: gridConfig.galleryArea?.direction === 'horizontal' ? '0.5rem' : 0,
                       position: 'relative',
                       flexShrink: 0
                     }}>
@@ -3377,77 +3326,141 @@ const CommunicationRoom = ({ user }) => {
                                 borderRadius: '12px'
                               }}
                             />
+                            
                             <div style={{
                               position: 'absolute',
-                              top: '0.5rem',
-                              left: '0.5rem',
+                              top: '1rem',
+                              left: '1rem',
                               background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.9), rgba(217, 119, 6, 0.9))',
                               color: 'white',
-                              padding: isMobile ? '0.25rem 0.5rem' : '0.5rem 1rem',
+                              padding: '0.5rem 1rem',
                               borderRadius: '20px',
-                              fontSize: isMobile ? '0.7rem' : '0.875rem',
+                              fontSize: '0.875rem',
                               fontWeight: '600',
                               display: 'flex',
                               alignItems: 'center',
-                              gap: '0.25rem',
+                              gap: '0.5rem',
                               backdropFilter: 'blur(10px)',
+                              border: '1px solid rgba(255,255,255,0.2)',
                               zIndex: 10
                             }}>
                               <i className="fas fa-desktop"></i>
-                              {!isMobile && 'Présentateur'}
+                              Présentateur
                             </div>
+                            
+                            {activeSpeaker === presenterId && (
+                              <div style={{
+                                position: 'absolute',
+                                bottom: '1rem',
+                                right: '1rem',
+                                background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
+                                color: 'white',
+                                padding: '0.5rem 1rem',
+                                borderRadius: '20px',
+                                fontSize: '0.875rem',
+                                fontWeight: '600',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.5rem',
+                                backdropFilter: 'blur(10px)',
+                                border: '1px solid rgba(255,255,255,0.2)',
+                                zIndex: 10,
+                                animation: 'pulse 2s infinite'
+                              }}>
+                                <i className="fas fa-volume-up"></i>
+                                Parle en ce moment
+                              </div>
+                            )}
                           </>
                         );
                       })()}
                     </div>
                     
-                    {gridConfig.galleryArea?.visible !== false && otherParticipants.length > 0 && (
-                      <div className="presenter-sidebar-horizontal" style={{
-                        height: isMobile ? '40%' : (gridConfig.galleryArea?.height || '30%'),
+                    {gridConfig.galleryArea?.visible !== false && (
+                      <div className={`presenter-sidebar-${gridConfig.galleryArea?.direction || 'vertical'}`} style={{
+                        width: gridConfig.galleryArea?.width || '30%',
+                        height: gridConfig.galleryArea?.height || '100%',
                         background: 'rgba(0,0,0,0.2)',
                         borderRadius: '8px',
-                        padding: isMobile ? '0.5rem' : '0.75rem',
+                        padding: '0.75rem',
                         backdropFilter: 'blur(10px)',
-                        overflowX: 'auto',
-                        display: 'flex',
-                        gap: isMobile ? '0.5rem' : '0.75rem'
+                        border: '1px solid rgba(255,255,255,0.1)',
+                        overflow: 'hidden'
                       }}>
-                        {otherParticipants.map(([participantId, info]) => {
-                          const isLocal = participantId === 'local';
-                          const stream = isLocal ? localStream : peers[participantId]?.stream;
-                          
-                          return (
-                            <div key={participantId} className="presenter-video-item" style={{
-                              width: isMobile ? '100px' : '160px',
-                              height: isMobile ? '56px' : '90px',
-                              flexShrink: 0
-                            }}>
-                              <ParticipantVideo
-                                stream={stream}
-                                name={info.userName}
-                                isLocal={isLocal}
-                                videoRef={isLocal ? localVideoRef : null}
-                                isVideoEnabled={info.isVideoEnabled}
-                                isAudioEnabled={info.isAudioEnabled}
-                                isScreenSharing={info.isScreenSharing}
-                                connectionQuality={info.connectionQuality}
-                                role={info.role}
-                                isSpeaking={activeSpeaker === participantId}
-                                isCompact={true}
-                                isHandRaised={info.isHandRaised}
-                                style={{ 
-                                  width: '100%', 
-                                  height: '100%',
-                                  borderRadius: '4px'
-                                }}
-                              />
-                            </div>
-                          );
-                        })}
+                        {gridConfig.galleryArea?.direction === 'vertical' ? (
+                          <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: `repeat(${gridConfig.galleryCols || 1}, 1fr)`,
+                            gridTemplateRows: `repeat(${gridConfig.galleryRows || 4}, 1fr)`,
+                            gap: '0.75rem',
+                            height: '100%'
+                          }}>
+                            {otherParticipants.map(([participantId, info]) => {
+                              const isLocal = participantId === 'local';
+                              const stream = isLocal ? localStream : peers[participantId]?.stream;
+                              
+                              return (
+                                <div key={participantId} className="presenter-video-item">
+                                  <ParticipantVideo
+                                    stream={stream}
+                                    name={info.userName}
+                                    isLocal={isLocal}
+                                    videoRef={isLocal ? localVideoRef : null}
+                                    isVideoEnabled={info.isVideoEnabled}
+                                    isAudioEnabled={info.isAudioEnabled}
+                                    isScreenSharing={info.isScreenSharing}
+                                    connectionQuality={info.connectionQuality}
+                                    role={info.role}
+                                    isSpeaking={activeSpeaker === participantId}
+                                    isCompact={gridConfig.isCompactGallery}
+                                    isHandRaised={info.isHandRaised}
+                                    style={{ 
+                                      width: '100%', 
+                                      height: '100%',
+                                      borderRadius: '6px'
+                                    }}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="presenter-sidebar-horizontal">
+                            {otherParticipants.map(([participantId, info]) => {
+                              const isLocal = participantId === 'local';
+                              const stream = isLocal ? localStream : peers[participantId]?.stream;
+                              
+                              return (
+                                <div key={participantId} className="presenter-video-item presenter-video-item-compact">
+                                  <ParticipantVideo
+                                    stream={stream}
+                                    name={info.userName}
+                                    isLocal={isLocal}
+                                    videoRef={isLocal ? localVideoRef : null}
+                                    isVideoEnabled={info.isVideoEnabled}
+                                    isAudioEnabled={info.isAudioEnabled}
+                                    isScreenSharing={info.isScreenSharing}
+                                    connectionQuality={info.connectionQuality}
+                                    role={info.role}
+                                    isSpeaking={activeSpeaker === participantId}
+                                    isCompact={true}
+                                    isHandRaised={info.isHandRaised}
+                                    style={{ 
+                                      width: '100%', 
+                                      height: '100%',
+                                      borderRadius: '4px'
+                                    }}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     )}
-                  </div>
+                  </>
                 ) : (
+                  // Grille style TikTok Live AVEC DEBUG
                   <TikTokVideoGrid
                     participants={tikTokParticipants}
                     localParticipant={tikTokLocalParticipant}
@@ -3479,82 +3492,82 @@ const CommunicationRoom = ({ user }) => {
             )}
           </div>
           
-          {/* Panneau chat mobile - VERSION OPTIMISÉE AVEC SWIPE */}
-          {isMobile && isChatOpen && (
-            <div 
-              ref={chatPanelRef}
-              className="chat-panel"
-              style={{
-                background: 'rgba(15, 23, 42, 0.98)',
-                backdropFilter: 'blur(20px)',
-                display: 'flex',
-                flexDirection: 'column',
-                transition: 'height 0.3s ease',
-                position: 'fixed',
-                bottom: '70px',
-                left: 0,
-                right: 0,
-                maxHeight: '60vh',
-                borderRadius: '12px 12px 0 0',
-                zIndex: 1000,
-                boxShadow: '0 -5px 25px rgba(0,0,0,0.3)'
-              }}
-            >
-              {/* Poignée de glissement */}
-              <div className="chat-drag-handle"></div>
+          {/* Panneau latéral avec chat et participants - VERSION MOBILE OPTIMISÉE */}
+          <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
+            background: 'rgba(15, 23, 42, 0.95)',
+            borderLeft: !isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            borderTop: isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            backdropFilter: 'blur(10px)',
+            transition: 'all 0.3s ease',
+            width: isChatOpen ? (isMobile ? '100%' : (window.innerWidth < 1024 ? '320px' : '380px')) : '0',
+            height: isMobile && isChatOpen ? '45vh' : 'auto',
+            maxHeight: isMobile && isChatOpen ? '50vh' : 'none',
+            opacity: isChatOpen ? 1 : 0,
+            position: isMobile && isChatOpen ? 'fixed' : 'relative',
+            bottom: isMobile && isChatOpen ? '70px' : 'auto',
+            left: isMobile && isChatOpen ? 0 : 'auto',
+            right: isMobile && isChatOpen ? 0 : 'auto',
+            zIndex: 1000,
+            borderRadius: isMobile && isChatOpen ? '12px 12px 0 0' : '0',
+            boxShadow: isMobile && isChatOpen ? '0 -5px 25px rgba(0,0,0,0.3)' : 'none'
+          }}>
+            <div style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              borderBottom: '1px solid rgba(255,255,255,0.1)',
+              background: 'rgba(30, 41, 59, 0.8)',
+              flexShrink: 0
+            }}>
+              <div style={{ display: 'flex', flex: 1 }}>
+                <button
+                  onClick={() => setShowParticipantsList(false)}
+                  style={{
+                    flex: 1,
+                    padding: isMobile ? '0.75rem' : '1rem',
+                    background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
+                    border: 'none',
+                    color: 'white',
+                    fontSize: '0.875rem',
+                    fontWeight: '600',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem',
+                    transition: 'all 0.3s ease'
+                  }}
+                >
+                  <i className="fas fa-comments"></i>
+                  Chat
+                </button>
+                <button
+                  onClick={() => setShowParticipantsList(true)}
+                  style={{
+                    flex: 1,
+                    padding: isMobile ? '0.75rem' : '1rem',
+                    background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
+                    border: 'none',
+                    color: 'white',
+                    fontSize: '0.875rem',
+                    fontWeight: '600',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem',
+                    transition: 'all 0.3s ease'
+                  }}
+                >
+                  <i className="fas fa-users"></i>
+                  Participants ({participantCount})
+                </button>
+              </div>
               
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                borderBottom: '1px solid rgba(255,255,255,0.1)',
-                background: 'rgba(30, 41, 59, 0.9)',
-                padding: '12px 16px',
-                flexShrink: 0
-              }}>
-                <div style={{ display: 'flex', gap: '1rem' }}>
-                  <button
-                    onClick={() => setShowParticipantsList(false)}
-                    style={{
-                      padding: '8px 16px',
-                      background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
-                      border: 'none',
-                      borderRadius: '8px',
-                      color: 'white',
-                      fontSize: '0.875rem',
-                      fontWeight: '600',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.5rem',
-                      transition: 'all 0.3s ease'
-                    }}
-                  >
-                    <i className="fas fa-comments"></i>
-                    Chat
-                  </button>
-                  <button
-                    onClick={() => setShowParticipantsList(true)}
-                    style={{
-                      padding: '8px 16px',
-                      background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
-                      border: 'none',
-                      borderRadius: '8px',
-                      color: 'white',
-                      fontSize: '0.875rem',
-                      fontWeight: '600',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.5rem',
-                      transition: 'all 0.3s ease'
-                    }}
-                  >
-                    <i className="fas fa-users"></i>
-                    Participants ({participantCount})
-                  </button>
-                </div>
-                
+              {/* Bouton de fermeture sur mobile */}
+              {isMobile && (
                 <button
                   onClick={() => setIsChatOpen(false)}
                   className="close-chat-button"
@@ -3563,288 +3576,289 @@ const CommunicationRoom = ({ user }) => {
                     border: 'none',
                     borderRadius: '8px',
                     color: 'white',
-                    width: '32px',
-                    height: '32px',
+                    width: '36px',
+                    height: '36px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     cursor: 'pointer',
+                    marginRight: '0.5rem',
                     fontSize: '1rem'
                   }}
                 >
                   <i className="fas fa-times"></i>
                 </button>
-              </div>
-              
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                {showParticipantsList ? (
-                  <div style={{ 
-                    padding: '1rem',
-                    overflowY: 'auto',
-                    flex: 1
+              )}
+            </div>
+            
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              {showParticipantsList ? (
+                <div style={{ 
+                  padding: '1rem',
+                  overflowY: 'auto',
+                  flex: 1
+                }}>
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    padding: '0.75rem',
+                    background: 'rgba(59, 130, 246, 0.1)',
+                    borderRadius: '8px',
+                    marginBottom: '0.5rem',
+                    border: '1px solid rgba(59, 130, 246, 0.3)'
                   }}>
                     <div style={{
+                      width: '40px',
+                      height: '40px',
+                      borderRadius: '50%',
+                      background: 'linear-gradient(135deg, #3B82F6, #1D4ED8)',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '0.75rem',
-                      padding: '0.75rem',
-                      background: 'rgba(59, 130, 246, 0.1)',
-                      borderRadius: '8px',
-                      marginBottom: '0.5rem',
-                      border: '1px solid rgba(59, 130, 246, 0.3)'
+                      justifyContent: 'center',
+                      color: 'white',
+                      fontWeight: '600',
+                      fontSize: '1rem'
                     }}>
+                      {participantsInfo['local']?.userName?.charAt(0) || 'V'}
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ color: 'white', fontWeight: '500', fontSize: '0.875rem' }}>
+                        {participantsInfo['local']?.userName || 'Vous'}
+                      </div>
                       <div style={{
-                        width: '40px',
-                        height: '40px',
-                        borderRadius: '50%',
-                        background: 'linear-gradient(135deg, #3B82F6, #1D4ED8)',
+                        fontSize: '0.75rem',
+                        color: isAudioEnabled ? '#10B981' : '#9CA3AF',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'white',
-                        fontWeight: '600',
-                        fontSize: '1rem'
+                        gap: '0.25rem'
                       }}>
-                        {participantsInfo['local']?.userName?.charAt(0) || 'V'}
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ color: 'white', fontWeight: '500', fontSize: '0.875rem' }}>
-                          {participantsInfo['local']?.userName || 'Vous'}
-                        </div>
-                        <div style={{
-                          fontSize: '0.75rem',
-                          color: isAudioEnabled ? '#10B981' : '#9CA3AF',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.25rem'
-                        }}>
-                          <i className={`fas fa-microphone${isAudioEnabled ? '' : '-slash'}`}></i>
-                          {isAudioEnabled ? 'Micro actif' : 'Micro coupé'}
-                        </div>
-                      </div>
-                      <div style={{
-                        padding: '0.25rem 0.5rem',
-                        background: 'rgba(34, 197, 94, 0.2)',
-                        color: '#10B981',
-                        borderRadius: '4px',
-                        fontSize: '0.75rem',
-                        fontWeight: '600'
-                      }}>
-                        Vous
+                        <i className={`fas fa-microphone${isAudioEnabled ? '' : '-slash'}`}></i>
+                        {isAudioEnabled ? 'Micro actif' : 'Micro coupé'}
                       </div>
                     </div>
+                    <div style={{
+                      padding: '0.25rem 0.5rem',
+                      background: 'rgba(34, 197, 94, 0.2)',
+                      color: '#10B981',
+                      borderRadius: '4px',
+                      fontSize: '0.75rem',
+                      fontWeight: '600'
+                    }}>
+                      Vous
+                    </div>
+                  </div>
+                  
+                  {Object.entries(participantsInfo).map(([peerId, info]) => {
+                    if (peerId === 'local') return null;
                     
-                    {Object.entries(participantsInfo).map(([peerId, info]) => {
-                      if (peerId === 'local') return null;
-                      
-                      return (
-                        <div key={peerId} style={{
+                    return (
+                      <div key={peerId} style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                        padding: '0.75rem',
+                        background: 'rgba(255,255,255,0.05)',
+                        borderRadius: '8px',
+                        marginBottom: '0.5rem',
+                        border: info.isSpeaking ? '1px solid rgba(59, 130, 246, 0.3)' : 'none'
+                      }}>
+                        <div style={{
+                          width: '40px',
+                          height: '40px',
+                          borderRadius: '50%',
+                          background: 'linear-gradient(135deg, #8B5CF6, #7C3AED)',
                           display: 'flex',
                           alignItems: 'center',
-                          gap: '0.75rem',
-                          padding: '0.75rem',
-                          background: 'rgba(255,255,255,0.05)',
-                          borderRadius: '8px',
-                          marginBottom: '0.5rem',
-                          border: info.isSpeaking ? '1px solid rgba(59, 130, 246, 0.3)' : 'none'
+                          justifyContent: 'center',
+                          color: 'white',
+                          fontWeight: '600',
+                          fontSize: '1rem'
                         }}>
+                          {info.userName?.charAt(0) || 'P'}
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ color: 'white', fontWeight: '500', fontSize: '0.875rem' }}>
+                            {info.userName}
+                          </div>
                           <div style={{
-                            width: '40px',
-                            height: '40px',
-                            borderRadius: '50%',
-                            background: 'linear-gradient(135deg, #8B5CF6, #7C3AED)',
+                            fontSize: '0.75rem',
+                            color: info.isAudioEnabled ? '#10B981' : '#9CA3AF',
                             display: 'flex',
                             alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'white',
-                            fontWeight: '600',
-                            fontSize: '1rem'
+                            gap: '0.25rem'
                           }}>
-                            {info.userName?.charAt(0) || 'P'}
-                          </div>
-                          <div style={{ flex: 1 }}>
-                            <div style={{ color: 'white', fontWeight: '500', fontSize: '0.875rem' }}>
-                              {info.userName}
-                            </div>
-                            <div style={{
-                              fontSize: '0.75rem',
-                              color: info.isAudioEnabled ? '#10B981' : '#9CA3AF',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.25rem'
-                            }}>
-                              <i className={`fas fa-microphone${info.isAudioEnabled ? '' : '-slash'}`}></i>
-                              {info.isAudioEnabled ? 'Micro actif' : 'Micro coupé'}
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', gap: '0.25rem' }}>
-                            {info.isHandRaised && (
-                              <div style={{
-                                padding: '0.25rem 0.5rem',
-                                background: 'rgba(245, 158, 11, 0.2)',
-                                color: '#F59E0B',
-                                borderRadius: '4px',
-                                fontSize: '0.75rem',
-                                fontWeight: '600'
-                              }}
-                              title="Main levée"
-                              >
-                                <i className="fas fa-hand-paper"></i>
-                              </div>
-                            )}
-                            {info.role === 'host' && (
-                              <div style={{
-                                padding: '0.25rem 0.5rem',
-                                background: 'rgba(234, 179, 8, 0.2)',
-                                color: '#F59E0B',
-                                borderRadius: '4px',
-                                fontSize: '0.75rem',
-                                fontWeight: '600'
-                              }}>
-                                Hôte
-                              </div>
-                            )}
-                            {presenterId === peerId && (
-                              <div style={{
-                                padding: '0.25rem 0.5rem',
-                                background: 'rgba(245, 158, 11, 0.2)',
-                                color: '#F59E0B',
-                                borderRadius: '4px',
-                                fontSize: '0.75rem',
-                                fontWeight: '600'
-                              }}
-                              title="Présentateur"
-                              >
-                                <i className="fas fa-desktop"></i>
-                              </div>
-                            )}
+                            <i className={`fas fa-microphone${info.isAudioEnabled ? '' : '-slash'}`}></i>
+                            {info.isAudioEnabled ? 'Micro actif' : 'Micro coupé'}
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div style={{ 
-                    flex: 1,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    padding: '1rem',
-                    overflow: 'hidden'
-                  }}>
-                    <div 
-                      ref={chatContainerRef}
-                      style={{
-                        flex: 1,
-                        overflowY: 'auto',
-                        marginBottom: '1rem',
-                        background: 'rgba(255,255,255,0.03)',
-                        borderRadius: '8px',
-                        padding: '1rem',
-                        minHeight: '150px'
-                      }}
-                    >
-                      {chatMessages.map((msg, index) => (
-                        <div 
-                          key={index}
-                          className="chat-message"
-                          style={{
-                            marginBottom: '1rem',
-                            padding: '0.75rem',
-                            background: msg.isOwn ? 'rgba(59, 130, 246, 0.2)' : 'rgba(255,255,255,0.05)',
-                            borderRadius: '8px',
-                            borderLeft: `3px solid ${msg.isOwn ? '#3B82F6' : '#8B5CF6'}`
-                          }}
-                        >
-                          {msg.type === 'system' ? (
-                            <div style={{ 
-                              color: '#9CA3AF', 
+                        <div style={{ display: 'flex', gap: '0.25rem' }}>
+                          {info.isHandRaised && (
+                            <div style={{
+                              padding: '0.25rem 0.5rem',
+                              background: 'rgba(245, 158, 11, 0.2)',
+                              color: '#F59E0B',
+                              borderRadius: '4px',
                               fontSize: '0.75rem',
-                              fontStyle: 'italic',
-                              textAlign: 'center'
-                            }}>
-                              {msg.message}
+                              fontWeight: '600'
+                            }}
+                            title="Main levée"
+                            >
+                              <i className="fas fa-hand-paper"></i>
                             </div>
-                          ) : (
-                            <>
-                              <div style={{ 
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                marginBottom: '0.25rem'
-                              }}>
-                                <div style={{ 
-                                  color: msg.isOwn ? '#3B82F6' : '#8B5CF6',
-                                  fontWeight: '600',
-                                  fontSize: '0.75rem'
-                                }}>
-                                  {msg.userName} {msg.isOwn && '(Vous)'}
-                                </div>
-                                <div style={{ 
-                                  color: '#9CA3AF',
-                                  fontSize: '0.75rem'
-                                }}>
-                                  {new Date(msg.timestamp).toLocaleTimeString('fr-FR', { 
-                                    hour: '2-digit', 
-                                    minute: '2-digit' 
-                                  })}
-                                </div>
-                              </div>
-                              <div style={{ color: 'white', fontSize: '0.875rem', wordBreak: 'break-word' }}>
-                                {msg.message}
-                              </div>
-                            </>
+                          )}
+                          {info.role === 'host' && (
+                            <div style={{
+                              padding: '0.25rem 0.5rem',
+                              background: 'rgba(234, 179, 8, 0.2)',
+                              color: '#F59E0B',
+                              borderRadius: '4px',
+                              fontSize: '0.75rem',
+                              fontWeight: '600'
+                            }}>
+                              Hôte
+                            </div>
+                          )}
+                          {presenterId === peerId && (
+                            <div style={{
+                              padding: '0.25rem 0.5rem',
+                              background: 'rgba(245, 158, 11, 0.2)',
+                              color: '#F59E0B',
+                              borderRadius: '4px',
+                              fontSize: '0.75rem',
+                              fontWeight: '600'
+                            }}
+                            title="Présentateur"
+                            >
+                              <i className="fas fa-desktop"></i>
+                            </div>
                           )}
                         </div>
-                      ))}
-                      
-                      {chatMessages.length === 0 && (
-                        <div style={{ 
-                          color: '#9CA3AF', 
-                          textAlign: 'center',
-                          padding: '2rem',
-                          fontStyle: 'italic',
-                          fontSize: '0.875rem'
-                        }}>
-                          Aucun message dans le chat. Soyez le premier à envoyer un message !
-                        </div>
-                      )}
-                    </div>
-                    
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                      <input
-                        type="text"
-                        value={newChatMessage}
-                        onChange={(e) => setNewChatMessage(e.target.value)}
-                        onKeyPress={(e) => e.key === 'Enter' && sendChatMessage()}
-                        placeholder="Tapez votre message..."
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div style={{ 
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  padding: '1rem',
+                  overflow: 'hidden'
+                }}>
+                  <div 
+                    ref={chatContainerRef}
+                    style={{
+                      flex: 1,
+                      overflowY: 'auto',
+                      marginBottom: '1rem',
+                      background: 'rgba(255,255,255,0.03)',
+                      borderRadius: '8px',
+                      padding: '1rem',
+                      minHeight: '200px'
+                    }}
+                  >
+                    {chatMessages.map((msg, index) => (
+                      <div 
+                        key={index}
+                        className="chat-message"
                         style={{
-                          flex: 1,
-                          padding: '0.75rem 1rem',
-                          background: 'rgba(255,255,255,0.07)',
-                          border: '1px solid rgba(255,255,255,0.1)',
+                          marginBottom: '1rem',
+                          padding: '0.75rem',
+                          background: msg.isOwn ? 'rgba(59, 130, 246, 0.2)' : 'rgba(255,255,255,0.05)',
                           borderRadius: '8px',
-                          color: 'white',
-                          fontSize: '0.875rem'
+                          borderLeft: `3px solid ${msg.isOwn ? '#3B82F6' : '#8B5CF6'}`
                         }}
-                      />
-                      <button
-                        onClick={sendChatMessage}
-                        disabled={!newChatMessage.trim()}
-                        className="btn-tertiary"
-                        style={{
-                          padding: '0.75rem 1.5rem',
-                          opacity: !newChatMessage.trim() ? 0.5 : 1
-                        }}
-                        title="Envoyer le message"
                       >
-                        <i className="fas fa-paper-plane"></i>
-                      </button>
-                    </div>
+                        {msg.type === 'system' ? (
+                          <div style={{ 
+                            color: '#9CA3AF', 
+                            fontSize: '0.75rem',
+                            fontStyle: 'italic',
+                            textAlign: 'center'
+                          }}>
+                            {msg.message}
+                          </div>
+                        ) : (
+                          <>
+                            <div style={{ 
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              marginBottom: '0.25rem'
+                            }}>
+                              <div style={{ 
+                                color: msg.isOwn ? '#3B82F6' : '#8B5CF6',
+                                fontWeight: '600',
+                                fontSize: '0.75rem'
+                              }}>
+                                {msg.userName} {msg.isOwn && '(Vous)'}
+                              </div>
+                              <div style={{ 
+                                color: '#9CA3AF',
+                                fontSize: '0.75rem'
+                              }}>
+                                {new Date(msg.timestamp).toLocaleTimeString('fr-FR', { 
+                                  hour: '2-digit', 
+                                  minute: '2-digit' 
+                                })}
+                              </div>
+                            </div>
+                            <div style={{ color: 'white', fontSize: '0.875rem', wordBreak: 'break-word' }}>
+                              {msg.message}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                    
+                    {chatMessages.length === 0 && (
+                      <div style={{ 
+                        color: '#9CA3AF', 
+                        textAlign: 'center',
+                        padding: '2rem',
+                        fontStyle: 'italic',
+                        fontSize: '0.875rem'
+                      }}>
+                        Aucun message dans le chat. Soyez le premier à envoyer un message !
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                  
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <input
+                      type="text"
+                      value={newChatMessage}
+                      onChange={(e) => setNewChatMessage(e.target.value)}
+                      onKeyPress={(e) => e.key === 'Enter' && sendChatMessage()}
+                      placeholder="Tapez votre message..."
+                      style={{
+                        flex: 1,
+                        padding: '0.75rem 1rem',
+                        background: 'rgba(255,255,255,0.07)',
+                        border: '1px solid rgba(255,255,255,0.1)',
+                        borderRadius: '8px',
+                        color: 'white',
+                        fontSize: '0.875rem'
+                      }}
+                    />
+                    <button
+                      onClick={sendChatMessage}
+                      disabled={!newChatMessage.trim()}
+                      className="btn-tertiary"
+                      style={{
+                        padding: '0.75rem 1.5rem',
+                        opacity: !newChatMessage.trim() ? 0.5 : 1
+                      }}
+                      title="Envoyer le message"
+                    >
+                      <i className="fas fa-paper-plane"></i>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
 
         {/* Contrôles */}
@@ -3884,30 +3898,17 @@ const CommunicationRoom = ({ user }) => {
         
         {/* Bouton flottant pour ouvrir le chat sur mobile */}
         {isMobile && !isChatOpen && (
-          <>
-            <button
-              className={`floating-chat-button ${unreadMessagesCount > 0 ? 'has-unread' : ''}`}
-              onClick={() => setIsChatOpen(true)}
-            >
-              <i className="fas fa-comment-dots"></i>
-              {unreadMessagesCount > 0 && (
-                <div className="chat-badge">
-                  {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
-                </div>
-              )}
-            </button>
-            
-            {/* Notification de messages non lus */}
+          <button
+            className="floating-chat-button"
+            onClick={() => setIsChatOpen(true)}
+          >
+            <i className="fas fa-comment-dots"></i>
             {unreadMessagesCount > 0 && (
-              <div 
-                className="unread-notification"
-                onClick={() => setIsChatOpen(true)}
-              >
-                <i className="fas fa-envelope"></i>
-                {unreadMessagesCount} nouveau{unreadMessagesCount > 1 ? 'x' : ''} message{unreadMessagesCount > 1 ? 's' : ''}
+              <div className="chat-badge">
+                {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
               </div>
             )}
-          </>
+          </button>
         )}
         
         {/* DEBUG OVERLAY */}
@@ -3924,7 +3925,9 @@ const CommunicationRoom = ({ user }) => {
     );
   }
 
-  // MODE LISTE DES SESSIONS (inchangé mais conservé pour complétude)
+  // MODE LISTE DES SESSIONS
+  const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
+
   return (
     <div style={{ padding: '1rem', minHeight: 'calc(100vh - 80px)', boxSizing: 'border-box' }}>
       <style>{globalStyles}{`

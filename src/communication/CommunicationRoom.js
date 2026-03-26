@@ -3780,7 +3780,7 @@ const CommunicationRoom = ({ user }) => {
         
         {/* ✅ DEBUG OVERLAY - Visible sur mobile */}
         <DebugOverlay
-          enabled={true}  // Mettre à false pour désactiver en production
+          enabled={false}  // Mettre à false pour désactiver en production
           layoutInfo={debugLayoutInfo}
           containerSize={debugContainerSize}
           participantsCount={debugParticipantsCount}

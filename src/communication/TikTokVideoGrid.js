@@ -1,202 +1,411 @@
 // communication/TikTokVideoGrid.js
-import React, { useMemo, useRef, useEffect, useCallback } from 'react';
-import useMobileDetection from './useMobileDetection';
+// VERSION CORRIGÉE AVEC LOGS POUR DEBUG MOBILE
 
+import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
+
+// ─── Détection mobile (SSR-safe) ─────────────────────────────────────────────
+const getIsMobile = () =>
+  typeof window !== 'undefined' && window.innerWidth < 768;
+
+const getIsTablet = () =>
+  typeof window !== 'undefined' &&
+  window.innerWidth >= 768 &&
+  window.innerWidth < 1024;
+
+// ─── Calcul du layout TikTok AVEC LOGS ET CORRECTION MOBILE ───────────────────
+const computeTikTokLayout = (count, isMobile, isTablet, onLayoutCalculated = null) => {
+  let result;
+  
+  if (count <= 0) {
+    result = { type: 'empty' };
+  }
+  // ✅ CORRECTION MOBILE : 2 participants = 2 colonnes côte à côte
+  else if (isMobile) {
+    console.log(`[TikTokGrid] Mobile layout - count: ${count}`);
+    if (count === 1) {
+      result = { type: 'single' };
+      console.log(`[TikTokGrid] → single (1 participant)`);
+    } 
+    else if (count === 2) {
+      // ✅ FIX CRITIQUE: 2 participants en mobile → 2 colonnes (50/50)
+      result = { type: 'symmetric', cols: 2, rows: 1 };
+      console.log(`[TikTokGrid] ✅ FIX APPLIQUÉ: 2 participants → layout symétrique 2×1`);
+    }
+    else if (count <= 4) {
+      result = { type: 'mobile-stack', columns: 1 };
+      console.log(`[TikTokGrid] → mobile-stack 1 colonne (${count} participants)`);
+    }
+    else {
+      result = { type: 'mobile-stack', columns: 2 };
+      console.log(`[TikTokGrid] → mobile-stack 2 colonnes (${count} participants)`);
+    }
+  }
+  // Tablet : 2 colonnes max
+  else if (isTablet) {
+    if (count === 1) result = { type: 'single' };
+    else if (count === 2) result = { type: 'symmetric', cols: 2, rows: 1 };
+    else if (count <= 4) result = { type: 'symmetric', cols: 2, rows: 2 };
+    else result = { type: 'symmetric', cols: 2, rows: Math.ceil(count / 2) };
+  }
+  // Desktop : logique TikTok
+  else {
+    switch (count) {
+      case 1: result = { type: 'single' }; break;
+      case 2: result = { type: 'symmetric', cols: 2, rows: 1 }; break;
+      case 3: result = { type: 'featured-plus-stack', featuredIndex: 0, stackCount: 2 }; break;
+      case 4: result = { type: 'symmetric', cols: 2, rows: 2 }; break;
+      case 5: result = { type: 'featured-plus-grid', featuredIndex: 0, gridCols: 2, gridRows: 2 }; break;
+      case 6: result = { type: 'symmetric', cols: 3, rows: 2 }; break;
+      case 7: result = { type: 'grid-with-remainder', mainCols: 3, mainRows: 2, remainder: 1 }; break;
+      case 8: result = { type: 'grid-with-remainder', mainCols: 3, mainRows: 2, remainder: 2 }; break;
+      case 9: result = { type: 'symmetric', cols: 3, rows: 3 }; break;
+      default: result = { type: 'symmetric', cols: 3, rows: Math.ceil(count / 3) };
+    }
+  }
+  
+  // Appeler le callback de log si fourni
+  if (onLayoutCalculated) {
+    onLayoutCalculated({ ...result, count, isMobile, isTablet });
+  }
+  
+  return result;
+};
+
+// ─── Styles CSS ──────────────────────────────────────────────────────────────
+const GRID_STYLES = `
+  .tktk-grid-root {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: #000;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+  .tktk-single { width: 100%; height: 100%; }
+  .tktk-symmetric {
+    display: grid;
+    width: 100%;
+    height: 100%;
+    gap: 2px;
+  }
+  .tktk-featured-stack {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    gap: 2px;
+  }
+  .tktk-featured-stack .tktk-featured-cell { flex: 1; min-width: 0; height: 100%; }
+  .tktk-featured-stack .tktk-stack-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; gap: 2px; }
+  .tktk-featured-stack .tktk-stack-col .tktk-cell { flex: 1; min-height: 0; }
+  .tktk-featured-grid {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    gap: 2px;
+  }
+  .tktk-featured-grid .tktk-featured-cell { flex: 1; min-width: 0; height: 100%; }
+  .tktk-featured-grid .tktk-grid-right {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 2px;
+    height: 100%;
+  }
+  .tktk-grid-remainder {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    gap: 2px;
+  }
+  .tktk-grid-remainder .tktk-main-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .tktk-grid-remainder .tktk-remainder-row {
+    display: flex;
+    justify-content: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .tktk-grid-remainder .tktk-remainder-row .tktk-cell { flex: 0 0 auto; }
+  .tktk-mobile-stack {
+    display: grid;
+    width: 100%;
+    height: 100%;
+    gap: 2px;
+  }
+  .tktk-cell {
+    position: relative;
+    overflow: hidden;
+    background: #111;
+    min-height: 0;
+    min-width: 0;
+  }
+  .tktk-cell.tktk-speaking {
+    outline: 2px solid #22c55e;
+    outline-offset: -2px;
+    z-index: 1;
+  }
+`;
+
+let stylesInjected = false;
+const injectStyles = () => {
+  if (stylesInjected || typeof document === 'undefined') return;
+  const tag = document.createElement('style');
+  tag.setAttribute('data-tiktok-grid', '1');
+  tag.textContent = GRID_STYLES;
+  document.head.appendChild(tag);
+  stylesInjected = true;
+};
+
+// ─── Composant principal ──────────────────────────────────────────────────────
 const TikTokVideoGrid = ({
   participants = [],
   localParticipant = null,
   activeSpeaker = null,
   isFullscreen = false,
   renderParticipant,
+  onLayoutCalculated = null,  // ✅ NOUVEAU: Callback pour logs
 }) => {
-  const { isMobile, orientation } = useMobileDetection();
-  const thumbnailsRef = useRef(null);
+  injectStyles();
 
-  // Liste complète des participants (local en premier)
+  const [isMobile, setIsMobile] = useState(getIsMobile);
+  const [isTablet, setIsTablet] = useState(getIsTablet);
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  const containerRef = useRef(null);
+
+  // Log au montage pour vérifier
+  useEffect(() => {
+    console.log('[TikTokGrid] Composant monté - isMobile:', isMobile);
+  }, [isMobile]);
+
+  useEffect(() => {
+    const onResize = () => {
+      const newIsMobile = getIsMobile();
+      console.log('[TikTokGrid] Resize - isMobile:', newIsMobile);
+      setIsMobile(newIsMobile);
+      setIsTablet(getIsTablet());
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Observer la taille du container
+  useEffect(() => {
+    if (!containerRef.current) return;
+    
+    const updateSize = () => {
+      if (containerRef.current) {
+        const newSize = {
+          width: containerRef.current.clientWidth,
+          height: containerRef.current.clientHeight
+        };
+        setContainerSize(newSize);
+        console.log('[TikTokGrid] Container size:', newSize.width, 'x', newSize.height);
+      }
+    };
+    
+    updateSize();
+    
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(containerRef.current);
+    
+    return () => observer.disconnect();
+  }, []);
+
   const allParticipants = useMemo(() => {
     const list = [];
     if (localParticipant) list.push(localParticipant);
     list.push(...participants);
+    console.log('[TikTokGrid] All participants count:', list.length);
     return list;
   }, [localParticipant, participants]);
 
-  // Participant actif (celui qui parle ou le premier)
-  const activeParticipant = useMemo(() => {
-    if (activeSpeaker) {
-      const speaker = allParticipants.find(p => p.id === activeSpeaker);
-      if (speaker) return speaker;
-    }
-    return allParticipants[0];
-  }, [allParticipants, activeSpeaker]);
+  const count = allParticipants.length;
 
-  // Les autres participants (miniatures)
-  const otherParticipants = useMemo(() => {
-    if (!activeParticipant) return [];
-    return allParticipants.filter(p => p.id !== activeParticipant.id);
-  }, [allParticipants, activeParticipant]);
+  // Layout avec callback pour logs
+  const layout = useMemo(
+    () => computeTikTokLayout(count, isMobile, isTablet, onLayoutCalculated),
+    [count, isMobile, isTablet, onLayoutCalculated]
+  );
 
-  // Scroll automatique vers celui qui parle
+  // Log supplémentaire pour le layout final
   useEffect(() => {
-    if (!isMobile || !activeSpeaker || !thumbnailsRef.current) return;
-    
-    const el = thumbnailsRef.current.querySelector(`[data-id="${activeSpeaker}"]`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
-    }
-  }, [activeSpeaker, isMobile]);
+    console.log('[TikTokGrid] Layout final:', layout);
+  }, [layout]);
 
-  // Rendu d'une miniature
-  const renderThumbnail = useCallback((participant) => {
-    const isSpeaking = activeSpeaker === participant.id;
-    
-    return (
-      <div
-        key={participant.id}
-        data-id={participant.id}
-        style={{
-          width: '120px',
-          flexShrink: 0,
-          aspectRatio: '16/9',
-          borderRadius: '8px',
-          overflow: 'hidden',
-          background: '#1f2937',
-          position: 'relative',
-          cursor: 'pointer',
-          border: isSpeaking ? '2px solid #3b82f6' : '2px solid transparent',
-          opacity: participant.isAudioEnabled ? 1 : 0.7
-        }}
-      >
-        {renderParticipant(participant, { width: '100%', height: '100%', isCompact: true })}
-        
-        {/* Nom du participant */}
-        <div style={{
-          position: 'absolute',
-          bottom: '4px',
-          left: '4px',
-          background: 'rgba(0,0,0,0.7)',
-          padding: '2px 6px',
-          borderRadius: '4px',
-          fontSize: '10px',
-          color: 'white',
-          zIndex: 2
-        }}>
-          {participant.name?.length > 12 ? `${participant.name.substring(0, 10)}...` : participant.name}
-        </div>
-        
-        {/* Badge "parle" */}
-        {isSpeaking && (
-          <div style={{
-            position: 'absolute',
-            top: '4px',
-            right: '4px',
-            background: '#3b82f6',
-            borderRadius: '4px',
-            padding: '2px 4px',
-            fontSize: '8px',
-            color: 'white',
-            zIndex: 2
-          }}>
-            <i className="fas fa-volume-up"></i>
-          </div>
-        )}
-      </div>
-    );
-  }, [activeSpeaker, renderParticipant]);
+  const renderCell = useCallback(
+    (participant, extraStyle = {}, key) => {
+      if (!participant) return null;
+      const isSpeaking = activeSpeaker === participant.id;
 
-  // MODE MOBILE : vidéo principale + miniatures horizontales
-  if (isMobile) {
-    if (!activeParticipant) return null;
-    
-    return (
-      <div style={{
-        position: 'relative',
-        width: '100%',
-        height: '100%',
-        background: '#000',
-        display: 'flex',
-        flexDirection: 'column'
-      }}>
-        {/* Vidéo principale */}
-        <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
-          {renderParticipant(activeParticipant, { width: '100%', height: '100%' })}
-          
-          {/* Indicateur qui parle */}
-          {activeSpeaker === activeParticipant.id && (
-            <div style={{
-              position: 'absolute',
-              bottom: '16px',
-              left: '16px',
-              background: '#3b82f6',
-              padding: '6px 12px',
-              borderRadius: '20px',
-              fontSize: '12px',
-              color: 'white',
-              zIndex: 10
-            }}>
-              <i className="fas fa-volume-up"></i> {activeParticipant.name} parle
-            </div>
-          )}
+      return (
+        <div
+          key={key ?? participant.id}
+          className={`tktk-cell${isSpeaking ? ' tktk-speaking' : ''}`}
+          style={extraStyle}
+        >
+          {renderParticipant(participant, { width: '100%', height: '100%' })}
         </div>
-        
-        {/* Miniatures horizontales */}
-        {otherParticipants.length > 0 && (
-          <div
-            ref={thumbnailsRef}
-            style={{
-              background: 'linear-gradient(to top, rgba(0,0,0,0.8), transparent)',
-              padding: '12px',
-              display: 'flex',
-              gap: '8px',
-              overflowX: 'auto',
-              overflowY: 'hidden',
-              flexShrink: 0,
-              scrollbarWidth: 'thin'
-            }}
-          >
-            {otherParticipants.map(renderThumbnail)}
-          </div>
-        )}
+      );
+    },
+    [activeSpeaker, renderParticipant]
+  );
+
+  // ── Rendu selon le layout ──────────────────────────────────────────────────
+  
+  if (layout.type === 'empty' || count === 0) {
+    return (
+      <div ref={containerRef} className="tktk-grid-root" style={{ alignItems: 'center', justifyContent: 'center' }}>
+        <span style={{ color: '#555', fontSize: 14 }}>En attente de participants…</span>
       </div>
     );
   }
 
-  // MODE DESKTOP/TABLETTE : grille classique
-  const count = allParticipants.length;
-  let cols = 1;
-  if (count === 2) cols = 2;
-  else if (count <= 4) cols = 2;
-  else if (count <= 6) cols = 3;
-  else if (count <= 9) cols = 3;
-  else cols = 4;
-  
-  const rows = Math.ceil(count / cols);
+  // --- Single ---
+  if (layout.type === 'single') {
+    return (
+      <div ref={containerRef} className="tktk-grid-root">
+        <div className="tktk-single">
+          {renderCell(allParticipants[0], { width: '100%', height: '100%' })}
+        </div>
+      </div>
+    );
+  }
 
-  return (
-    <div style={{
-      display: 'grid',
-      gridTemplateColumns: `repeat(${cols}, 1fr)`,
-      gridTemplateRows: `repeat(${rows}, 1fr)`,
-      gap: '2px',
-      width: '100%',
-      height: '100%',
-      background: '#000'
-    }}>
-      {allParticipants.map((participant) => (
+  // --- Symmetric grid ---
+  if (layout.type === 'symmetric') {
+    const { cols, rows } = layout;
+    console.log('[TikTokGrid] Rendering symmetric grid:', cols, 'x', rows);
+    return (
+      <div ref={containerRef} className="tktk-grid-root">
         <div
-          key={participant.id}
+          className="tktk-symmetric"
           style={{
-            position: 'relative',
-            overflow: 'hidden',
-            background: '#111',
-            outline: activeSpeaker === participant.id ? '2px solid #22c55e' : 'none',
-            outlineOffset: '-2px'
+            gridTemplateColumns: `repeat(${cols}, 1fr)`,
+            gridTemplateRows: `repeat(${rows}, 1fr)`,
           }}
         >
-          {renderParticipant(participant, { width: '100%', height: '100%' })}
+          {allParticipants.slice(0, cols * rows).map((p) => renderCell(p))}
         </div>
-      ))}
-    </div>
-  );
+      </div>
+    );
+  }
+
+  // --- Featured + stack ---
+  if (layout.type === 'featured-plus-stack') {
+    const featured = allParticipants[0];
+    const stackItems = allParticipants.slice(1, 3);
+    return (
+      <div ref={containerRef} className="tktk-grid-root">
+        <div className="tktk-featured-stack">
+          <div className="tktk-featured-cell">
+            {renderCell(featured, { width: '100%', height: '100%' })}
+          </div>
+          <div className="tktk-stack-col">
+            {stackItems.map((p) => (
+              <div key={p.id} className="tktk-cell" style={{ flex: 1, minHeight: 0 }}>
+                {renderParticipant(p, { width: '100%', height: '100%' })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- Featured + grid 2×2 ---
+  if (layout.type === 'featured-plus-grid') {
+    const featured = allParticipants[0];
+    const gridItems = allParticipants.slice(1, 5);
+    return (
+      <div ref={containerRef} className="tktk-grid-root">
+        <div className="tktk-featured-grid">
+          <div className="tktk-featured-cell">
+            {renderCell(featured, { width: '100%', height: '100%' })}
+          </div>
+          <div className="tktk-grid-right">
+            {gridItems.map((p) => renderCell(p))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- Grid + remainder ---
+  if (layout.type === 'grid-with-remainder') {
+    const { mainCols, mainRows, remainder } = layout;
+    const mainCount = mainCols * mainRows;
+    const mainItems = allParticipants.slice(0, mainCount);
+    const remainderItems = allParticipants.slice(mainCount, mainCount + remainder);
+    const cellWidthPercent = 100 / mainCols;
+    const remainderHeightFraction = 1 / (mainRows + 1);
+
+    return (
+      <div ref={containerRef} className="tktk-grid-root">
+        <div className="tktk-grid-remainder">
+          <div
+            className="tktk-main-grid"
+            style={{
+              gridTemplateColumns: `repeat(${mainCols}, 1fr)`,
+              gridTemplateRows: `repeat(${mainRows}, 1fr)`,
+              flex: mainRows,
+            }}
+          >
+            {mainItems.map((p) => renderCell(p))}
+          </div>
+          <div
+            className="tktk-remainder-row"
+            style={{ height: `calc(100% * ${remainderHeightFraction})` }}
+          >
+            {remainderItems.map((p) => (
+              <div
+                key={p.id}
+                className={`tktk-cell${activeSpeaker === p.id ? ' tktk-speaking' : ''}`}
+                style={{
+                  width: `${cellWidthPercent}%`,
+                  height: '100%',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  background: '#111',
+                }}
+              >
+                {renderParticipant(p, { width: '100%', height: '100%' })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- Mobile stack ---
+  if (layout.type === 'mobile-stack') {
+    const { columns } = layout;
+    return (
+      <div ref={containerRef} className="tktk-grid-root">
+        <div
+          className="tktk-mobile-stack"
+          style={{
+            gridTemplateColumns: `repeat(${columns}, 1fr)`,
+            gridTemplateRows: columns === 1
+              ? `repeat(${allParticipants.length}, 1fr)`
+              : `repeat(${Math.ceil(allParticipants.length / 2)}, 1fr)`,
+          }}
+        >
+          {allParticipants.map((p) => renderCell(p))}
+        </div>
+      </div>
+    );
+  }
+
+  return null;
 };
 
 export default TikTokVideoGrid;

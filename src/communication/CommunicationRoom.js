@@ -51,7 +51,7 @@ const CommunicationRoom = ({ user }) => {
   const [newChatMessage, setNewChatMessage] = useState('');
   
   // NOUVEAUX ÉTATS PROFESSIONNELS
-  const [isChatOpen, setIsChatOpen] = useState(true);
+  const [isChatOpen, setIsChatOpen] = useState(false); // ✅ FIX MOBILE: fermé par défaut, toggle pour ouvrir
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [presenterId, setPresenterId] = useState(null);
   const [activeSpeaker, setActiveSpeaker] = useState(null);
@@ -2872,19 +2872,28 @@ const CommunicationRoom = ({ user }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
-          minHeight: '85vh',
           backgroundColor: '#0F172A',
-          borderRadius: isFullscreen ? '0' : '20px',
+          borderRadius: (isFullscreen || isMobile) ? '0' : '20px',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: isFullscreen ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
-          border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
-          position: 'relative',
+          boxShadow: (isFullscreen || isMobile) ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
+          border: (isFullscreen || isMobile) ? 'none' : '1px solid rgba(255,255,255,0.1)',
+          position: isMobile ? 'fixed' : 'relative',
+          // Mobile: position fixed plein écran, ignore le padding parent
+          top: isMobile ? 0 : 'auto',
+          left: isMobile ? 0 : 'auto',
+          right: isMobile ? 0 : 'auto',
+          bottom: isMobile ? 0 : 'auto',
           width: '100%',
-          // ✅ FIX: 'auto' empêchait flex:1 de fonctionner sur les enfants (hauteur = 0)
-          // On donne une hauteur réelle : 100vh sur fullscreen, hauteur viewport calculée sinon
-          height: isFullscreen ? '100vh' : `calc(100vh - ${isMobile ? '60px' : '80px'})`
+          // ✅ FIX: hauteur réelle pour que flex:1 fonctionne sur les enfants
+          height: isFullscreen
+            ? '100vh'
+            : isMobile
+              ? '100%'   // 100% de position:fixed = plein écran garanti
+              : `calc(100vh - 80px)`,
+          zIndex: isMobile ? 9999 : 'auto',
+        }}
         }}
       >
         <style>{globalStyles}</style>
@@ -2967,7 +2976,7 @@ const CommunicationRoom = ({ user }) => {
         {/* En-tête amélioré */}
         <div style={{
           background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
-          padding: isFullscreen ? '1rem 1.5rem' : '1.5rem 2rem',
+          padding: isFullscreen ? '0.5rem 1rem' : isMobile ? '0.6rem 1rem' : '1.5rem 2rem',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -2975,7 +2984,9 @@ const CommunicationRoom = ({ user }) => {
           backdropFilter: 'blur(10px)',
           position: 'relative',
           overflow: 'hidden',
-          flexShrink: 0
+          flexShrink: 0,
+          // Mobile: hauteur fixe compacte (~56px) pour laisser max de place aux vidéos
+          minHeight: isMobile ? '56px' : 'auto',
         }}>
           <div style={{
             position: 'absolute',
@@ -3475,6 +3486,35 @@ const CommunicationRoom = ({ user }) => {
                 )}
           </div>
           
+          {/* ✅ MOBILE: Bouton flottant pour ouvrir/fermer le chat (style TikTok) */}
+          {isMobile && (
+            <button
+              onClick={() => setIsChatOpen(prev => !prev)}
+              style={{
+                position: 'absolute',
+                bottom: isChatOpen ? `calc(45vh + 8px)` : '8px',
+                right: '8px',
+                zIndex: 1100,
+                background: isChatOpen ? 'rgba(59,130,246,0.9)' : 'rgba(30,41,59,0.85)',
+                border: '1px solid rgba(255,255,255,0.2)',
+                borderRadius: '20px',
+                color: 'white',
+                padding: '6px 12px',
+                fontSize: '0.75rem',
+                fontWeight: '600',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                cursor: 'pointer',
+                backdropFilter: 'blur(10px)',
+                transition: 'all 0.3s ease',
+              }}
+            >
+              <i className={`fas fa-${isChatOpen ? 'times' : 'comments'}`}></i>
+              {isChatOpen ? 'Fermer' : 'Chat'}
+            </button>
+          )}
+
           {/* ✅ FIX MOBILE: Chat en overlay sur mobile (comme TikTok), panel latéral sur desktop */}
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.95)',

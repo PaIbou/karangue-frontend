@@ -280,7 +280,7 @@ const CommunicationRoom = ({ user }) => {
         videoLayoutManagerRef.current.destroy();
       }
     };
-  }, []); // Dépendances vides car les managers sont créés une seule fois
+  }, []);
 
   // Déterminer le rôle utilisateur
   useEffect(() => {
@@ -295,7 +295,6 @@ const CommunicationRoom = ({ user }) => {
   }, [user]);
 
   // ✅ SYNC TEMPS RÉEL — Hook useCommunicationSync
-  const syncUserId = localStorage.getItem('userId');
   useCommunicationSync({
     autoConnect: !isInRoom,
     debug: false,
@@ -1090,26 +1089,6 @@ const CommunicationRoom = ({ user }) => {
           activeSpeakerDetectorRef.current.registerPeer(peerId, pc, remoteStream);
         }
         
-        if (videoLayoutManagerRef.current && videoContainerRef.current) {
-          const videoElement = document.createElement('video');
-          videoElement.srcObject = remoteStream;
-          videoElement.autoplay = true;
-          videoElement.playsInline = true;
-          videoElement.muted = false;
-          
-          videoElement.onclick = () => {
-            if (videoLayoutManagerRef.current) {
-              videoLayoutManagerRef.current.setFullscreen(peerId);
-            }
-          };
-          
-          videoLayoutManagerRef.current.addParticipant(peerId, videoElement, {
-            name: participantsInfo[peerId]?.userName || `Participant ${peerId.substring(0, 6)}`,
-            stream: remoteStream,
-            isLocal: false
-          });
-        }
-        
         if (remoteStream.getAudioTracks().length > 0 && !activeSpeakerDetectorRef.current) {
           try {
             const audioContext = new (window.AudioContext || window.webkitAudioContext)();
@@ -1219,7 +1198,7 @@ const CommunicationRoom = ({ user }) => {
     }
 
     return pc;
-  }, [iceServers, videoQuality, participantsInfo]);
+  }, [iceServers, videoQuality]);
 
   // Contrôles média
   const toggleAudio = useCallback(() => {
@@ -1791,7 +1770,7 @@ const CommunicationRoom = ({ user }) => {
           </div>
         ) : (
           <div>
-            {waitingRoomUsers.map((waitingUser, index) => (
+            {waitingRoomUsers.map((waitingUser) => (
               <div key={waitingUser.userId} className="waiting-user-card" style={{
                 background: 'white',
                 borderRadius: '12px',
@@ -1991,7 +1970,6 @@ const CommunicationRoom = ({ user }) => {
   // Rendu mode salle avec interface Zoom/Meet (WebRTC P2P)
   if (isInRoom && selectedSession) {
     const participantCount = Object.keys(participantsInfo).length;
-    const otherParticipants = Object.entries(participantsInfo).filter(([id]) => id !== presenterId);
     
     return (
       <div 
@@ -2427,7 +2405,7 @@ const CommunicationRoom = ({ user }) => {
           
           <div style={{ display: 'flex', gap: '0.75rem', position: 'relative', zIndex: 1, flexShrink: 0 }}>
             <button
-              onClick={() => videoLayoutManagerRef.current?.setLayout('grid')}
+              onClick={() => setCurrentLayout('grid')}
               className="btn-tertiary"
               style={{
                 padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
@@ -2441,7 +2419,7 @@ const CommunicationRoom = ({ user }) => {
             </button>
             
             <button
-              onClick={() => videoLayoutManagerRef.current?.setLayout('spotlight')}
+              onClick={() => setCurrentLayout('spotlight')}
               className="btn-tertiary"
               style={{
                 padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
@@ -2455,7 +2433,7 @@ const CommunicationRoom = ({ user }) => {
             </button>
             
             <button
-              onClick={() => videoLayoutManagerRef.current?.setLayout('sidebar')}
+              onClick={() => setCurrentLayout('sidebar')}
               className="btn-tertiary"
               style={{
                 padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
@@ -2814,7 +2792,7 @@ const CommunicationRoom = ({ user }) => {
                   >
                     {chatMessages.map((msg, index) => (
                       <div 
-                        key={index}
+                        key={msg.id || index}
                         className="chat-message"
                         style={{
                           marginBottom: '1rem',
@@ -2944,7 +2922,7 @@ const CommunicationRoom = ({ user }) => {
           waitingRoomCount={waitingRoomUsers.length}
           onOpenWaitingRoom={() => setShowWaitingRoomModal(true)}
           currentLayout={currentLayout}
-          onLayoutChange={(layout) => videoLayoutManagerRef.current?.setLayout(layout)}
+          onLayoutChange={(layout) => setCurrentLayout(layout)}
         />
 
         {/* Modal pour la salle d'attente */}
@@ -2954,8 +2932,6 @@ const CommunicationRoom = ({ user }) => {
   }
 
   // MODE LISTE DES SESSIONS
-  const isMobileViewGlobal = typeof window !== 'undefined' && window.innerWidth < 768;
-
   return (
     <div style={{ padding: '1rem', minHeight: 'calc(100vh - 80px)', boxSizing: 'border-box' }}>
       <style>{`

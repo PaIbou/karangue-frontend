@@ -1,5 +1,5 @@
 // communication/TikTokVideoGrid.js
-// VERSION TIKTOK LIVE STYLE - Ratio contrôlé + centrage parfait
+// VERSION TIKTOK LIVE STYLE - Layout optimisé pour 3 participants sur mobile
 
 import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 
@@ -13,7 +13,7 @@ const getIsTablet = () =>
   window.innerWidth < 1024;
 
 // ─── Calcul du layout avec contrôle de ratio TIKTOK STYLE ────────────────────
-const computeTikTokLayout = (count, containerHeight, isMobile, isTablet) => {
+const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, isTablet) => {
   // ✅ TIKTOK FIX: Si la hauteur est trop faible, on force 1 colonne
   const MIN_HEIGHT_FOR_2_COLUMNS = 400;
   const canFit2Columns = containerHeight >= MIN_HEIGHT_FOR_2_COLUMNS;
@@ -23,42 +23,68 @@ const computeTikTokLayout = (count, containerHeight, isMobile, isTablet) => {
   if (count <= 0) {
     result = { type: 'empty' };
   }
-  // ✅ CORRECTION TIKTOK STYLE : 2 participants avec hauteur suffisante
+  // ✅ CORRECTION MAJEURE: Layout mobile optimisé pour TikTok Live
   else if (isMobile) {
-    console.log(`[TikTokGrid] Mobile - count: ${count}, height: ${containerHeight}px`);
+    console.log(`[TikTokGrid] Mobile - count: ${count}, height: ${containerHeight}px, width: ${containerWidth}px`);
     
     if (count === 1) {
+      // 1 participant : plein écran
       result = { type: 'single', aspectRatio: '9/16' };
     } 
-    else if (count === 2 && canFit2Columns) {
-      // ✅ TIKTOK STYLE: 2 colonnes avec ratio contrôlé
+    else if (count === 2) {
+      // 2 participants : 2 colonnes si possible, sinon empilés
+      if (canFit2Columns && containerWidth >= 500) {
+        result = { 
+          type: 'symmetric', 
+          cols: 2, 
+          rows: 1,
+          aspectRatio: '9/16',
+          useDynamicHeight: true
+        };
+        console.log(`[TikTokGrid] ✅ 2 participants → 2 colonnes`);
+      } else {
+        result = { type: 'mobile-stack', columns: 2, aspectRatio: '9/16' };
+        console.log(`[TikTokGrid] ✅ 2 participants → 2 colonnes (stack)`);
+      }
+    }
+    else if (count === 3) {
+      // ✅ TIKTOK LIVE STYLE: 3 participants = 1 grand + 2 petits en bas
+      result = { 
+        type: 'tiktok-live-3', 
+        aspectRatio: '9/16',
+        mainHeight: 0.65,  // 65% pour le participant principal
+        secondaryHeight: 0.35  // 35% pour les 2 petits
+      };
+      console.log(`[TikTokGrid] ✅ 3 participants → layout TikTok Live (1 grand + 2 petits)`);
+    }
+    else if (count === 4) {
+      // 4 participants : grille 2x2
       result = { 
         type: 'symmetric', 
         cols: 2, 
-        rows: 1,
+        rows: 2, 
         aspectRatio: '9/16',
-        useDynamicHeight: true
+        useDynamicHeight: false
       };
-      console.log(`[TikTokGrid] ✅ 2 participants → 2 colonnes (hauteur ${containerHeight}px >= 400px)`);
-    }
-    else if (count === 2 && !canFit2Columns) {
-      // Fallback: 1 colonne si hauteur insuffisante
-      result = { type: 'mobile-stack', columns: 1, aspectRatio: '9/16' };
-      console.log(`[TikTokGrid] ⚠️ Hauteur trop faible → 1 colonne`);
-    }
-    else if (count <= 4) {
-      result = { type: 'mobile-stack', columns: 1, aspectRatio: '9/16' };
+      console.log(`[TikTokGrid] ✅ 4 participants → grille 2x2`);
     }
     else {
-      result = { type: 'mobile-stack', columns: 2, aspectRatio: '9/16' };
+      // 5+ participants : grille défilable
+      result = { 
+        type: 'mobile-scrollable', 
+        columns: 2, 
+        aspectRatio: '9/16' 
+      };
+      console.log(`[TikTokGrid] ✅ ${count} participants → grille défilable 2 colonnes`);
     }
   }
   // Tablet : 2 colonnes max
   else if (isTablet) {
-    if (count === 1) result = { type: 'single', aspectRatio: '9/16' };
-    else if (count === 2) result = { type: 'symmetric', cols: 2, rows: 1, aspectRatio: '9/16' };
-    else if (count <= 4) result = { type: 'symmetric', cols: 2, rows: 2, aspectRatio: '9/16' };
-    else result = { type: 'symmetric', cols: 2, rows: Math.ceil(count / 2), aspectRatio: '9/16' };
+    if (count === 1) result = { type: 'single', aspectRatio: '16/9' };
+    else if (count === 2) result = { type: 'symmetric', cols: 2, rows: 1, aspectRatio: '16/9' };
+    else if (count === 3) result = { type: 'featured-plus-stack', featuredIndex: 0, stackCount: 2, aspectRatio: '16/9' };
+    else if (count <= 4) result = { type: 'symmetric', cols: 2, rows: 2, aspectRatio: '16/9' };
+    else result = { type: 'symmetric', cols: 2, rows: Math.ceil(count / 2), aspectRatio: '16/9' };
   }
   // Desktop
   else {
@@ -97,12 +123,12 @@ const GRID_STYLES = `
     height: 100%;
     gap: 2px;
   }
-  /* ✅ TIKTOK STYLE: Hauteur dynamique pour les vidéos */
   .tktk-symmetric-dynamic {
     display: grid;
     width: 100%;
     gap: 2px;
     align-items: center;
+    height: 100%;
   }
   .tktk-featured-stack {
     display: flex;
@@ -155,7 +181,54 @@ const GRID_STYLES = `
     height: 100%;
     gap: 2px;
   }
-  /* ✅ TIKTOK STYLE: Container vidéo avec ratio contrôlé */
+  /* ✅ NOUVEAU: Layout TikTok Live pour 3 participants */
+  .tktk-tiktok-live {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    gap: 2px;
+    background: #000;
+  }
+  .tktk-tiktok-live-main {
+    flex: 2;
+    min-height: 0;
+    position: relative;
+    background: #000;
+    overflow: hidden;
+  }
+  .tktk-tiktok-live-secondary {
+    flex: 1;
+    display: flex;
+    gap: 2px;
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    background: #0F172A;
+  }
+  .tktk-tiktok-live-secondary-item {
+    flex: 0 0 auto;
+    width: 33.33%;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+    background: #000;
+    scroll-snap-align: start;
+  }
+  /* ✅ NOUVEAU: Layout scrollable pour plus de participants */
+  .tktk-mobile-scrollable {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 2px;
+    width: 100%;
+    height: 100%;
+    overflow-y: auto;
+    align-content: flex-start;
+  }
+  .tktk-mobile-scrollable .tktk-cell {
+    aspect-ratio: 9 / 16;
+  }
   .tktk-cell {
     position: relative;
     overflow: hidden;
@@ -163,11 +236,9 @@ const GRID_STYLES = `
     min-height: 0;
     min-width: 0;
   }
-  /* ✅ TIKTOK STYLE: Ratio 9:16 pour mobile */
   .tktk-cell-portrait {
     aspect-ratio: 9 / 16;
   }
-  /* ✅ TIKTOK STYLE: Ratio 16:9 pour desktop */
   .tktk-cell-landscape {
     aspect-ratio: 16 / 9;
   }
@@ -176,12 +247,23 @@ const GRID_STYLES = `
     outline-offset: -2px;
     z-index: 1;
   }
-  /* ✅ TIKTOK STYLE: Vidéo parfaitement centrée */
   .tktk-video-element {
     width: 100%;
     height: 100%;
     object-fit: cover;
     object-position: center;
+  }
+  
+  /* Media queries pour ajuster les petits participants sur mobile */
+  @media (max-width: 768px) {
+    .tktk-tiktok-live-secondary-item {
+      width: 40%;
+    }
+  }
+  @media (max-width: 480px) {
+    .tktk-tiktok-live-secondary-item {
+      width: 45%;
+    }
   }
 `;
 
@@ -211,7 +293,7 @@ const TikTokVideoGrid = ({
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const containerRef = useRef(null);
 
-  // Observer la taille du container (clé pour le calcul TikTok style)
+  // Observer la taille du container
   useEffect(() => {
     if (!containerRef.current) return;
     
@@ -222,7 +304,6 @@ const TikTokVideoGrid = ({
           height: containerRef.current.clientHeight
         };
         setContainerSize(newSize);
-        console.log('[TikTokGrid] Container size:', newSize.width, 'x', newSize.height);
       }
     };
     
@@ -252,20 +333,20 @@ const TikTokVideoGrid = ({
 
   const count = allParticipants.length;
 
-  // Layout avec la hauteur du container pour le calcul TikTok style
+  // Layout avec la hauteur et largeur du container
   const layout = useMemo(
-    () => computeTikTokLayout(count, containerSize.height, isMobile, isTablet),
-    [count, containerSize.height, isMobile, isTablet]
+    () => computeTikTokLayout(count, containerSize.height, containerSize.width, isMobile, isTablet),
+    [count, containerSize.height, containerSize.width, isMobile, isTablet]
   );
 
   // Callback pour debug
   useEffect(() => {
     if (onLayoutCalculated) {
-      onLayoutCalculated({ ...layout, count, containerHeight: containerSize.height });
+      onLayoutCalculated({ ...layout, count, containerHeight: containerSize.height, containerWidth: containerSize.width });
     }
-  }, [layout, count, containerSize.height, onLayoutCalculated]);
+  }, [layout, count, containerSize.height, containerSize.width, onLayoutCalculated]);
 
-  // ✅ TIKTOK STYLE: Rendu d'une cellule avec ratio contrôlé
+  // Rendu d'une cellule
   const renderCell = useCallback(
     (participant, extraStyle = {}, key) => {
       if (!participant) return null;
@@ -285,7 +366,41 @@ const TikTokVideoGrid = ({
     [activeSpeaker, layout.aspectRatio, renderParticipant]
   );
 
-  // ── Rendu selon le layout ──────────────────────────────────────────────────
+  // ── Layout TikTok Live pour 3 participants (mobile) ──
+  if (layout.type === 'tiktok-live-3') {
+    const mainParticipant = allParticipants[0];
+    const secondaryParticipants = allParticipants.slice(1, 3);
+    
+    return (
+      <div ref={containerRef} className="tktk-grid-root">
+        <div className="tktk-tiktok-live">
+          {/* Participant principal (grand) */}
+          <div className="tktk-tiktok-live-main">
+            {renderCell(mainParticipant, { width: '100%', height: '100%' })}
+          </div>
+          {/* Participants secondaires (2 petits en bas) */}
+          <div className="tktk-tiktok-live-secondary">
+            {secondaryParticipants.map((p, idx) => (
+              <div key={p.id} className="tktk-tiktok-live-secondary-item">
+                {renderCell(p, { width: '100%', height: '100%' })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Layout scrollable pour 5+ participants ──
+  if (layout.type === 'mobile-scrollable') {
+    return (
+      <div ref={containerRef} className="tktk-grid-root">
+        <div className="tktk-mobile-scrollable">
+          {allParticipants.map((p) => renderCell(p))}
+        </div>
+      </div>
+    );
+  }
   
   if (layout.type === 'empty' || count === 0) {
     return (
@@ -306,12 +421,10 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // --- Symmetric grid (TIKTOK STYLE avec hauteur dynamique si besoin) ---
+  // --- Symmetric grid ---
   if (layout.type === 'symmetric') {
     const { cols, rows, useDynamicHeight } = layout;
-    console.log('[TikTokGrid] Rendering symmetric grid:', cols, 'x', rows, 'dynamicHeight:', useDynamicHeight);
     
-    // ✅ TIKTOK STYLE: Si hauteur dynamique, on laisse les vidéos prendre la hauteur naturelle
     if (useDynamicHeight) {
       return (
         <div ref={containerRef} className="tktk-grid-root">
@@ -320,7 +433,7 @@ const TikTokVideoGrid = ({
             style={{
               gridTemplateColumns: `repeat(${cols}, 1fr)`,
               gap: '2px',
-              height: 'auto',
+              height: '100%',
               alignItems: 'center'
             }}
           >

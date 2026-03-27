@@ -13,7 +13,7 @@ import MeetingRoom from './MeetingRoom';
 import DebugOverlay from './DebugOverlay';
 import { API_BASE_URL, SOCKET_URL } from '../config';
 
-const CommunicationRoom = ({ user }) => {
+const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   // États principaux
   const [sessions, setSessions] = useState([]);
   const [selectedSession, setSelectedSession] = useState(null);
@@ -93,6 +93,15 @@ const CommunicationRoom = ({ user }) => {
   const reconnectionManagerRef = useRef(null);
   const activeSpeakerDetectorRef = useRef(null);
   const videoLayoutManagerRef = useRef(null);
+
+  // ✅ MODIFICATION 1: Notifier le parent des changements d'état de la salle
+  useEffect(() => {
+    if (isInRoom && onEnterRoom) {
+      onEnterRoom(); // On entre dans une salle → mode plein écran
+    } else if (!isInRoom && onLeaveRoom) {
+      onLeaveRoom(); // On quitte la salle → retour au mode normal
+    }
+  }, [isInRoom, onEnterRoom, onLeaveRoom]);
 
   // Configuration ICE
   const iceServers = useMemo(() => ({
@@ -3925,11 +3934,15 @@ const CommunicationRoom = ({ user }) => {
     );
   }
 
-  // MODE LISTE DES SESSIONS
+  // ✅ MODIFICATION 2: MODE LISTE DES SESSIONS - style optimisé pour le Dashboard
   const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
 
   return (
-    <div style={{ padding: '1rem', minHeight: 'calc(100vh - 80px)', boxSizing: 'border-box' }}>
+    <div style={{ 
+      padding: '0',  // ✅ Changé de '1rem' à '0' pour éviter les marges supplémentaires
+      minHeight: 'auto',  // ✅ Changé de 'calc(100vh - 80px)' à 'auto'
+      boxSizing: 'border-box' 
+    }}>
       <style>{globalStyles}{`
         /* ===== RESPONSIVE LISTE SESSIONS ===== */
         .comm-hero {

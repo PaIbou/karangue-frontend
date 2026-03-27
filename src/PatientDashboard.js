@@ -43,7 +43,11 @@ const PatientDashboard = () => {
   const [callActive, setCallActive] = useState(false);
   const [chatFullscreen, setChatFullscreen] = useState(false);
   
-  // ✅ MODIFICATION 1: Ajouter un état pour détecter l'onglet conférence
+  // ✅ MODIFICATION 1: Ajouter un état pour détecter si l'utilisateur est DANS une salle de conférence
+  const [isInConferenceRoom, setIsInConferenceRoom] = useState(false);
+  
+  // ✅ MODIFICATION 2: Détecter si on doit masquer header et onglets
+  // Masquer uniquement quand l'onglet conférence est actif ET que l'utilisateur est dans une salle
   const [isConferenceActive, setIsConferenceActive] = useState(false);
   
   const handleCallStatusChange = useCallback((status) => {
@@ -102,10 +106,11 @@ const PatientDashboard = () => {
     localStorage.setItem('patientActiveTab', activeTab);
   }, [activeTab]);
 
-  // ✅ MODIFICATION 2: Détecter l'onglet conférence pour masquer header et onglets
+  // ✅ MODIFICATION 3: Détecter l'onglet conférence et l'état dans la salle
   useEffect(() => {
-    setIsConferenceActive(activeTab === 'conference');
-  }, [activeTab]);
+    // Masquer header et onglets uniquement si on est sur l'onglet conférence ET dans une salle
+    setIsConferenceActive(activeTab === 'conference' && isInConferenceRoom);
+  }, [activeTab, isInConferenceRoom]);
 
   // Vérification du montage du composant
   useEffect(() => {
@@ -434,6 +439,15 @@ const PatientDashboard = () => {
 
     return { futureAppointments, pastAppointments, nextAppointment };
   }, [appointments]);
+
+  // ✅ MODIFICATION 4: Handlers pour la conférence
+  const handleEnterConferenceRoom = useCallback(() => {
+    setIsInConferenceRoom(true);
+  }, []);
+
+  const handleLeaveConferenceRoom = useCallback(() => {
+    setIsInConferenceRoom(false);
+  }, []);
 
   // Rendu de la fiche patient
   const renderPatientCardTab = useCallback(() => (
@@ -1226,12 +1240,16 @@ const PatientDashboard = () => {
     return <PatientCalling setActiveTab={setActiveTab} onCallStatusChange={handleCallStatusChange} />;
   }, [setActiveTab, handleCallStatusChange]);
 
-  // ✅ MODIFICATION 3: Onglet Conférence avec style plein écran
+  // ✅ MODIFICATION 5: Onglet Conférence avec callbacks pour gérer l'état plein écran
   const renderConferenceTab = useCallback(() => (
     <div className="tab-content" style={{ padding: 0, margin: 0, borderRadius: 0, boxShadow: 'none' }}>
-      <CommunicationRoom user={user} />
+      <CommunicationRoom 
+        user={user} 
+        onEnterRoom={handleEnterConferenceRoom}
+        onLeaveRoom={handleLeaveConferenceRoom}
+      />
     </div>
-  ), [user]);
+  ), [user, handleEnterConferenceRoom, handleLeaveConferenceRoom]);
 
   const renderPrescriptionsTab = useCallback(() => (
     <div className="tab-content">
@@ -1324,13 +1342,21 @@ const PatientDashboard = () => {
           .call-active .tab-navigation     { display: none !important; }
           .call-active .dashboard-main     { padding: 0 !important; margin: 0 !important; }
           
-          /* ✅ NOUVEAU: Masquer header et onglets pendant la conférence */
+          /* ✅ MODIFICATION 6: Masquer header et onglets pendant la conférence UNIQUEMENT quand on est DANS une salle */
           .conference-active .dashboard-header { display: none !important; }
           .conference-active .tab-navigation { display: none !important; }
           .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; }
           .conference-active .dashboard-main > div:first-child { height: 100% !important; min-height: 100vh !important; }
           .conference-active .tab-content { padding: 0 !important; margin: 0 !important; height: 100vh !important; border-radius: 0 !important; box-shadow: none !important; }
         }
+        
+        /* Version desktop aussi */
+        .conference-active .dashboard-header { display: none !important; }
+        .conference-active .tab-navigation { display: none !important; }
+        .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; }
+        .conference-active .dashboard-main > div:first-child { height: 100% !important; min-height: 100vh !important; }
+        .conference-active .tab-content { padding: 0 !important; margin: 0 !important; height: 100vh !important; border-radius: 0 !important; box-shadow: none !important; }
+        
         .header-content { max-width: 1200px; margin: 0 auto; padding: 0 1rem; display: flex; justify-content: space-between; align-items: center; }
         .logo { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; font-weight: 700; }
         .user-menu { display: flex; align-items: center; gap: 1rem; }
@@ -1423,77 +1449,79 @@ const PatientDashboard = () => {
         {/* MODIFICATION: Mise à jour de la className du main */}
         <main className={`dashboard-main ${activeTab === 'teleconsultation' && window.innerWidth <= 768 ? 'teleconsult-mobile' : ''}`}>
           
-          {/* Navigation par onglets */}
-          <div className="tab-navigation">
-            <button 
-              className={`tab-button ${activeTab === 'dashboard' ? 'active' : ''}`}
-              onClick={() => setActiveTab('dashboard')}
-            >
-              <i className="fas fa-home"></i> Tableau de bord
-            </button>
-            <button 
-              className={`tab-button ${activeTab === 'search' ? 'active' : ''}`}
-              onClick={() => setActiveTab('search')}
-            >
-              <i className="fas fa-search"></i> Prendre Rendez-vous
-            </button>
-            <button 
-              className={`tab-button ${activeTab === 'profile-card' ? 'active' : ''}`}
-              onClick={() => setActiveTab('profile-card')}
-            >
-              <i className="fas fa-file-alt"></i> Ma Fiche Patient
-            </button>
-            <button 
-              className={`tab-button ${activeTab === 'medical-record' ? 'active' : ''}`}
-              onClick={() => setActiveTab('medical-record')}
-            >
-              <i className="fas fa-notes-medical"></i> Dossier Médical
-            </button>
-            <button 
-              className={`tab-button ${activeTab === 'profile' ? 'active' : ''}`}
-              onClick={() => {
-                setActiveTab('profile');
-                setProfileMessage('');
-              }}
-            >
-              <i className="fas fa-user-edit"></i> Modifier Profil
-            </button>
-            <button 
-              className={`tab-button ${activeTab === 'messaging' ? 'active' : ''}`}
-              onClick={() => setActiveTab('messaging')}
-            >
-              <i className="fas fa-comments"></i> Messagerie
-            </button>
-            <button 
-              className={`tab-button ${activeTab === 'teleconsultation' ? 'active' : ''}`}
-              onClick={() => setActiveTab('teleconsultation')}
-            >
-              <i className="fas fa-video"></i> Téléconsultation
-            </button>
-            <button 
-              className={`tab-button ${activeTab === 'conference' ? 'active' : ''}`}
-              onClick={() => setActiveTab('conference')}
-              style={{
-                backgroundColor: activeTab === 'conference' ? '#3B82F6' : 'transparent',
-                color: activeTab === 'conference' ? 'white' : '#6B7280',
-                borderRadius: activeTab === 'conference' ? '8px' : '0',
-              }}
-            >
-              <span role="img" aria-label="conférence">📹</span> Conférence
-            </button>
-            <button 
-              className={`tab-button ${activeTab === 'prescriptions' ? 'active' : ''}`}
-              onClick={() => setActiveTab('prescriptions')}
-            >
-              <i className="fas fa-file-prescription"></i> Ordonnances
-            </button>
-            <button 
-              className={`tab-button ${activeTab === 'documents' ? 'active' : ''}`}
-              onClick={() => setActiveTab('documents')}
-            >
-              <i className="fas fa-folder-open"></i> Documents
-            </button>
-          </div>
+          {/* ✅ MODIFICATION 7: Navigation par onglets - toujours visible sauf quand isConferenceActive est true */}
+          {!isConferenceActive && (
+            <div className="tab-navigation">
+              <button 
+                className={`tab-button ${activeTab === 'dashboard' ? 'active' : ''}`}
+                onClick={() => setActiveTab('dashboard')}
+              >
+                <i className="fas fa-home"></i> Tableau de bord
+              </button>
+              <button 
+                className={`tab-button ${activeTab === 'search' ? 'active' : ''}`}
+                onClick={() => setActiveTab('search')}
+              >
+                <i className="fas fa-search"></i> Prendre Rendez-vous
+              </button>
+              <button 
+                className={`tab-button ${activeTab === 'profile-card' ? 'active' : ''}`}
+                onClick={() => setActiveTab('profile-card')}
+              >
+                <i className="fas fa-file-alt"></i> Ma Fiche Patient
+              </button>
+              <button 
+                className={`tab-button ${activeTab === 'medical-record' ? 'active' : ''}`}
+                onClick={() => setActiveTab('medical-record')}
+              >
+                <i className="fas fa-notes-medical"></i> Dossier Médical
+              </button>
+              <button 
+                className={`tab-button ${activeTab === 'profile' ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveTab('profile');
+                  setProfileMessage('');
+                }}
+              >
+                <i className="fas fa-user-edit"></i> Modifier Profil
+              </button>
+              <button 
+                className={`tab-button ${activeTab === 'messaging' ? 'active' : ''}`}
+                onClick={() => setActiveTab('messaging')}
+              >
+                <i className="fas fa-comments"></i> Messagerie
+              </button>
+              <button 
+                className={`tab-button ${activeTab === 'teleconsultation' ? 'active' : ''}`}
+                onClick={() => setActiveTab('teleconsultation')}
+              >
+                <i className="fas fa-video"></i> Téléconsultation
+              </button>
+              <button 
+                className={`tab-button ${activeTab === 'conference' ? 'active' : ''}`}
+                onClick={() => setActiveTab('conference')}
+                style={{
+                  backgroundColor: activeTab === 'conference' ? '#3B82F6' : 'transparent',
+                  color: activeTab === 'conference' ? 'white' : '#6B7280',
+                  borderRadius: activeTab === 'conference' ? '8px' : '0',
+                }}
+              >
+                <span role="img" aria-label="conférence">📹</span> Conférence
+              </button>
+              <button 
+                className={`tab-button ${activeTab === 'prescriptions' ? 'active' : ''}`}
+                onClick={() => setActiveTab('prescriptions')}
+              >
+                <i className="fas fa-file-prescription"></i> Ordonnances
+              </button>
+              <button 
+                className={`tab-button ${activeTab === 'documents' ? 'active' : ''}`}
+                onClick={() => setActiveTab('documents')}
+              >
+                <i className="fas fa-folder-open"></i> Documents
+              </button>
+            </div>
+          )}
           
           {/* Contenu de l'onglet actif */}
           {renderTabContent()}

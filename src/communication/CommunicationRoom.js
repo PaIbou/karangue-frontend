@@ -160,15 +160,14 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     volume: 1.0
   }), []);
 
-  // ✅ FIX BUG 3 : isMobile réactif au resize (était figé au montage avec useMemo)
-  const [isMobile, setIsMobile] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return window.innerWidth < 768;
-  });
+  // ✅ FIX : isMobile réactif au resize
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
   useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth < 768);
-    window.addEventListener('resize', handleResize, { passive: true });
-    return () => window.removeEventListener('resize', handleResize);
+    const fn = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', fn, { passive: true });
+    return () => window.removeEventListener('resize', fn);
   }, []);
 
   // Mettre à jour les messages non lus
@@ -326,35 +325,20 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       }
     });
 
-    if (videoContainerRef.current && !videoLayoutManagerRef.current) {
-      videoLayoutManagerRef.current = new VideoLayoutManager({
-        containerElement: videoContainerRef.current,
-        defaultLayout: 'grid',
-        maxGridVideos: 25,
-        gap: 8,
-        padding: 16,
-        minVideoWidth: 160,
-        minVideoHeight: 90,
-        aspectRatio: 16/9,
-        spotlightSize: 0.7,
-        sidebarWidth: 280,
-        sidebarPosition: 'right',
-        animationDuration: 300,
-        debug: process.env.NODE_ENV === 'development',
-        
-        onLayoutChange: (newLayout, previousLayout) => {
-          console.log(`🎨 Layout changé: ${previousLayout} → ${newLayout}`);
-          setCurrentLayout(newLayout);
-        },
-        
-        onVideoClick: (participantId) => {
-          console.log(`🖱️ Vidéo cliquée: ${participantId}`);
-          if (videoLayoutManagerRef.current) {
-            videoLayoutManagerRef.current.setFullscreen(participantId);
-          }
-        }
-      });
-    }
+    // ✅ FIX : VideoLayoutManager sans containerElement
+    // Evite la manipulation DOM directe qui conflicte avec TikTokVideoGrid (React)
+    videoLayoutManagerRef.current = new VideoLayoutManager({
+      containerElement: null,
+      defaultLayout: 'grid',
+      maxGridVideos: 25,
+      gap: 8,
+      padding: 16,
+      debug: process.env.NODE_ENV === 'development',
+      onLayoutChange: (newLayout, previousLayout) => {
+        console.log(`🎨 Layout changé: ${previousLayout} → ${newLayout}`);
+        setCurrentLayout(newLayout);
+      },
+    });
 
     return () => {
       if (reconnectionManagerRef.current) {
@@ -1139,25 +1123,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           activeSpeakerDetectorRef.current.registerPeer(peerId, pc, remoteStream);
         }
         
-        if (videoLayoutManagerRef.current && videoContainerRef.current) {
-          const videoElement = document.createElement('video');
-          videoElement.srcObject = remoteStream;
-          videoElement.autoplay = true;
-          videoElement.playsInline = true;
-          videoElement.muted = false;
-          
-          videoElement.onclick = () => {
-            if (videoLayoutManagerRef.current) {
-              videoLayoutManagerRef.current.setFullscreen(peerId);
-            }
-          };
-          
-          videoLayoutManagerRef.current.addParticipant(peerId, videoElement, {
-            name: participantsInfo[peerId]?.userName || `Participant ${peerId.substring(0, 6)}`,
-            stream: remoteStream,
-            isLocal: false
-          });
-        }
+        // ✅ FIX : addParticipant supprimé — TikTokVideoGrid gère le rendu React
         
         if (remoteStream.getAudioTracks().length > 0 && !activeSpeakerDetectorRef.current) {
           try {
@@ -3287,226 +3253,122 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           position: 'relative',
           flexDirection: isMobile && isChatOpen ? 'column' : 'row'
         }}>
-          {/* Container vidéo */}
-          <div 
+          {/* ✅ Container vidéo — VERSION SIMPLIFIÉE (fix conflit VideoLayoutManager/React) */}
+          <div
             ref={(el) => {
               videoContainerRef.current = el;
               debugVideoContainerRef.current = el;
             }}
-            className={`${isChatOpen && !isMobile ? 'video-area-expanded' : 'video-area-full'}`}
-            style={{ 
+            style={{
               flex: isChatOpen && !isMobile ? 3 : 1,
               position: 'relative',
               overflow: 'hidden',
-              background: '#1E293B',
-              height: isMobile && isChatOpen ? 'calc(100vh - 280px)' : 'auto'
+              background: '#0F172A',
+              minHeight: 0,
+              // Sur mobile : hauteur explicite pour que TikTokVideoGrid ait un parent dimensionné
+              height: isMobile
+                ? (isChatOpen ? 'calc(100vh - 280px)' : 'calc(100vh - 160px)')
+                : '100%',
             }}
           >
-            {/* ✅ FIX BUG 1 : Toujours afficher TikTokVideoGrid (l'ancienne condition
-                cachait la grille précisément quand des peers étaient connectés) */}
-            {(true) && (
-              <>
-                {gridConfig.mode === 'presenter' ? (
-                  // Mode présentateur
-                  <>
-                    <div className="presenter-main" style={{
-                      width: gridConfig.presenterArea?.width || '100%',
-                      height: gridConfig.presenterArea?.height || '70%',
-                      marginRight: gridConfig.galleryArea?.direction === 'vertical' ? '0.5rem' : 0,
-                      marginBottom: gridConfig.galleryArea?.direction === 'horizontal' ? '0.5rem' : 0,
-                      position: 'relative',
-                      flexShrink: 0
-                    }}>
-                      {presenterInfo && (() => {
-                        const isLocalPresenter = presenterId === 'local';
-                        const stream = isLocalPresenter ? localStream : peers[presenterId]?.stream;
-                        
-                        return (
-                          <>
-                            <ParticipantVideo
-                              stream={stream}
-                              name={presenterInfo.userName}
-                              isLocal={isLocalPresenter}
-                              videoRef={isLocalPresenter ? localVideoRef : null}
-                              isVideoEnabled={presenterInfo.isVideoEnabled ?? true}
-                              isAudioEnabled={presenterInfo.isAudioEnabled ?? true}
-                              isScreenSharing={presenterInfo.isScreenSharing ?? false}
-                              connectionQuality={presenterInfo.connectionQuality}
-                              role={presenterInfo.role}
-                              isPresenter={true}
-                              isSpeaking={activeSpeaker === presenterId}
-                              style={{ 
-                                width: '100%', 
-                                height: '100%',
-                                borderRadius: '12px'
-                              }}
-                            />
-                            
-                            <div style={{
-                              position: 'absolute',
-                              top: '1rem',
-                              left: '1rem',
-                              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.9), rgba(217, 119, 6, 0.9))',
-                              color: 'white',
-                              padding: '0.5rem 1rem',
-                              borderRadius: '20px',
-                              fontSize: '0.875rem',
-                              fontWeight: '600',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.5rem',
-                              backdropFilter: 'blur(10px)',
-                              border: '1px solid rgba(255,255,255,0.2)',
-                              zIndex: 10
-                            }}>
-                              <i className="fas fa-desktop"></i>
-                              Présentateur
-                            </div>
-                            
-                            {activeSpeaker === presenterId && (
-                              <div style={{
-                                position: 'absolute',
-                                bottom: '1rem',
-                                right: '1rem',
-                                background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
-                                color: 'white',
-                                padding: '0.5rem 1rem',
-                                borderRadius: '20px',
-                                fontSize: '0.875rem',
-                                fontWeight: '600',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '0.5rem',
-                                backdropFilter: 'blur(10px)',
-                                border: '1px solid rgba(255,255,255,0.2)',
-                                zIndex: 10,
-                                animation: 'pulse 2s infinite'
-                              }}>
-                                <i className="fas fa-volume-up"></i>
-                                Parle en ce moment
-                              </div>
-                            )}
-                          </>
-                        );
-                      })()}
-                    </div>
-                    
-                    {gridConfig.galleryArea?.visible !== false && (
-                      <div className={`presenter-sidebar-${gridConfig.galleryArea?.direction || 'vertical'}`} style={{
-                        width: gridConfig.galleryArea?.width || '30%',
-                        height: gridConfig.galleryArea?.height || '100%',
-                        background: 'rgba(0,0,0,0.2)',
-                        borderRadius: '8px',
-                        padding: '0.75rem',
-                        backdropFilter: 'blur(10px)',
-                        border: '1px solid rgba(255,255,255,0.1)',
-                        overflow: 'hidden'
-                      }}>
-                        {gridConfig.galleryArea?.direction === 'vertical' ? (
-                          <div style={{
-                            display: 'grid',
-                            gridTemplateColumns: `repeat(${gridConfig.galleryCols || 1}, 1fr)`,
-                            gridTemplateRows: `repeat(${gridConfig.galleryRows || 4}, 1fr)`,
-                            gap: '0.75rem',
-                            height: '100%'
-                          }}>
-                            {otherParticipants.map(([participantId, info]) => {
-                              const isLocal = participantId === 'local';
-                              const stream = isLocal ? localStream : peers[participantId]?.stream;
-                              
-                              return (
-                                <div key={participantId} className="presenter-video-item">
-                                  <ParticipantVideo
-                                    stream={stream}
-                                    name={info.userName}
-                                    isLocal={isLocal}
-                                    videoRef={isLocal ? localVideoRef : null}
-                                    isVideoEnabled={info.isVideoEnabled}
-                                    isAudioEnabled={info.isAudioEnabled}
-                                    isScreenSharing={info.isScreenSharing}
-                                    connectionQuality={info.connectionQuality}
-                                    role={info.role}
-                                    isSpeaking={activeSpeaker === participantId}
-                                    isCompact={gridConfig.isCompactGallery}
-                                    isHandRaised={info.isHandRaised}
-                                    style={{ 
-                                      width: '100%', 
-                                      height: '100%',
-                                      borderRadius: '6px'
-                                    }}
-                                  />
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="presenter-sidebar-horizontal">
-                            {otherParticipants.map(([participantId, info]) => {
-                              const isLocal = participantId === 'local';
-                              const stream = isLocal ? localStream : peers[participantId]?.stream;
-                              
-                              return (
-                                <div key={participantId} className="presenter-video-item presenter-video-item-compact">
-                                  <ParticipantVideo
-                                    stream={stream}
-                                    name={info.userName}
-                                    isLocal={isLocal}
-                                    videoRef={isLocal ? localVideoRef : null}
-                                    isVideoEnabled={info.isVideoEnabled}
-                                    isAudioEnabled={info.isAudioEnabled}
-                                    isScreenSharing={info.isScreenSharing}
-                                    connectionQuality={info.connectionQuality}
-                                    role={info.role}
-                                    isSpeaking={activeSpeaker === participantId}
-                                    isCompact={true}
-                                    isHandRaised={info.isHandRaised}
-                                    style={{ 
-                                      width: '100%', 
-                                      height: '100%',
-                                      borderRadius: '4px'
-                                    }}
-                                  />
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
+            {isScreenSharing ? (
+              // ── Mode présentateur (partage d'écran actif) ────────────────
+              <div style={{ display: 'flex', width: '100%', height: '100%', gap: '0.5rem' }}>
+                {/* Vidéo principale du présentateur */}
+                <div style={{ flex: 3, position: 'relative', minWidth: 0 }}>
+                  {presenterId && (() => {
+                    const isLocalPresenter = presenterId === 'local';
+                    const stream = isLocalPresenter ? localStream : peers[presenterId]?.stream;
+                    const info   = participantsInfo[presenterId] || {};
+                    return (
+                      <>
+                        <ParticipantVideo
+                          stream={stream}
+                          name={info.userName || 'Présentateur'}
+                          isLocal={isLocalPresenter}
+                          videoRef={isLocalPresenter ? localVideoRef : null}
+                          isVideoEnabled={info.isVideoEnabled ?? true}
+                          isAudioEnabled={info.isAudioEnabled ?? true}
+                          isScreenSharing={true}
+                          connectionQuality={info.connectionQuality}
+                          isPresenter={true}
+                          isSpeaking={activeSpeaker === presenterId}
+                          style={{ width: '100%', height: '100%', borderRadius: '12px' }}
+                        />
+                        <div style={{
+                          position: 'absolute', top: '1rem', left: '1rem',
+                          background: 'rgba(245,158,11,0.9)', color: '#fff',
+                          padding: '0.4rem 0.9rem', borderRadius: '20px',
+                          fontSize: '0.8rem', fontWeight: 600, zIndex: 10,
+                          display: 'flex', alignItems: 'center', gap: '0.4rem'
+                        }}>
+                          <i className="fas fa-desktop" /> Présentateur
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+                {/* Galerie des autres participants */}
+                <div style={{
+                  flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column',
+                  gap: '0.5rem', overflowY: 'auto'
+                }}>
+                  {[
+                    ['local', { ...participantsInfo['local'], userName: tikTokLocalParticipant.name }],
+                    ...Object.entries(participantsInfo).filter(([id]) => id !== 'local' && id !== presenterId)
+                  ].map(([participantId, info]) => {
+                    const isLocal = participantId === 'local';
+                    const stream  = isLocal ? localStream : peers[participantId]?.stream;
+                    return (
+                      <div key={participantId} style={{ flex: '0 0 auto', height: '120px' }}>
+                        <ParticipantVideo
+                          stream={stream}
+                          name={info?.userName || participantId.substring(0, 6)}
+                          isLocal={isLocal}
+                          videoRef={isLocal ? localVideoRef : null}
+                          isVideoEnabled={info?.isVideoEnabled ?? true}
+                          isAudioEnabled={info?.isAudioEnabled ?? true}
+                          connectionQuality={info?.connectionQuality}
+                          isSpeaking={activeSpeaker === participantId}
+                          isCompact={true}
+                          style={{ width: '100%', height: '100%', borderRadius: '6px' }}
+                        />
                       </div>
-                    )}
-                  </>
-                ) : (
-                  // Grille style TikTok Live AVEC DEBUG
-                  <TikTokVideoGrid
-                    participants={tikTokParticipants}
-                    localParticipant={tikTokLocalParticipant}
-                    activeSpeaker={activeSpeaker}
-                    isFullscreen={isFullscreen}
-                    onLayoutCalculated={(layout) => {
-                      console.log('[Debug] Layout calculé par TikTokVideoGrid:', layout);
-                      setDebugLayoutInfo(layout);
-                    }}
-                    renderParticipant={(participant, style) => (
-                      <ParticipantVideo
-                        stream={participant.stream}
-                        name={participant.name}
-                        isLocal={participant.isLocal}
-                        videoRef={participant.isLocal ? localVideoRef : null}
-                        isVideoEnabled={participant.isVideoEnabled}
-                        isAudioEnabled={participant.isAudioEnabled}
-                        isScreenSharing={participant.isScreenSharing}
-                        connectionQuality={participant.connectionQuality}
-                        isSpeaking={participant.isSpeaking}
-                        isHandRaised={participant.isHandRaised}
-                        isCompact={false}
-                        style={style}
-                      />
-                    )}
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              // ── Grille TikTok (mode normal) ───────────────────────────────
+              <TikTokVideoGrid
+                participants={tikTokParticipants}
+                localParticipant={tikTokLocalParticipant}
+                activeSpeaker={activeSpeaker}
+                isFullscreen={isFullscreen}
+                onLayoutCalculated={(layout) => {
+                  console.log('[Debug] Layout TikTokVideoGrid:', layout);
+                  setDebugLayoutInfo(layout);
+                }}
+                renderParticipant={(participant, style) => (
+                  <ParticipantVideo
+                    stream={participant.stream}
+                    name={participant.name}
+                    isLocal={participant.isLocal}
+                    videoRef={participant.isLocal ? localVideoRef : null}
+                    isVideoEnabled={participant.isVideoEnabled}
+                    isAudioEnabled={participant.isAudioEnabled}
+                    isScreenSharing={participant.isScreenSharing}
+                    connectionQuality={participant.connectionQuality}
+                    isSpeaking={participant.isSpeaking}
+                    isHandRaised={participant.isHandRaised}
+                    isCompact={false}
+                    style={style}
                   />
                 )}
-              </>
+              />
             )}
           </div>
-          
+
           {/* Panneau latéral avec chat et participants - VERSION MOBILE OPTIMISÉE */}
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.95)',

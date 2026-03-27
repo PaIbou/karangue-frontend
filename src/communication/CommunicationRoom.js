@@ -160,10 +160,15 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     volume: 1.0
   }), []);
 
-  // Détection mobile
-  const isMobile = useMemo(() => {
+  // ✅ FIX BUG 3 : isMobile réactif au resize (était figé au montage avec useMemo)
+  const [isMobile, setIsMobile] = useState(() => {
     if (typeof window === 'undefined') return false;
     return window.innerWidth < 768;
+  });
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => window.removeEventListener('resize', handleResize);
   }, []);
 
   // Mettre à jour les messages non lus
@@ -3297,8 +3302,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               height: isMobile && isChatOpen ? 'calc(100vh - 280px)' : 'auto'
             }}
           >
-            {/* Fallback: TikTokVideoGrid */}
-            {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
+            {/* ✅ FIX BUG 1 : Toujours afficher TikTokVideoGrid (l'ancienne condition
+                cachait la grille précisément quand des peers étaient connectés) */}
+            {(true) && (
               <>
                 {gridConfig.mode === 'presenter' ? (
                   // Mode présentateur

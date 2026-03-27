@@ -51,7 +51,9 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
       // ✅ TIKTOK LIVE STYLE: 3 participants = 1 grand + 2 petits en bas
       result = { 
         type: 'tiktok-live-3', 
-        aspectRatio: '9/16'
+        aspectRatio: '9/16',
+        mainHeight: 0.65,  // 65% pour le participant principal
+        secondaryHeight: 0.35  // 35% pour les 2 petits
       };
       console.log(`[TikTokGrid] ✅ 3 participants → layout TikTok Live (1 grand + 2 petits)`);
     }
@@ -153,6 +155,32 @@ const GRID_STYLES = `
     gap: 2px;
     height: 100%;
   }
+  .tktk-grid-remainder {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    gap: 2px;
+  }
+  .tktk-grid-remainder .tktk-main-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .tktk-grid-remainder .tktk-remainder-row {
+    display: flex;
+    justify-content: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .tktk-grid-remainder .tktk-remainder-row .tktk-cell { flex: 0 0 auto; }
+  .tktk-mobile-stack {
+    display: grid;
+    width: 100%;
+    height: 100%;
+    gap: 2px;
+  }
   /* ✅ NOUVEAU: Layout TikTok Live pour 3 participants */
   .tktk-tiktok-live {
     display: flex;
@@ -174,17 +202,21 @@ const GRID_STYLES = `
     display: flex;
     gap: 2px;
     padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
     background: #0F172A;
-    min-height: 0;
   }
   .tktk-tiktok-live-secondary-item {
-    flex: 1;
-    min-width: 0;
+    flex: 0 0 auto;
+    width: 33.33%;
     height: 100%;
     position: relative;
     overflow: hidden;
     background: #000;
+    scroll-snap-align: start;
   }
+  /* ✅ NOUVEAU: Layout scrollable pour plus de participants */
   .tktk-mobile-scrollable {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
@@ -194,11 +226,8 @@ const GRID_STYLES = `
     overflow-y: auto;
     align-content: flex-start;
   }
-  .tktk-mobile-stack {
-    display: grid;
-    width: 100%;
-    height: 100%;
-    gap: 2px;
+  .tktk-mobile-scrollable .tktk-cell {
+    aspect-ratio: 9 / 16;
   }
   .tktk-cell {
     position: relative;
@@ -228,7 +257,12 @@ const GRID_STYLES = `
   /* Media queries pour ajuster les petits participants sur mobile */
   @media (max-width: 768px) {
     .tktk-tiktok-live-secondary-item {
-      min-width: 0;
+      width: 40%;
+    }
+  }
+  @media (max-width: 480px) {
+    .tktk-tiktok-live-secondary-item {
+      width: 45%;
     }
   }
 `;
@@ -270,7 +304,6 @@ const TikTokVideoGrid = ({
           height: containerRef.current.clientHeight
         };
         setContainerSize(newSize);
-        console.log('[TikTokGrid] Container size:', newSize.width, 'x', newSize.height);
       }
     };
     
@@ -295,17 +328,6 @@ const TikTokVideoGrid = ({
     const list = [];
     if (localParticipant) list.push(localParticipant);
     list.push(...participants);
-    
-    // Debug logs
-    if (list.length > 0) {
-      console.log('[TikTokGrid] allParticipants:', list.map(p => ({ 
-        id: p.id, 
-        name: p.name, 
-        hasStream: !!p.stream,
-        isLocal: p.isLocal 
-      })));
-    }
-    
     return list;
   }, [localParticipant, participants]);
 
@@ -317,13 +339,6 @@ const TikTokVideoGrid = ({
     [count, containerSize.height, containerSize.width, isMobile, isTablet]
   );
 
-  // Debug logs
-  useEffect(() => {
-    if (layout.type) {
-      console.log('[TikTokGrid] Layout calculé:', layout);
-    }
-  }, [layout]);
-
   // Callback pour debug
   useEffect(() => {
     if (onLayoutCalculated) {
@@ -331,14 +346,10 @@ const TikTokVideoGrid = ({
     }
   }, [layout, count, containerSize.height, containerSize.width, onLayoutCalculated]);
 
-  // ✅ Fonction de rendu sécurisée
+  // Rendu d'une cellule
   const renderCell = useCallback(
     (participant, extraStyle = {}, key) => {
-      if (!participant) {
-        console.warn('[TikTokGrid] renderCell: participant est null/undefined');
-        return null;
-      }
-      
+      if (!participant) return null;
       const isSpeaking = activeSpeaker === participant.id;
       const aspectClass = layout.aspectRatio === '9/16' ? 'tktk-cell-portrait' : 'tktk-cell-landscape';
 
@@ -355,29 +366,15 @@ const TikTokVideoGrid = ({
     [activeSpeaker, layout.aspectRatio, renderParticipant]
   );
 
-  // ── Layout TikTok Live pour 3 participants ─────────────────────────────────
-  if (layout.type === 'tiktok-live-3' && count >= 3) {
+  // ── Layout TikTok Live pour 3 participants (mobile) ──
+  if (layout.type === 'tiktok-live-3') {
     const mainParticipant = allParticipants[0];
     const secondaryParticipants = allParticipants.slice(1, 3);
-    
-    console.log('[TikTokGrid] Rendering TikTok Live layout for 3 participants');
-    console.log('  Main participant:', mainParticipant?.name);
-    console.log('  Secondary participants:', secondaryParticipants.map(p => p.name));
-    
-    // ✅ Vérification que les participants existent
-    if (!mainParticipant) {
-      console.error('[TikTokGrid] Main participant manquant pour layout TikTok Live');
-      return (
-        <div ref={containerRef} className="tktk-grid-root" style={{ alignItems: 'center', justifyContent: 'center' }}>
-          <span style={{ color: '#fff' }}>Erreur: Participant principal manquant</span>
-        </div>
-      );
-    }
     
     return (
       <div ref={containerRef} className="tktk-grid-root">
         <div className="tktk-tiktok-live">
-          {/* Participant principal (grand en haut) */}
+          {/* Participant principal (grand) */}
           <div className="tktk-tiktok-live-main">
             {renderCell(mainParticipant, { width: '100%', height: '100%' })}
           </div>
@@ -388,19 +385,13 @@ const TikTokVideoGrid = ({
                 {renderCell(p, { width: '100%', height: '100%' })}
               </div>
             ))}
-            {/* Si moins de 2 participants secondaires, ajouter des placeholders */}
-            {secondaryParticipants.length < 2 && (
-              <div className="tktk-tiktok-live-secondary-item" style={{ background: '#1E293B', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <span style={{ color: '#6B7280', fontSize: 12 }}>En attente...</span>
-              </div>
-            )}
           </div>
         </div>
       </div>
     );
   }
 
-  // ── Layout scrollable pour 5+ participants ─────────────────────────────────
+  // ── Layout scrollable pour 5+ participants ──
   if (layout.type === 'mobile-scrollable') {
     return (
       <div ref={containerRef} className="tktk-grid-root">
@@ -507,6 +498,53 @@ const TikTokVideoGrid = ({
     );
   }
 
+  // --- Grid + remainder ---
+  if (layout.type === 'grid-with-remainder') {
+    const { mainCols, mainRows, remainder } = layout;
+    const mainCount = mainCols * mainRows;
+    const mainItems = allParticipants.slice(0, mainCount);
+    const remainderItems = allParticipants.slice(mainCount, mainCount + remainder);
+    const cellWidthPercent = 100 / mainCols;
+    const remainderHeightFraction = 1 / (mainRows + 1);
+
+    return (
+      <div ref={containerRef} className="tktk-grid-root">
+        <div className="tktk-grid-remainder">
+          <div
+            className="tktk-main-grid"
+            style={{
+              gridTemplateColumns: `repeat(${mainCols}, 1fr)`,
+              gridTemplateRows: `repeat(${mainRows}, 1fr)`,
+              flex: mainRows,
+            }}
+          >
+            {mainItems.map((p) => renderCell(p))}
+          </div>
+          <div
+            className="tktk-remainder-row"
+            style={{ height: `calc(100% * ${remainderHeightFraction})` }}
+          >
+            {remainderItems.map((p) => (
+              <div
+                key={p.id}
+                className={`tktk-cell${activeSpeaker === p.id ? ' tktk-speaking' : ''}`}
+                style={{
+                  width: `${cellWidthPercent}%`,
+                  height: '100%',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  background: '#111',
+                }}
+              >
+                {renderParticipant(p, { width: '100%', height: '100%' })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // --- Mobile stack ---
   if (layout.type === 'mobile-stack') {
     const { columns } = layout;
@@ -527,15 +565,7 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // Fallback
-  console.warn('[TikTokGrid] Aucun layout correspondant, fallback simple');
-  return (
-    <div ref={containerRef} className="tktk-grid-root">
-      <div className="tktk-symmetric" style={{ gridTemplateColumns: '1fr', gap: '2px' }}>
-        {allParticipants.map((p) => renderCell(p))}
-      </div>
-    </div>
-  );
+  return null;
 };
 
 export default TikTokVideoGrid;

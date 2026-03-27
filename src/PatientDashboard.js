@@ -1,4 +1,4 @@
-// PatientDashboard.js - VERSION OPTIMISÉE PRODUCTION AVEC ONGLET CONFÉRENCE PLEIN ÉCRAN
+// PatientDashboard.js - VERSION OPTIMISÉE PRODUCTION AVEC ONGLET DOCUMENTS ET DOSSIER MÉDICAL RÉEL
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -42,10 +42,6 @@ const PatientDashboard = () => {
   // On masque seulement quand status === 'connected' (pas idle, calling, ended).
   const [callActive, setCallActive] = useState(false);
   const [chatFullscreen, setChatFullscreen] = useState(false);
-  
-  // ✅ MODIFICATION 1: Ajouter un état pour détecter l'onglet conférence
-  const [isConferenceActive, setIsConferenceActive] = useState(false);
-  
   const handleCallStatusChange = useCallback((status) => {
     setCallActive(status === 'connected');
   }, []);
@@ -100,11 +96,6 @@ const PatientDashboard = () => {
   // Persistance de l'onglet actif
   useEffect(() => {
     localStorage.setItem('patientActiveTab', activeTab);
-  }, [activeTab]);
-
-  // ✅ MODIFICATION 2: Détecter l'onglet conférence pour masquer header et onglets
-  useEffect(() => {
-    setIsConferenceActive(activeTab === 'conference');
   }, [activeTab]);
 
   // Vérification du montage du composant
@@ -1226,9 +1217,8 @@ const PatientDashboard = () => {
     return <PatientCalling setActiveTab={setActiveTab} onCallStatusChange={handleCallStatusChange} />;
   }, [setActiveTab, handleCallStatusChange]);
 
-  // ✅ MODIFICATION 3: Onglet Conférence avec style plein écran
   const renderConferenceTab = useCallback(() => (
-    <div className="tab-content" style={{ padding: 0, margin: 0, borderRadius: 0, boxShadow: 'none' }}>
+    <div className="tab-content">
       <CommunicationRoom user={user} />
     </div>
   ), [user]);
@@ -1318,18 +1308,13 @@ const PatientDashboard = () => {
         .dashboard-container { min-height: 100vh; background-color: #F9FAFB; font-family: 'Inter', sans-serif; }
         .dashboard-header { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white; padding: 1rem 0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
 
-        /* ── Masquer header + tabs pendant l'appel vidéo sur mobile ── */
+        /* ── Masquer header + tabs pendant l'appel vidéo sur mobile ──
+           La vidéo est en position:fixed z-index:99999.
+           Sans ce CSS, le header reste visible PAR-DESSUS la vidéo. */
         @media (max-width: 768px) {
           .call-active .dashboard-header   { display: none !important; }
           .call-active .tab-navigation     { display: none !important; }
           .call-active .dashboard-main     { padding: 0 !important; margin: 0 !important; }
-          
-          /* ✅ NOUVEAU: Masquer header et onglets pendant la conférence */
-          .conference-active .dashboard-header { display: none !important; }
-          .conference-active .tab-navigation { display: none !important; }
-          .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; }
-          .conference-active .dashboard-main > div:first-child { height: 100% !important; min-height: 100vh !important; }
-          .conference-active .tab-content { padding: 0 !important; margin: 0 !important; height: 100vh !important; border-radius: 0 !important; box-shadow: none !important; }
         }
         .header-content { max-width: 1200px; margin: 0 auto; padding: 0 1rem; display: flex; justify-content: space-between; align-items: center; }
         .logo { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; font-weight: 700; }
@@ -1338,6 +1323,7 @@ const PatientDashboard = () => {
         .logout-btn { background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.3); color: white; padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; transition: all 0.3s ease; } 
         .logout-btn:hover { background: rgba(255, 255, 255, 0.3); }
         
+        // MODIFICATION 2: Règle CSS avec ajout de la classe teleconsult-mobile
         .dashboard-main { max-width: 1200px; margin: 0 auto; padding: 2rem 1rem; }
         .dashboard-main.teleconsult-mobile { padding: 0 !important; }
         
@@ -1403,7 +1389,7 @@ const PatientDashboard = () => {
         .btn-danger-outline:disabled { border-color: #FCA5A5 !important; color: #FCA5A5 !important; cursor: not-allowed !important; }
       `}</style>
       
-      <div className={`dashboard-container${callActive ? ' call-active' : ''}${isConferenceActive ? ' conference-active' : ''}`}>
+      <div className={`dashboard-container${callActive ? ' call-active' : ''}`}>
         <header className="dashboard-header">
           <div className="header-content">
             <div className="logo">
@@ -1420,7 +1406,7 @@ const PatientDashboard = () => {
           </div>
         </header>
 
-        {/* MODIFICATION: Mise à jour de la className du main */}
+        {/* MODIFICATION 3: Mise à jour de la className du main */}
         <main className={`dashboard-main ${activeTab === 'teleconsultation' && window.innerWidth <= 768 ? 'teleconsult-mobile' : ''}`}>
           
           {/* Navigation par onglets */}

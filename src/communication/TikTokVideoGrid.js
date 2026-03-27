@@ -14,9 +14,8 @@ const getIsTablet = () =>
 
 // ─── Calcul du layout avec contrôle de ratio TIKTOK STYLE ────────────────────
 const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, isTablet) => {
-  // ✅ FIX : seuil réduit de 400 à 200px pour mieux gérer le mobile
-  // Sur iPhone en mode portrait, la zone vidéo peut être ~300-400px de haut
-  const MIN_HEIGHT_FOR_2_COLUMNS = 200;
+  // ✅ TIKTOK FIX: Si la hauteur est trop faible, on force 1 colonne
+  const MIN_HEIGHT_FOR_2_COLUMNS = 400;
   const canFit2Columns = containerHeight >= MIN_HEIGHT_FOR_2_COLUMNS;
   
   let result;
@@ -33,9 +32,8 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
       result = { type: 'single', aspectRatio: '9/16' };
     } 
     else if (count === 2) {
-      // ✅ FIX BUG 2 : seuil abaissé de 500 à 300px
-      // iPhone fait ~390px → l'ancien seuil de 500 forçait toujours 1 colonne sur mobile
-      if (canFit2Columns && containerWidth >= 300) {
+      // 2 participants : 2 colonnes si possible, sinon empilés
+      if (canFit2Columns && containerWidth >= 500) {
         result = { 
           type: 'symmetric', 
           cols: 2, 
@@ -258,12 +256,7 @@ const TikTokVideoGrid = ({
 
   const [isMobile, setIsMobile] = useState(getIsMobile);
   const [isTablet, setIsTablet] = useState(getIsTablet);
-  // ✅ FIX BUG 4 : initialiser avec les dimensions réelles (pas 0,0)
-  // ResizeObserver est async → le 1er render avec {0,0} forçait 1 seule colonne
-  const [containerSize, setContainerSize] = useState(() => ({
-    width: typeof window !== 'undefined' ? window.innerWidth : 390,
-    height: typeof window !== 'undefined' ? window.innerHeight : 600,
-  }));
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const containerRef = useRef(null);
 
   // Observer la taille du container

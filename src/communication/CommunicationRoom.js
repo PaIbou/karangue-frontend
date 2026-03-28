@@ -2919,9 +2919,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
-          minHeight: '100vh',
+          // ✅ FIX HAUTEUR MOBILE : height:100% ne marche pas si le parent n'a pas de hauteur définie
+          // On force 100vh pour que flex:1 sur les enfants ait une hauteur de référence
+          height: '100vh',
+          maxHeight: '100vh',
           backgroundColor: '#0F172A',
-          borderRadius: isFullscreen ? '0' : '20px',
+          borderRadius: isFullscreen ? '0' : '0px',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
@@ -2929,7 +2932,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
           position: 'relative',
           width: '100%',
-          height: isFullscreen ? '100vh' : '100%'
         }}
       >
         <style>{globalStyles}</style>
@@ -3305,12 +3307,13 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
         {/* Contenu principal avec vidéos et chat */}
         <div style={{ 
-          flex: 1, 
+          flex: 1,
+          minHeight: 0,   // ✅ FIX : sans minHeight:0, flex:1 peut déborder sur safari/mobile
           display: 'flex',
           overflow: 'hidden',
           background: '#1E293B',
           position: 'relative',
-          flexDirection: isMobile && isChatOpen ? 'column' : 'row'
+          flexDirection: isMobile ? 'column' : 'row'
         }}>
           {/* Container vidéo */}
           <div 
@@ -3320,11 +3323,20 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             }}
             className={`${isChatOpen && !isMobile ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
-              flex: isChatOpen && !isMobile ? 3 : 1,
+              flex: 1,
               position: 'relative',
               overflow: 'hidden',
-              background: '#1E293B',
-              height: isMobile && isChatOpen ? 'calc(100vh - 280px)' : 'auto'
+              background: '#000',
+              // ✅ FIX HAUTEUR MOBILE : TikTokVideoGrid utilise position:absolute inset:0
+              // Il faut une hauteur explicite pour que ça s'affiche
+              // Sur mobile avec chat ouvert : hauteur calculée
+              // Sur mobile sans chat : prend tout l'espace flex restant
+              minHeight: 0,
+              height: isMobile
+                ? isChatOpen
+                  ? 'calc(100vh - 380px)'
+                  : 'calc(100vh - 160px)'
+                : '100%',
             }}
           >
             {/* ✅ FIX CONDITION INVERSÉE : afficher TikTokVideoGrid toujours

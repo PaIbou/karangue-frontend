@@ -3327,8 +3327,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               height: isMobile && isChatOpen ? 'calc(100vh - 280px)' : 'auto'
             }}
           >
-            {/* Fallback: TikTokVideoGrid */}
-            {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
+            {/* ✅ FIX CONDITION INVERSÉE : afficher TikTokVideoGrid toujours
+                L'ancienne condition masquait la grille dès qu'il y avait des peers ! */}
+            {(true) && (
               <>
                 {gridConfig.mode === 'presenter' ? (
                   // Mode présentateur

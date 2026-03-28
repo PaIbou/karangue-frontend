@@ -94,6 +94,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const activeSpeakerDetectorRef = useRef(null);
   const videoLayoutManagerRef = useRef(null);
 
+  // ✅ FIX RACE CONDITION 3P
+  // localStreamRef : accès au stream local toujours à jour depuis les handlers socket
+  // createPeerConnectionRef : évite que les handlers socket capturent une closure périmée
+  const localStreamRef = useRef(null);
+  const createPeerConnectionRef = useRef(null);
+
   // ✅ MODIFICATION 1: Notifier le parent des changements d'état de la salle
   useEffect(() => {
     if (isInRoom && onEnterRoom) {
@@ -619,6 +625,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       }
       
       setLocalStream(stream);
+      localStreamRef.current = stream; // ✅ FIX : ref toujours à jour pour les handlers socket
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
       }
@@ -841,7 +848,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               isSpeaking: false
             }
           }));
-          createPeerConnection(p.peerId, stream, true, sessionId);
+          // ✅ FIX : utiliser la ref pour avoir toujours la dernière version de la fonction
+          // et localStreamRef.current pour le stream toujours à jour
+          createPeerConnectionRef.current?.(p.peerId, localStreamRef.current, true, sessionId);
         });
         
         if (sessionInfo) {
@@ -865,7 +874,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             isSpeaking: false
           }
         }));
-        createPeerConnection(peerId, stream, false, sessionId);
+        // ✅ FIX : ref stable + stream toujours à jour
+        createPeerConnectionRef.current?.(peerId, localStreamRef.current, false, sessionId);
         
         setChatMessages(prev => [...prev, {
           type: 'system',
@@ -876,7 +886,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       });
 
       socket.on('offer', async ({ peerId, offer }) => {
-        const pc = createPeerConnection(peerId, stream, false, sessionId);
+        // ✅ FIX : ref stable pour éviter la closure périmée
+        const pc = createPeerConnectionRef.current?.(peerId, localStreamRef.current, false, sessionId);
+        if (!pc) return;
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(offer));
           const answer = await pc.createAnswer({
@@ -1122,10 +1134,18 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
 
     pc.ontrack = (event) => {
-      if (!peersRef.current[peerId]?.stream) {
-        const remoteStream = event.streams[0];
+      const remoteStream = event.streams[0];
+      if (!remoteStream) return;
+
+      const existing = peersRef.current[peerId];
+
+      // ✅ FIX RACE CONDITION : toujours mettre à jour si le stream est nouveau
+      // L'ancienne condition "if (!existing?.stream)" bloquait le 2ème peer
+      // quand deux ontrack arrivaient quasi simultanément
+      if (!existing?.stream || existing.stream.id !== remoteStream.id) {
+        console.log(`🎥 [${peerId}] Nouveau stream reçu (id: ${remoteStream.id})`);
         peersRef.current[peerId] = {
-          ...peersRef.current[peerId],
+          ...existing,
           stream: remoteStream
         };
         setPeers({ ...peersRef.current });
@@ -1148,7 +1168,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           };
           
           videoLayoutManagerRef.current.addParticipant(peerId, videoElement, {
-            name: participantsInfo[peerId]?.userName || `Participant ${peerId.substring(0, 6)}`,
+            name: peersRef.current[peerId]?.userName || `Participant`,
             stream: remoteStream,
             isLocal: false
           });
@@ -1263,7 +1283,16 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
 
     return pc;
-  }, [iceServers, videoQuality, participantsInfo]);
+  // ✅ FIX : participantsInfo retiré des dépendances — il causait la recréation
+  // de createPeerConnection à chaque mise à jour de l'état participants,
+  // ce qui invalidait les closures capturées par les handlers socket.
+  }, [iceServers, videoQuality]);
+
+  // ✅ FIX : maintenir la ref toujours pointée vers la dernière version de createPeerConnection
+  // Ainsi les handlers socket appellent toujours la version à jour
+  useEffect(() => {
+    createPeerConnectionRef.current = createPeerConnection;
+  }, [createPeerConnection]);
 
   const toggleAudio = useCallback(() => {
     if (localStream) {
@@ -1728,6 +1757,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         track.enabled = false;
       });
       setLocalStream(null);
+      localStreamRef.current = null; // ✅ FIX : nettoyer la ref aussi
     }
     
     if (screenStream) {

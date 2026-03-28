@@ -160,10 +160,15 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     volume: 1.0
   }), []);
 
-  // Détection mobile
-  const isMobile = useMemo(() => {
+  // Détection mobile — réactif au resize
+  const [isMobile, setIsMobile] = useState(() => {
     if (typeof window === 'undefined') return false;
     return window.innerWidth < 768;
+  });
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => window.removeEventListener('resize', handleResize);
   }, []);
 
   // Mettre à jour les messages non lus
@@ -2889,16 +2894,21 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
-          height: '100vh',
+          position: isMobile ? 'fixed' : 'relative',
+          top: isMobile ? 0 : 'auto',
+          left: isMobile ? 0 : 'auto',
+          right: isMobile ? 0 : 'auto',
+          bottom: isMobile ? 0 : 'auto',
+          zIndex: isMobile ? 9999 : 'auto',
+          height: isMobile ? '100%' : '100vh',
+          width: '100%',
           backgroundColor: '#0F172A',
-          borderRadius: isFullscreen ? '0' : '20px',
+          borderRadius: isFullscreen || isMobile ? '0' : '20px',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: isFullscreen ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
-          border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
-          position: 'relative',
-          width: '100%',
+          boxShadow: isFullscreen || isMobile ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
+          border: isFullscreen || isMobile ? 'none' : '1px solid rgba(255,255,255,0.1)',
         }}
       >
         <style>{globalStyles}</style>

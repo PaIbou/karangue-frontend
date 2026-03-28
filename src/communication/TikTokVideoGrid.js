@@ -1,5 +1,5 @@
-// communication/TikTokVideoGrid.js
-// VERSION TIKTOK LIVE STYLE - Layout optimisé pour 3 participants sur mobile
+// communication/TikTokVideoGrid.js - VERSION AVEC DEBUG VISIBLE
+// Ajout d'un overlay de debug pour diagnostiquer les problèmes à 3 participants
 
 import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 
@@ -28,11 +28,9 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
     console.log(`[TikTokGrid] Mobile - count: ${count}, height: ${containerHeight}px, width: ${containerWidth}px`);
     
     if (count === 1) {
-      // 1 participant : plein écran
       result = { type: 'single', aspectRatio: '9/16' };
     } 
     else if (count === 2) {
-      // 2 participants : 2 colonnes si possible, sinon empilés
       if (canFit2Columns && containerWidth >= 500) {
         result = { 
           type: 'symmetric', 
@@ -52,13 +50,12 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
       result = { 
         type: 'tiktok-live-3', 
         aspectRatio: '9/16',
-        mainHeight: 0.65,  // 65% pour le participant principal
-        secondaryHeight: 0.35  // 35% pour les 2 petits
+        mainHeight: 0.65,
+        secondaryHeight: 0.35
       };
       console.log(`[TikTokGrid] ✅ 3 participants → layout TikTok Live (1 grand + 2 petits)`);
     }
     else if (count === 4) {
-      // 4 participants : grille 2x2
       result = { 
         type: 'symmetric', 
         cols: 2, 
@@ -69,7 +66,6 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
       console.log(`[TikTokGrid] ✅ 4 participants → grille 2x2`);
     }
     else {
-      // 5+ participants : grille défilable
       result = { 
         type: 'mobile-scrollable', 
         columns: 2, 
@@ -181,7 +177,6 @@ const GRID_STYLES = `
     height: 100%;
     gap: 2px;
   }
-  /* ✅ NOUVEAU: Layout TikTok Live pour 3 participants */
   .tktk-tiktok-live {
     display: flex;
     flex-direction: column;
@@ -216,7 +211,6 @@ const GRID_STYLES = `
     background: #000;
     scroll-snap-align: start;
   }
-  /* ✅ NOUVEAU: Layout scrollable pour plus de participants */
   .tktk-mobile-scrollable {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
@@ -254,7 +248,6 @@ const GRID_STYLES = `
     object-position: center;
   }
   
-  /* Media queries pour ajuster les petits participants sur mobile */
   @media (max-width: 768px) {
     .tktk-tiktok-live-secondary-item {
       width: 40%;
@@ -277,7 +270,162 @@ const injectStyles = () => {
   stylesInjected = true;
 };
 
-// ─── Composant principal TIKTOK STYLE ────────────────────────────────────────
+// ─── COMPOSANT DEBUG OVERLAY VISIBLE ────────────────────────────────────────
+const DebugOverlay = ({ 
+  count, 
+  layout, 
+  containerSize, 
+  isMobile, 
+  participantsList,
+  peersCount 
+}) => {
+  const [isExpanded, setIsExpanded] = useState(true);
+  
+  return (
+    <div style={{
+      position: 'fixed',
+      bottom: '80px',
+      right: '10px',
+      zIndex: 99999,
+      background: 'rgba(0,0,0,0.85)',
+      backdropFilter: 'blur(10px)',
+      borderRadius: '12px',
+      borderLeft: `4px solid ${count === 3 && layout?.type === 'tiktok-live-3' ? '#10B981' : '#3B82F6'}`,
+      fontFamily: 'monospace',
+      fontSize: '11px',
+      pointerEvents: 'auto',
+      boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
+      maxWidth: '280px'
+    }}>
+      <div 
+        onClick={() => setIsExpanded(!isExpanded)}
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          padding: '8px 12px',
+          background: 'rgba(59,130,246,0.2)',
+          borderRadius: '12px 12px 0 0',
+          cursor: 'pointer'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span style={{ 
+            display: 'inline-block', 
+            width: '10px', 
+            height: '10px', 
+            borderRadius: '50%',
+            background: count === 3 ? '#10B981' : '#EF4444',
+            boxShadow: count === 3 ? '0 0 5px #10B981' : 'none'
+          }}></span>
+          <span style={{ fontWeight: 'bold', color: '#fff' }}>
+            🎥 DEBUG 3P
+          </span>
+        </div>
+        <span style={{ color: '#9CA3AF', fontSize: '14px' }}>
+          {isExpanded ? '▼' : '▲'}
+        </span>
+      </div>
+      
+      {isExpanded && (
+        <div style={{ padding: '12px', color: '#E5E7EB', lineHeight: '1.5' }}>
+          
+          {/* Nombre de participants */}
+          <div style={{ marginBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: '#60A5FA' }}>👥 Participants:</span>
+              <span style={{ fontWeight: 'bold', color: count === 3 ? '#10B981' : '#F59E0B' }}>
+                {count}
+              </span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
+              <span style={{ color: '#60A5FA' }}>📡 Peers reçus:</span>
+              <span style={{ fontWeight: 'bold', color: '#FCD34D' }}>
+                {peersCount}
+              </span>
+            </div>
+          </div>
+          
+          {/* Layout info */}
+          <div style={{ marginBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: '#60A5FA' }}>🎨 Layout type:</span>
+              <span style={{ fontWeight: 'bold', color: '#FCD34D' }}>
+                {layout?.type || '?'}
+              </span>
+            </div>
+            {layout?.type === 'tiktok-live-3' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
+                <span style={{ color: '#60A5FA' }}>✅ Layout 3P:</span>
+                <span style={{ fontWeight: 'bold', color: '#10B981' }}>
+                  1 grand + 2 petits
+                </span>
+              </div>
+            )}
+            {layout?.cols && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
+                <span style={{ color: '#60A5FA' }}>📊 Colonnes:</span>
+                <span style={{ fontWeight: 'bold', color: '#FCD34D' }}>{layout.cols}</span>
+              </div>
+            )}
+          </div>
+          
+          {/* Container size */}
+          <div style={{ marginBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: '#60A5FA' }}>📦 Container:</span>
+              <span style={{ fontWeight: 'bold', color: '#FCD34D' }}>
+                {Math.round(containerSize.width)} × {Math.round(containerSize.height)} px
+              </span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
+              <span style={{ color: '#60A5FA' }}>📱 Mobile:</span>
+              <span style={{ fontWeight: 'bold', color: isMobile ? '#10B981' : '#F59E0B' }}>
+                {isMobile ? '✅ OUI' : '❌ NON'}
+              </span>
+            </div>
+          </div>
+          
+          {/* Liste des participants */}
+          <div style={{ marginBottom: '4px' }}>
+            <span style={{ color: '#60A5FA' }}>👤 Participants:</span>
+            <div style={{ marginTop: '4px', fontSize: '9px', color: '#9CA3AF' }}>
+              {participantsList.map((p, i) => (
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 0' }}>
+                  <span style={{ 
+                    width: '8px', 
+                    height: '8px', 
+                    borderRadius: '50%', 
+                    background: p.isLocal ? '#3B82F6' : '#8B5CF6' 
+                  }}></span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {p.name?.substring(0, 15)} {p.isLocal ? '(Vous)' : ''}
+                  </span>
+                  <span style={{ color: p.hasStream ? '#10B981' : '#EF4444' }}>
+                    {p.hasStream ? '📹' : '🔴'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+          
+          <div style={{ 
+            marginTop: '8px', 
+            paddingTop: '6px', 
+            borderTop: '1px solid rgba(255,255,255,0.1)',
+            fontSize: '9px',
+            color: '#6B7280',
+            textAlign: 'center'
+          }}>
+            Appuyez pour réduire | {count === 3 ? '✅ Layout 3P actif' : '⚠️ Problème 3P'}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ─── Composant principal TIKTOK STYLE AVEC DEBUG ────────────────────────────────
 const TikTokVideoGrid = ({
   participants = [],
   localParticipant = null,
@@ -285,13 +433,21 @@ const TikTokVideoGrid = ({
   isFullscreen = false,
   renderParticipant,
   onLayoutCalculated = null,
+  showDebug = true,  // NOUVEAU: activer/désactiver le debug
 }) => {
   injectStyles();
 
   const [isMobile, setIsMobile] = useState(getIsMobile);
   const [isTablet, setIsTablet] = useState(getIsTablet);
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  const [renderCount, setRenderCount] = useState(0);
   const containerRef = useRef(null);
+
+  // Compter les rendus pour debug
+  useEffect(() => {
+    setRenderCount(prev => prev + 1);
+    console.log(`[TikTokGrid] Rendu #${renderCount + 1}, participants: ${participants.length + (localParticipant ? 1 : 0)}`);
+  });
 
   // Observer la taille du container
   useEffect(() => {
@@ -304,6 +460,7 @@ const TikTokVideoGrid = ({
           height: containerRef.current.clientHeight
         };
         setContainerSize(newSize);
+        console.log(`[TikTokGrid] Container size mis à jour: ${newSize.width}x${newSize.height}`);
       }
     };
     
@@ -328,16 +485,39 @@ const TikTokVideoGrid = ({
     const list = [];
     if (localParticipant) list.push(localParticipant);
     list.push(...participants);
+    console.log(`[TikTokGrid] allParticipants calculé: ${list.length} participants`);
     return list;
   }, [localParticipant, participants]);
 
   const count = allParticipants.length;
+  const peersCount = participants.length;
 
   // Layout avec la hauteur et largeur du container
   const layout = useMemo(
     () => computeTikTokLayout(count, containerSize.height, containerSize.width, isMobile, isTablet),
     [count, containerSize.height, containerSize.width, isMobile, isTablet]
   );
+
+  // Log détaillé pour 3 participants
+  useEffect(() => {
+    if (count === 3) {
+      console.log('═══════════════════════════════════════════════');
+      console.log('🔍 DEBUG 3 PARTICIPANTS');
+      console.log('───────────────────────────────────────────────');
+      console.log(`📊 Count: ${count}`);
+      console.log(`📦 Container: ${containerSize.width}x${containerSize.height}`);
+      console.log(`📱 Mobile: ${isMobile}`);
+      console.log(`🎨 Layout choisi:`, layout);
+      console.log(`👥 Participants list:`, allParticipants.map(p => ({ 
+        id: p.id, 
+        name: p.name, 
+        hasStream: !!p.stream,
+        isLocal: p.isLocal,
+        isVideoEnabled: p.isVideoEnabled
+      })));
+      console.log('═══════════════════════════════════════════════');
+    }
+  }, [count, containerSize, isMobile, layout, allParticipants]);
 
   // Callback pour debug
   useEffect(() => {
@@ -371,14 +551,14 @@ const TikTokVideoGrid = ({
     const mainParticipant = allParticipants[0];
     const secondaryParticipants = allParticipants.slice(1, 3);
     
+    console.log(`[TikTokGrid] Rendu layout tiktok-live-3: main=${mainParticipant?.name}, secondaires=${secondaryParticipants.length}`);
+    
     return (
       <div ref={containerRef} className="tktk-grid-root">
         <div className="tktk-tiktok-live">
-          {/* Participant principal (grand) */}
           <div className="tktk-tiktok-live-main">
             {renderCell(mainParticipant, { width: '100%', height: '100%' })}
           </div>
-          {/* Participants secondaires (2 petits en bas) */}
           <div className="tktk-tiktok-live-secondary">
             {secondaryParticipants.map((p, idx) => (
               <div key={p.id} className="tktk-tiktok-live-secondary-item">
@@ -387,6 +567,22 @@ const TikTokVideoGrid = ({
             ))}
           </div>
         </div>
+        {/* Overlay de debug visible */}
+        {showDebug && (
+          <DebugOverlay 
+            count={count}
+            layout={layout}
+            containerSize={containerSize}
+            isMobile={isMobile}
+            participantsList={allParticipants.map(p => ({ 
+              id: p.id, 
+              name: p.name, 
+              isLocal: p.isLocal,
+              hasStream: !!p.stream 
+            }))}
+            peersCount={peersCount}
+          />
+        )}
       </div>
     );
   }
@@ -398,6 +594,16 @@ const TikTokVideoGrid = ({
         <div className="tktk-mobile-scrollable">
           {allParticipants.map((p) => renderCell(p))}
         </div>
+        {showDebug && (
+          <DebugOverlay 
+            count={count}
+            layout={layout}
+            containerSize={containerSize}
+            isMobile={isMobile}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            peersCount={peersCount}
+          />
+        )}
       </div>
     );
   }
@@ -406,6 +612,16 @@ const TikTokVideoGrid = ({
     return (
       <div ref={containerRef} className="tktk-grid-root" style={{ alignItems: 'center', justifyContent: 'center' }}>
         <span style={{ color: '#555', fontSize: 14 }}>En attente de participants…</span>
+        {showDebug && (
+          <DebugOverlay 
+            count={count}
+            layout={layout}
+            containerSize={containerSize}
+            isMobile={isMobile}
+            participantsList={[]}
+            peersCount={peersCount}
+          />
+        )}
       </div>
     );
   }
@@ -417,6 +633,16 @@ const TikTokVideoGrid = ({
         <div className="tktk-single">
           {renderCell(allParticipants[0], { width: '100%', height: '100%' })}
         </div>
+        {showDebug && (
+          <DebugOverlay 
+            count={count}
+            layout={layout}
+            containerSize={containerSize}
+            isMobile={isMobile}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            peersCount={peersCount}
+          />
+        )}
       </div>
     );
   }
@@ -439,6 +665,16 @@ const TikTokVideoGrid = ({
           >
             {allParticipants.slice(0, cols * rows).map((p) => renderCell(p))}
           </div>
+          {showDebug && (
+            <DebugOverlay 
+              count={count}
+              layout={layout}
+              containerSize={containerSize}
+              isMobile={isMobile}
+              participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+              peersCount={peersCount}
+            />
+          )}
         </div>
       );
     }
@@ -454,6 +690,16 @@ const TikTokVideoGrid = ({
         >
           {allParticipants.slice(0, cols * rows).map((p) => renderCell(p))}
         </div>
+        {showDebug && (
+          <DebugOverlay 
+            count={count}
+            layout={layout}
+            containerSize={containerSize}
+            isMobile={isMobile}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            peersCount={peersCount}
+          />
+        )}
       </div>
     );
   }
@@ -476,6 +722,16 @@ const TikTokVideoGrid = ({
             ))}
           </div>
         </div>
+        {showDebug && (
+          <DebugOverlay 
+            count={count}
+            layout={layout}
+            containerSize={containerSize}
+            isMobile={isMobile}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            peersCount={peersCount}
+          />
+        )}
       </div>
     );
   }
@@ -494,6 +750,16 @@ const TikTokVideoGrid = ({
             {gridItems.map((p) => renderCell(p))}
           </div>
         </div>
+        {showDebug && (
+          <DebugOverlay 
+            count={count}
+            layout={layout}
+            containerSize={containerSize}
+            isMobile={isMobile}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            peersCount={peersCount}
+          />
+        )}
       </div>
     );
   }
@@ -541,6 +807,16 @@ const TikTokVideoGrid = ({
             ))}
           </div>
         </div>
+        {showDebug && (
+          <DebugOverlay 
+            count={count}
+            layout={layout}
+            containerSize={containerSize}
+            isMobile={isMobile}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            peersCount={peersCount}
+          />
+        )}
       </div>
     );
   }
@@ -561,11 +837,34 @@ const TikTokVideoGrid = ({
         >
           {allParticipants.map((p) => renderCell(p))}
         </div>
+        {showDebug && (
+          <DebugOverlay 
+            count={count}
+            layout={layout}
+            containerSize={containerSize}
+            isMobile={isMobile}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            peersCount={peersCount}
+          />
+        )}
       </div>
     );
   }
 
-  return null;
+  return (
+    <div ref={containerRef} className="tktk-grid-root">
+      {showDebug && (
+        <DebugOverlay 
+          count={count}
+          layout={layout}
+          containerSize={containerSize}
+          isMobile={isMobile}
+          participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+          peersCount={peersCount}
+        />
+      )}
+    </div>
+  );
 };
 
 export default TikTokVideoGrid;

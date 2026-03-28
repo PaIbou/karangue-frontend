@@ -160,15 +160,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     volume: 1.0
   }), []);
 
-  // Détection mobile — réactif au resize
-  const [isMobile, setIsMobile] = useState(() => {
+  // Détection mobile
+  const isMobile = useMemo(() => {
     if (typeof window === 'undefined') return false;
     return window.innerWidth < 768;
-  });
-  useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth < 768);
-    window.addEventListener('resize', handleResize, { passive: true });
-    return () => window.removeEventListener('resize', handleResize);
   }, []);
 
   // Mettre à jour les messages non lus
@@ -2894,21 +2889,17 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
-          position: isMobile ? 'fixed' : 'relative',
-          top: isMobile ? 0 : 'auto',
-          left: isMobile ? 0 : 'auto',
-          right: isMobile ? 0 : 'auto',
-          bottom: isMobile ? 0 : 'auto',
-          zIndex: isMobile ? 9999 : 'auto',
-          height: isMobile ? '100%' : '100vh',
-          width: '100%',
+          minHeight: '100vh',
           backgroundColor: '#0F172A',
-          borderRadius: isFullscreen || isMobile ? '0' : '20px',
+          borderRadius: isFullscreen ? '0' : '20px',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: isFullscreen || isMobile ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
-          border: isFullscreen || isMobile ? 'none' : '1px solid rgba(255,255,255,0.1)',
+          boxShadow: isFullscreen ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
+          border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
+          position: 'relative',
+          width: '100%',
+          height: isFullscreen ? '100vh' : '100%'
         }}
       >
         <style>{globalStyles}</style>
@@ -3284,8 +3275,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
         {/* Contenu principal avec vidéos et chat */}
         <div style={{ 
-          flex: 1,
-          minHeight: 0,
+          flex: 1, 
           display: 'flex',
           overflow: 'hidden',
           background: '#1E293B',
@@ -3301,16 +3291,16 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             className={`${isChatOpen && !isMobile ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
               flex: isChatOpen && !isMobile ? 3 : 1,
-              minHeight: 0,
               position: 'relative',
               overflow: 'hidden',
               background: '#1E293B',
-              height: isMobile && isChatOpen ? 'calc(100vh - 280px)' : '100%'
+              height: isMobile && isChatOpen ? 'calc(100vh - 280px)' : 'auto'
             }}
           >
-            {/* Grille vidéo — toujours affichée */}
-            <>
-              {gridConfig.mode === 'presenter' ? (
+            {/* Fallback: TikTokVideoGrid */}
+            {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
+              <>
+                {gridConfig.mode === 'presenter' ? (
                   // Mode présentateur
                   <>
                     <div className="presenter-main" style={{
@@ -3508,6 +3498,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                   />
                 )}
               </>
+            )}
           </div>
           
           {/* Panneau latéral avec chat et participants - VERSION MOBILE OPTIMISÉE */}

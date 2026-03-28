@@ -42,16 +42,6 @@ const PatientDashboard = () => {
   // On masque seulement quand status === 'connected' (pas idle, calling, ended).
   const [callActive, setCallActive] = useState(false);
   const [chatFullscreen, setChatFullscreen] = useState(false);
-
-  // ✅ isMobile réactif au resize (pas useMemo calculé une seule fois au mount)
-  const [isMobileState, setIsMobileState] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth < 768
-  );
-  useEffect(() => {
-    const onResize = () => setIsMobileState(window.innerWidth < 768);
-    window.addEventListener('resize', onResize, { passive: true });
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
   
   // ✅ MODIFICATION 1: Ajouter un état pour détecter si l'utilisateur est DANS une salle de conférence
   const [isInConferenceRoom, setIsInConferenceRoom] = useState(false);
@@ -1252,7 +1242,7 @@ const PatientDashboard = () => {
 
   // ✅ MODIFICATION 5: Onglet Conférence avec callbacks pour gérer l'état plein écran
   const renderConferenceTab = useCallback(() => (
-    <div style={{ padding: 0, margin: 0, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    <div className="tab-content" style={{ padding: 0, margin: 0, borderRadius: 0, boxShadow: 'none' }}>
       <CommunicationRoom 
         user={user} 
         onEnterRoom={handleEnterConferenceRoom}
@@ -1346,33 +1336,26 @@ const PatientDashboard = () => {
         .dashboard-container { min-height: 100vh; background-color: #F9FAFB; font-family: 'Inter', sans-serif; }
         .dashboard-header { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white; padding: 1rem 0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
 
-        /* ── Masquer header + tabs pendant l'appel vidéo ── */
+        /* ── Masquer header + tabs pendant l'appel vidéo sur mobile ── */
         @media (max-width: 768px) {
           .call-active .dashboard-header   { display: none !important; }
           .call-active .tab-navigation     { display: none !important; }
           .call-active .dashboard-main     { padding: 0 !important; margin: 0 !important; }
+          
+          /* ✅ MODIFICATION 6: Masquer header et onglets pendant la conférence UNIQUEMENT quand on est DANS une salle */
+          .conference-active .dashboard-header { display: none !important; }
+          .conference-active .tab-navigation { display: none !important; }
+          .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; }
+          .conference-active .dashboard-main > div:first-child { height: 100% !important; min-height: 100vh !important; }
+          .conference-active .tab-content { padding: 0 !important; margin: 0 !important; height: 100vh !important; border-radius: 0 !important; box-shadow: none !important; }
         }
         
-        /* ✅ FIX: Quand conférence active, le main prend tout l'écran */
+        /* Version desktop aussi */
         .conference-active .dashboard-header { display: none !important; }
-        .conference-active .tab-navigation   { display: none !important; }
-        .conference-active .dashboard-main   {
-          max-width: 100% !important;
-          padding: 0 !important;
-          margin: 0 !important;
-          height: 100vh !important;
-          display: flex !important;
-          flex-direction: column !important;
-        }
-        .conference-active .tab-content {
-          padding: 0 !important;
-          margin: 0 !important;
-          flex: 1 !important;
-          min-height: 0 !important;
-          border-radius: 0 !important;
-          box-shadow: none !important;
-          height: 100% !important;
-        }
+        .conference-active .tab-navigation { display: none !important; }
+        .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; }
+        .conference-active .dashboard-main > div:first-child { height: 100% !important; min-height: 100vh !important; }
+        .conference-active .tab-content { padding: 0 !important; margin: 0 !important; height: 100vh !important; border-radius: 0 !important; box-shadow: none !important; }
         
         .header-content { max-width: 1200px; margin: 0 auto; padding: 0 1rem; display: flex; justify-content: space-between; align-items: center; }
         .logo { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; font-weight: 700; }
@@ -1463,7 +1446,8 @@ const PatientDashboard = () => {
           </div>
         </header>
 
-        <main className={`dashboard-main ${activeTab === 'teleconsultation' && isMobileState ? 'teleconsult-mobile' : ''}`}>
+        {/* MODIFICATION: Mise à jour de la className du main */}
+        <main className={`dashboard-main ${activeTab === 'teleconsultation' && window.innerWidth <= 768 ? 'teleconsult-mobile' : ''}`}>
           
           {/* ✅ MODIFICATION 7: Navigation par onglets - toujours visible sauf quand isConferenceActive est true */}
           {!isConferenceActive && (

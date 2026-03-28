@@ -2889,7 +2889,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
-          minHeight: '100vh',
+          height: '100vh',
           backgroundColor: '#0F172A',
           borderRadius: isFullscreen ? '0' : '20px',
           overflow: 'hidden',
@@ -2899,7 +2899,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
           position: 'relative',
           width: '100%',
-          height: isFullscreen ? '100vh' : '100%'
         }}
       >
         <style>{globalStyles}</style>
@@ -3275,7 +3274,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
         {/* Contenu principal avec vidéos et chat */}
         <div style={{ 
-          flex: 1, 
+          flex: 1,
+          minHeight: 0,
           display: 'flex',
           overflow: 'hidden',
           background: '#1E293B',
@@ -3291,16 +3291,16 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             className={`${isChatOpen && !isMobile ? 'video-area-expanded' : 'video-area-full'}`}
             style={{ 
               flex: isChatOpen && !isMobile ? 3 : 1,
+              minHeight: 0,
               position: 'relative',
               overflow: 'hidden',
               background: '#1E293B',
-              height: isMobile && isChatOpen ? 'calc(100vh - 280px)' : 'auto'
+              height: isMobile && isChatOpen ? 'calc(100vh - 280px)' : '100%'
             }}
           >
-            {/* Fallback: TikTokVideoGrid */}
-            {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
-              <>
-                {gridConfig.mode === 'presenter' ? (
+            {/* Grille vidéo — toujours affichée */}
+            <>
+              {gridConfig.mode === 'presenter' ? (
                   // Mode présentateur
                   <>
                     <div className="presenter-main" style={{
@@ -3498,7 +3498,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                   />
                 )}
               </>
-            )}
           </div>
           
           {/* Panneau latéral avec chat et participants - VERSION MOBILE OPTIMISÉE */}

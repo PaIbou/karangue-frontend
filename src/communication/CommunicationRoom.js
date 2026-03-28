@@ -832,7 +832,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       });
 
       socket.on('existing-participants', ({ participants, sessionInfo }) => {
-        console.log(`📋 Participants existants reçus: ${participants.length}`, participants);
+        if (participants.length > 0) {
+          console.log(`📋 ${participants.length} participant(s) existant(s) dans la salle`);
+        }
         
         participants.forEach(p => {
           setParticipantsInfo(prev => ({
@@ -3171,8 +3173,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                       <i className="fas fa-sync-alt fa-spin"></i>
                       Reconnexion...
                     </div>
-                  )}
-                </div>
+                  )}                </div>
               </div>
             </div>
           </div>
@@ -3510,14 +3511,14 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                     )}
                   </>
                 ) : (
-                  // Grille style TikTok Live AVEC DEBUG
+                  // Grille style TikTok Live
                   <TikTokVideoGrid
                     participants={tikTokParticipants}
                     localParticipant={tikTokLocalParticipant}
                     activeSpeaker={activeSpeaker}
                     isFullscreen={isFullscreen}
+                    showDebug={false}
                     onLayoutCalculated={(layout) => {
-                      console.log('[Debug] Layout calculé par TikTokVideoGrid:', layout);
                       setDebugLayoutInfo(layout);
                     }}
                     renderParticipant={(participant, style) => (

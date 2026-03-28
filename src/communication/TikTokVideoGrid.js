@@ -32,8 +32,9 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
       result = { type: 'single', aspectRatio: '9/16' };
     } 
     else if (count === 2) {
-      // 2 participants : 2 colonnes si possible, sinon empilés
-      if (canFit2Columns && containerWidth >= 500) {
+      // ✅ FIX: La condition containerWidth >= 500 était trop restrictive sur mobile.
+      // Un iPhone fait ~375-430px CSS. On retire cette contrainte.
+      if (canFit2Columns) {
         result = { 
           type: 'symmetric', 
           cols: 2, 
@@ -193,12 +194,15 @@ const GRID_STYLES = `
   .tktk-tiktok-live-main {
     flex: 2;
     min-height: 0;
+    /* ✅ FIX: Garantir une hauteur minimale même si le container est à 0px au premier rendu */
+    height: 100%;
     position: relative;
     background: #000;
     overflow: hidden;
   }
   .tktk-tiktok-live-secondary {
     flex: 1;
+    min-height: 80px; /* ✅ FIX: hauteur minimale pour les vignettes secondaires */
     display: flex;
     gap: 2px;
     padding: 0;
@@ -290,7 +294,11 @@ const TikTokVideoGrid = ({
 
   const [isMobile, setIsMobile] = useState(getIsMobile);
   const [isTablet, setIsTablet] = useState(getIsTablet);
-  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  // ✅ FIX: Initialiser avec les dimensions de la fenêtre pour éviter le rendu à 0px
+  const [containerSize, setContainerSize] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 375,
+    height: typeof window !== 'undefined' ? window.innerHeight - 180 : 600,
+  }));
   const containerRef = useRef(null);
 
   // Observer la taille du container
@@ -299,20 +307,34 @@ const TikTokVideoGrid = ({
     
     const updateSize = () => {
       if (containerRef.current) {
+        // ✅ FIX: Utiliser getBoundingClientRect pour plus de précision
+        const rect = containerRef.current.getBoundingClientRect();
         const newSize = {
-          width: containerRef.current.clientWidth,
-          height: containerRef.current.clientHeight
+          width: rect.width || containerRef.current.clientWidth,
+          height: rect.height || containerRef.current.clientHeight
         };
-        setContainerSize(newSize);
+        // ✅ FIX: Ne mettre à jour que si les dimensions sont non-nulles ou si c'était 0 avant
+        if (newSize.width > 0 || newSize.height > 0) {
+          setContainerSize(prev => 
+            (prev.width === newSize.width && prev.height === newSize.height) ? prev : newSize
+          );
+        }
       }
     };
     
+    // Mesure immédiate
     updateSize();
+    
+    // Double mesure après un frame pour capturer la vraie taille après layout CSS
+    const raf = requestAnimationFrame(updateSize);
     
     const observer = new ResizeObserver(updateSize);
     observer.observe(containerRef.current);
     
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(raf);
+    };
   }, []);
 
   useEffect(() => {

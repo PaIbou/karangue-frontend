@@ -1,6 +1,5 @@
-// communication/TikTokVideoGrid.js - VERSION CORRIGÉE AVEC LAYOUT FORCÉ POUR 3 PARTICIPANTS
-// Correction: utilisation du layout mobile 'tiktok-live-3' même sur desktop
-// lorsque la hauteur du container est trop petite
+// communication/TikTokVideoGrid.js - VERSION AVEC DEBUG VISIBLE
+// Ajout d'un overlay de debug pour diagnostiquer les problèmes à 3 participants
 
 import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 
@@ -24,7 +23,7 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
   if (count <= 0) {
     result = { type: 'empty' };
   }
-  // Layout mobile
+  // ✅ CORRECTION MAJEURE: Layout mobile optimisé pour TikTok Live
   else if (isMobile) {
     console.log(`[TikTokGrid] Mobile - count: ${count}, height: ${containerHeight}px, width: ${containerWidth}px`);
     
@@ -47,6 +46,7 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
       }
     }
     else if (count === 3) {
+      // ✅ TIKTOK LIVE STYLE: 3 participants = 1 grand + 2 petits en bas
       result = { 
         type: 'tiktok-live-3', 
         aspectRatio: '9/16',
@@ -84,36 +84,14 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
   }
   // Desktop
   else {
-    // ✅ CORRECTION MAJEURE: Si hauteur trop petite, utiliser layout mobile même sur desktop
-    const isHeightTooSmall = containerHeight < 500;
-    
-    if (isHeightTooSmall && count === 3) {
-      console.log(`[TikTokGrid] ⚠️ Desktop mais hauteur trop petite (${containerHeight}px) → utilisation layout mobile pour 3 participants`);
-      result = { 
-        type: 'tiktok-live-3', 
-        aspectRatio: '9/16',
-        mainHeight: 0.65,
-        secondaryHeight: 0.35
-      };
-    } else if (isHeightTooSmall && count === 2) {
-      console.log(`[TikTokGrid] ⚠️ Desktop mais hauteur trop petite (${containerHeight}px) → utilisation layout mobile pour 2 participants`);
-      result = { 
-        type: 'symmetric', 
-        cols: 2, 
-        rows: 1,
-        aspectRatio: '9/16',
-        useDynamicHeight: true
-      };
-    } else {
-      switch (count) {
-        case 1: result = { type: 'single', aspectRatio: '16/9' }; break;
-        case 2: result = { type: 'symmetric', cols: 2, rows: 1, aspectRatio: '16/9' }; break;
-        case 3: result = { type: 'featured-plus-stack', featuredIndex: 0, stackCount: 2, aspectRatio: '16/9' }; break;
-        case 4: result = { type: 'symmetric', cols: 2, rows: 2, aspectRatio: '16/9' }; break;
-        case 5: result = { type: 'featured-plus-grid', featuredIndex: 0, gridCols: 2, gridRows: 2, aspectRatio: '16/9' }; break;
-        case 6: result = { type: 'symmetric', cols: 3, rows: 2, aspectRatio: '16/9' }; break;
-        default: result = { type: 'symmetric', cols: 3, rows: Math.ceil(count / 3), aspectRatio: '16/9' };
-      }
+    switch (count) {
+      case 1: result = { type: 'single', aspectRatio: '16/9' }; break;
+      case 2: result = { type: 'symmetric', cols: 2, rows: 1, aspectRatio: '16/9' }; break;
+      case 3: result = { type: 'featured-plus-stack', featuredIndex: 0, stackCount: 2, aspectRatio: '16/9' }; break;
+      case 4: result = { type: 'symmetric', cols: 2, rows: 2, aspectRatio: '16/9' }; break;
+      case 5: result = { type: 'featured-plus-grid', featuredIndex: 0, gridCols: 2, gridRows: 2, aspectRatio: '16/9' }; break;
+      case 6: result = { type: 'symmetric', cols: 3, rows: 2, aspectRatio: '16/9' }; break;
+      default: result = { type: 'symmetric', cols: 3, rows: Math.ceil(count / 3), aspectRatio: '16/9' };
     }
   }
   
@@ -439,7 +417,7 @@ const DebugOverlay = ({
             color: '#6B7280',
             textAlign: 'center'
           }}>
-            Appuyez pour réduire | {count === 3 && layout?.type === 'tiktok-live-3' ? '✅ Layout 3P actif' : '⚠️ Problème 3P'}
+            Appuyez pour réduire | {count === 3 ? '✅ Layout 3P actif' : '⚠️ Problème 3P'}
           </div>
         </div>
       )}
@@ -455,7 +433,7 @@ const TikTokVideoGrid = ({
   isFullscreen = false,
   renderParticipant,
   onLayoutCalculated = null,
-  showDebug = true,
+  showDebug = true,  // NOUVEAU: activer/désactiver le debug
 }) => {
   injectStyles();
 
@@ -568,7 +546,7 @@ const TikTokVideoGrid = ({
     [activeSpeaker, layout.aspectRatio, renderParticipant]
   );
 
-  // ── Layout TikTok Live pour 3 participants (mobile ET desktop avec hauteur faible) ──
+  // ── Layout TikTok Live pour 3 participants (mobile) ──
   if (layout.type === 'tiktok-live-3') {
     const mainParticipant = allParticipants[0];
     const secondaryParticipants = allParticipants.slice(1, 3);

@@ -1,5 +1,4 @@
-// communication/CommunicationRoom.js - VERSION COMPLÈTE AVEC LOGS DEBUG
-
+// communication/CommunicationRoom.js - VERSION PROFESSIONNELLE COMPLÈTE AVEC MANAGERS INTÉGRÉS
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import io from 'socket.io-client';
@@ -73,7 +72,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const [debugIsMobile, setDebugIsMobile] = useState(false);
   const [debugActiveLayout, setDebugActiveLayout] = useState('grid');
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
-  const [debugPeerCreationLog, setDebugPeerCreationLog] = useState([]);
   
   // Références
   const localVideoRef = useRef(null);
@@ -96,20 +94,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const activeSpeakerDetectorRef = useRef(null);
   const videoLayoutManagerRef = useRef(null);
 
-  // Fonction de debug centralisée
-  const addDebugLog = useCallback((action, data) => {
-    const timestamp = new Date().toISOString().slice(11, 23);
-    const logEntry = { timestamp, action, data };
-    setDebugPeerCreationLog(prev => [...prev.slice(-50), logEntry]);
-    console.log(`[${timestamp}] 🔍 ${action}:`, data);
-  }, []);
-
-  // Notifier le parent
+  // ✅ MODIFICATION 1: Notifier le parent des changements d'état de la salle
   useEffect(() => {
     if (isInRoom && onEnterRoom) {
-      onEnterRoom();
+      onEnterRoom(); // On entre dans une salle → mode plein écran
     } else if (!isInRoom && onLeaveRoom) {
-      onLeaveRoom();
+      onLeaveRoom(); // On quitte la salle → retour au mode normal
     }
   }, [isInRoom, onEnterRoom, onLeaveRoom]);
 
@@ -387,6 +377,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [user]);
 
   // Sync temps réel
+  const syncUserId = localStorage.getItem('userId');
   useCommunicationSync({
     autoConnect: !isInRoom,
     debug: false,
@@ -579,199 +570,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
   }, [showMessage]);
 
-  // ========================================
-  // FONCTION CRITIQUE: createPeerConnection AVEC LOGS
-  // ========================================
-  const createPeerConnection = useCallback((peerId, stream, createOffer, sessionId) => {
-    addDebugLog('createPeerConnection appelé', { 
-      peerId, 
-      hasStream: !!stream, 
-      createOffer, 
-      sessionId,
-      existingPeers: Object.keys(peersRef.current)
-    });
-    
-    if (peersRef.current[peerId]) {
-      addDebugLog('Peer existe déjà', { peerId });
-      return peersRef.current[peerId].connection;
-    }
-
-    addDebugLog('Création nouvelle peer connection', { peerId });
-
-    const pc = new RTCPeerConnection(iceServers);
-    
-    if (reconnectionManagerRef.current) {
-      reconnectionManagerRef.current.registerPeer(peerId, pc, stream);
-    }
-    
-    if (stream) {
-      stream.getTracks().forEach(track => {
-        pc.addTrack(track, stream);
-      });
-    }
-
-    pc.ontrack = (event) => {
-      addDebugLog('ontrack reçu', { peerId, hasStreams: !!event.streams[0] });
-      
-      if (!peersRef.current[peerId]?.stream) {
-        const remoteStream = event.streams[0];
-        peersRef.current[peerId] = {
-          ...peersRef.current[peerId],
-          stream: remoteStream
-        };
-        setPeers({ ...peersRef.current });
-        
-        if (activeSpeakerDetectorRef.current) {
-          activeSpeakerDetectorRef.current.registerPeer(peerId, pc, remoteStream);
-        }
-        
-        if (videoLayoutManagerRef.current && videoContainerRef.current) {
-          const videoElement = document.createElement('video');
-          videoElement.srcObject = remoteStream;
-          videoElement.autoplay = true;
-          videoElement.playsInline = true;
-          videoElement.muted = false;
-          
-          videoElement.onclick = () => {
-            if (videoLayoutManagerRef.current) {
-              videoLayoutManagerRef.current.setFullscreen(peerId);
-            }
-          };
-          
-          videoLayoutManagerRef.current.addParticipant(peerId, videoElement, {
-            name: participantsInfo[peerId]?.userName || `Participant ${peerId.substring(0, 6)}`,
-            stream: remoteStream,
-            isLocal: false
-          });
-        }
-        
-        if (remoteStream.getAudioTracks().length > 0 && !activeSpeakerDetectorRef.current) {
-          try {
-            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            const source = audioContext.createMediaStreamSource(remoteStream);
-            const analyser = audioContext.createAnalyser();
-            analyser.fftSize = 256;
-            source.connect(analyser);
-            audioAnalysersRef.current[peerId] = analyser;
-          } catch (error) {
-            console.error('Erreur création analyseur audio:', error);
-          }
-        }
-      }
-    };
-
-    pc.onicecandidate = (event) => {
-      if (event.candidate && socketRef.current?.connected) {
-        const currentSessionId = currentSessionRef.current?.sessionId || sessionId;
-        if (currentSessionId) {
-          socketRef.current.emit('ice-candidate', {
-            sessionId: currentSessionId,
-            peerId,
-            candidate: event.candidate
-          });
-        }
-      }
-    };
-
-    pc.onconnectionstatechange = () => {
-      addDebugLog('connectionstatechange', { peerId, state: pc.connectionState });
-      console.log(`📡 Connexion WebRTC ${peerId}: ${pc.connectionState}`);
-      
-      setParticipantsInfo(prev => ({
-        ...prev,
-        [peerId]: {
-          ...prev[peerId],
-          connectionQuality: pc.connectionState === 'connected' ? 'good' : 
-                           pc.connectionState === 'connecting' ? 'medium' : 'poor'
-        }
-      }));
-
-      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-        if (socketRef.current?.connected) {
-          console.log(`Tentative de rétablir la connexion WebRTC avec ${peerId}`);
-          if (reconnectionManagerRef.current) {
-            reconnectionManagerRef.current.forceReconnect(peerId);
-          } else {
-            setTimeout(() => {
-              if (pc.connectionState !== 'connected' && pc.connectionState !== 'connecting') {
-                pc.restartIce();
-              }
-            }, 2000);
-          }
-        }
-      }
-    };
-
-    pc.onsignalingstatechange = () => {
-      console.log(`📡 État signal ${peerId}: ${pc.signalingState}`);
-    };
-
-    pc.oniceconnectionstatechange = async () => {
-      console.log(`📡 État ICE ${peerId}: ${pc.iceConnectionState}`);
-      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-        const bitrate = videoQuality === 'high'   ? 2_500_000
-                      : videoQuality === 'medium' ? 1_000_000
-                      :                              500_000;
-        for (const sender of pc.getSenders()) {
-          if (sender.track?.kind !== 'video') continue;
-          try {
-            const params = sender.getParameters();
-            if (!params.encodings?.length) params.encodings = [{}];
-            params.encodings[0].maxBitrate      = bitrate;
-            params.encodings[0].maxFramerate    = videoQuality === 'high' ? 30
-                                                : videoQuality === 'medium' ? 24 : 15;
-            params.encodings[0].networkPriority = 'high';
-            await sender.setParameters(params);
-            console.log('✅ Bitrate enforced: ' + (bitrate/1000) + 'kbps — qualité: ' + videoQuality);
-          } catch (err) {
-            console.warn('⚠️ setParameters échoué (normal sur Firefox):', err.message);
-          }
-        }
-      }
-    };
-
-    peersRef.current[peerId] = { connection: pc, stream: null };
-    
-    addDebugLog('Peer ajouté à peersRef', { 
-      peerId, 
-      totalPeers: Object.keys(peersRef.current).length,
-      allPeers: Object.keys(peersRef.current)
-    });
-
-    if (createOffer && stream) {
-      pc.createOffer({
-        offerToReceiveAudio: true,
-        offerToReceiveVideo: true,
-        voiceActivityDetection: true
-      })
-      .then(offer => pc.setLocalDescription(offer))
-      .then(() => {
-        const currentSessionId = currentSessionRef.current?.sessionId || sessionId;
-        if (socketRef.current && currentSessionId) {
-          socketRef.current.emit('offer', {
-            sessionId: currentSessionId,
-            peerId,
-            offer: pc.localDescription
-          });
-          addDebugLog('Offer envoyé', { peerId, sessionId: currentSessionId });
-        }
-      })
-      .catch(error => {
-        console.error('Erreur création offre:', error);
-        addDebugLog('Erreur création offre', { peerId, error: error.message });
-      });
-    }
-
-    return pc;
-  }, [iceServers, videoQuality, participantsInfo, addDebugLog]);
-
-  // ========================================
-  // FONCTION CRITIQUE: joinRoom
-  // ========================================
   const joinRoom = useCallback(async (session) => {
     setIsConnecting(true);
-    addDebugLog('joinRoom appelé', { sessionId: session.id, title: session.title });
-    
     try {
       const token = localStorage.getItem('token');
       
@@ -801,10 +601,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           video: videoConstraints,
           audio: audioConstraints
         });
-        addDebugLog('getUserMedia réussi', { hasVideo: !!stream.getVideoTracks().length, hasAudio: !!stream.getAudioTracks().length });
       } catch (err) {
         console.warn('Erreur caméra/micro:', err);
-        addDebugLog('getUserMedia échoué', { error: err.name });
         
         if (err.name === 'NotAllowedError') {
           showMessage('Permission caméra/micro refusée. La session continuera sans média', 'warning');
@@ -867,7 +665,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       showMessage('Vous avez rejoint la conférence', 'success');
     } catch (error) {
       console.error('Erreur rejoindre:', error);
-      addDebugLog('joinRoom erreur', { error: error.message, status: error.response?.status });
       if (error.response?.status === 403) {
         showMessage('Session pleine ou accès refusé', 'error');
       } else if (error.response?.status === 401) {
@@ -881,14 +678,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     } finally {
       setIsConnecting(false);
     }
-  }, [videoConstraints, audioConstraints, userRole, showMessage, connectSocket, addDebugLog]);
+  }, [videoConstraints, audioConstraints, userRole, showMessage]);
 
-  // ========================================
-  // FONCTION CRITIQUE: connectSocket AVEC LOGS
-  // ========================================
   const connectSocket = useCallback((sessionId, stream, isWaitingRoom = false) => {
-    addDebugLog('connectSocket appelé', { sessionId, hasStream: !!stream, isWaitingRoom });
-    
     const socket = io(`${SOCKET_URL}/communications`, {
       auth: { token: localStorage.getItem('token') },
       reconnection: true,
@@ -947,8 +739,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             screenShare: false
           }
         });
-        
-        addDebugLog('join-session émis', { sessionId, userId, userName });
 
         setParticipantsInfo(prev => ({
           ...prev,
@@ -1033,17 +823,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         leaveRoom();
       });
 
-      // ÉVÉNEMENT CRITIQUE: existing-participants
       socket.on('existing-participants', ({ participants, sessionInfo }) => {
-        addDebugLog('existing-participants reçu', { 
-          participantCount: participants.length,
-          participants: participants.map(p => ({ peerId: p.peerId, userName: p.userName })),
-          sessionInfo: sessionInfo?.title
-        });
-        
         console.log(`📋 Participants existants reçus: ${participants.length}`, participants);
-        
-        let createdCount = 0;
         
         participants.forEach(p => {
           setParticipantsInfo(prev => ({
@@ -1061,50 +842,14 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             }
           }));
           createPeerConnection(p.peerId, stream, true, sessionId);
-          createdCount++;
         });
-        
-        addDebugLog('Peers créés depuis existing-participants', { 
-          createdCount, 
-          expectedCount: participants.length,
-          totalPeersAfter: Object.keys(peersRef.current).length
-        });
-        
-        // Vérification après 2 secondes
-        setTimeout(() => {
-          const currentPeers = Object.keys(peersRef.current).length;
-          addDebugLog('Vérification peers après existing-participants', {
-            expectedPeers: participants.length + 1,
-            currentPeers,
-            missing: (participants.length + 1) - currentPeers,
-            allPeers: Object.keys(peersRef.current)
-          });
-          
-          if (currentPeers < participants.length + 1) {
-            console.warn(`⚠️ ATTENTION: Il manque ${participants.length + 1 - currentPeers} peer(s)!`);
-            participants.forEach(p => {
-              if (!peersRef.current[p.peerId]) {
-                console.log(`🔄 Recréation du peer manquant: ${p.peerId}`);
-                createPeerConnection(p.peerId, stream, true, sessionId);
-              }
-            });
-          }
-        }, 2000);
         
         if (sessionInfo) {
           setSelectedSession(prev => ({ ...prev, ...sessionInfo }));
         }
       });
 
-      // ÉVÉNEMENT CRITIQUE: user-joined
       socket.on('user-joined', ({ peerId, userId, userName, userRole, mediaState }) => {
-        addDebugLog('user-joined reçu', { 
-          peerId, 
-          userId, 
-          userName,
-          currentPeersBefore: Object.keys(peersRef.current).length
-        });
-        
         console.log(`👤 ${userName} a rejoint`);
         setParticipantsInfo(prev => ({
           ...prev,
@@ -1122,11 +867,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         }));
         createPeerConnection(peerId, stream, false, sessionId);
         
-        addDebugLog('Après création peer pour user-joined', {
-          peerId,
-          totalPeersAfter: Object.keys(peersRef.current).length
-        });
-        
         setChatMessages(prev => [...prev, {
           type: 'system',
           user: 'System',
@@ -1136,7 +876,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       });
 
       socket.on('offer', async ({ peerId, offer }) => {
-        addDebugLog('offer reçu', { peerId });
         const pc = createPeerConnection(peerId, stream, false, sessionId);
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(offer));
@@ -1146,26 +885,19 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           });
           await pc.setLocalDescription(answer);
           socket.emit('answer', { sessionId, peerId, answer });
-          addDebugLog('answer envoyé', { peerId });
         } catch (error) {
           console.error('Erreur traitement offer:', error);
-          addDebugLog('Erreur traitement offer', { peerId, error: error.message });
         }
       });
 
       socket.on('answer', async ({ peerId, answer }) => {
-        addDebugLog('answer reçu', { peerId });
         const pc = peersRef.current[peerId]?.connection;
         if (pc) {
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(answer));
-            addDebugLog('setRemoteDescription answer OK', { peerId });
           } catch (error) {
             console.error('Erreur traitement answer:', error);
-            addDebugLog('Erreur traitement answer', { peerId, error: error.message });
           }
-        } else {
-          addDebugLog('PC non trouvé pour answer', { peerId });
         }
       });
 
@@ -1258,8 +990,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       });
 
       socket.on('user-left', ({ peerId, userName }) => {
-        addDebugLog('user-left', { peerId, userName });
-        
         if (peersRef.current[peerId]) {
           peersRef.current[peerId].connection.close();
           delete peersRef.current[peerId];
@@ -1306,7 +1036,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       });
 
       socket.on('connect', () => {
-        addDebugLog('Socket connecté', { sessionId });
         console.log('✅ Socket connecté');
         setConnectionQuality('good');
         
@@ -1327,12 +1056,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
       socket.on('connect_error', (error) => {
         console.error('❌ Erreur de connexion socket:', error);
-        addDebugLog('connect_error', { message: error.message });
         setConnectionQuality('poor');
       });
 
       socket.on('disconnect', (reason) => {
-        addDebugLog('Socket déconnecté', { reason });
         console.log('🔌 Socket déconnecté. Raison:', reason);
         
         if (reason === 'io server disconnect' || reason === 'transport close') {
@@ -1352,7 +1079,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       });
 
       socket.on('reconnect', (attemptNumber) => {
-        addDebugLog('Reconnexion réussie', { attemptNumber });
         console.log(`🔄 Reconnexion réussie après ${attemptNumber} tentatives`);
         showMessage('Connexion rétablie', 'success');
       });
@@ -1378,7 +1104,166 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     };
 
     setupSocketEvents();
-  }, [user, localStream, isReconnecting, isAudioEnabled, isVideoEnabled, presenterId, userRole, selectedSession, videoConstraints, audioConstraints, showMessage, createPeerConnection, addDebugLog, leaveRoom]);
+  }, [user, localStream, isReconnecting, isAudioEnabled, isVideoEnabled, presenterId, userRole, selectedSession, videoConstraints, audioConstraints, showMessage]);
+
+  const createPeerConnection = useCallback((peerId, stream, createOffer, sessionId) => {
+    if (peersRef.current[peerId]) return peersRef.current[peerId].connection;
+
+    const pc = new RTCPeerConnection(iceServers);
+    
+    if (reconnectionManagerRef.current) {
+      reconnectionManagerRef.current.registerPeer(peerId, pc, stream);
+    }
+    
+    if (stream) {
+      stream.getTracks().forEach(track => {
+        pc.addTrack(track, stream);
+      });
+    }
+
+    pc.ontrack = (event) => {
+      if (!peersRef.current[peerId]?.stream) {
+        const remoteStream = event.streams[0];
+        peersRef.current[peerId] = {
+          ...peersRef.current[peerId],
+          stream: remoteStream
+        };
+        setPeers({ ...peersRef.current });
+        
+        if (activeSpeakerDetectorRef.current) {
+          activeSpeakerDetectorRef.current.registerPeer(peerId, pc, remoteStream);
+        }
+        
+        if (videoLayoutManagerRef.current && videoContainerRef.current) {
+          const videoElement = document.createElement('video');
+          videoElement.srcObject = remoteStream;
+          videoElement.autoplay = true;
+          videoElement.playsInline = true;
+          videoElement.muted = false;
+          
+          videoElement.onclick = () => {
+            if (videoLayoutManagerRef.current) {
+              videoLayoutManagerRef.current.setFullscreen(peerId);
+            }
+          };
+          
+          videoLayoutManagerRef.current.addParticipant(peerId, videoElement, {
+            name: participantsInfo[peerId]?.userName || `Participant ${peerId.substring(0, 6)}`,
+            stream: remoteStream,
+            isLocal: false
+          });
+        }
+        
+        if (remoteStream.getAudioTracks().length > 0 && !activeSpeakerDetectorRef.current) {
+          try {
+            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const source = audioContext.createMediaStreamSource(remoteStream);
+            const analyser = audioContext.createAnalyser();
+            analyser.fftSize = 256;
+            source.connect(analyser);
+            audioAnalysersRef.current[peerId] = analyser;
+          } catch (error) {
+            console.error('Erreur création analyseur audio:', error);
+          }
+        }
+      }
+    };
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && socketRef.current?.connected) {
+        const currentSessionId = currentSessionRef.current?.sessionId || sessionId;
+        if (currentSessionId) {
+          socketRef.current.emit('ice-candidate', {
+            sessionId: currentSessionId,
+            peerId,
+            candidate: event.candidate
+          });
+        }
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      console.log(`📡 Connexion WebRTC ${peerId}: ${pc.connectionState}`);
+      
+      setParticipantsInfo(prev => ({
+        ...prev,
+        [peerId]: {
+          ...prev[peerId],
+          connectionQuality: pc.connectionState === 'connected' ? 'good' : 
+                           pc.connectionState === 'connecting' ? 'medium' : 'poor'
+        }
+      }));
+
+      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        if (socketRef.current?.connected) {
+          console.log(`Tentative de rétablir la connexion WebRTC avec ${peerId}`);
+          if (reconnectionManagerRef.current) {
+            reconnectionManagerRef.current.forceReconnect(peerId);
+          } else {
+            setTimeout(() => {
+              if (pc.connectionState !== 'connected' && pc.connectionState !== 'connecting') {
+                pc.restartIce();
+              }
+            }, 2000);
+          }
+        }
+      }
+    };
+
+    pc.onsignalingstatechange = () => {
+      console.log(`📡 État signal ${peerId}: ${pc.signalingState}`);
+    };
+
+    pc.oniceconnectionstatechange = async () => {
+      console.log(`📡 État ICE ${peerId}: ${pc.iceConnectionState}`);
+      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        const bitrate = videoQuality === 'high'   ? 2_500_000
+                      : videoQuality === 'medium' ? 1_000_000
+                      :                              500_000;
+        for (const sender of pc.getSenders()) {
+          if (sender.track?.kind !== 'video') continue;
+          try {
+            const params = sender.getParameters();
+            if (!params.encodings?.length) params.encodings = [{}];
+            params.encodings[0].maxBitrate      = bitrate;
+            params.encodings[0].maxFramerate    = videoQuality === 'high' ? 30
+                                                : videoQuality === 'medium' ? 24 : 15;
+            params.encodings[0].networkPriority = 'high';
+            await sender.setParameters(params);
+            console.log('✅ Bitrate enforced: ' + (bitrate/1000) + 'kbps — qualité: ' + videoQuality);
+          } catch (err) {
+            console.warn('⚠️ setParameters échoué (normal sur Firefox):', err.message);
+          }
+        }
+      }
+    };
+
+    peersRef.current[peerId] = { connection: pc, stream: null };
+
+    if (createOffer && stream) {
+      pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+        voiceActivityDetection: true
+      })
+      .then(offer => pc.setLocalDescription(offer))
+      .then(() => {
+        const currentSessionId = currentSessionRef.current?.sessionId || sessionId;
+        if (socketRef.current && currentSessionId) {
+          socketRef.current.emit('offer', {
+            sessionId: currentSessionId,
+            peerId,
+            offer: pc.localDescription
+          });
+        }
+      })
+      .catch(error => {
+        console.error('Erreur création offre:', error);
+      });
+    }
+
+    return pc;
+  }, [iceServers, videoQuality, participantsInfo]);
 
   const toggleAudio = useCallback(() => {
     if (localStream) {
@@ -1806,7 +1691,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   ]);
 
   const leaveRoom = useCallback(async () => {
-    addDebugLog('leaveRoom appelé', {});
     cleanup();
     setIsInRoom(false);
     setIsReconnecting(false);
@@ -1835,11 +1719,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     setParticipantsInfo({});
     setChatMessages([]);
     fetchSessions();
-  }, [selectedSession, fetchSessions, showMessage, addDebugLog]);
+  }, [selectedSession, fetchSessions, showMessage]);
 
   const cleanup = useCallback(() => {
-    addDebugLog('cleanup appelé', {});
-    
     if (localStream) {
       localStream.getTracks().forEach(track => {
         track.stop();
@@ -1894,7 +1776,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     setPresenterId(null);
     setActiveSpeaker(null);
     stopConnectionMonitor();
-  }, [localStream, screenStream, selectedSession, stopConnectionMonitor, addDebugLog]);
+  }, [localStream, screenStream, selectedSession, stopConnectionMonitor]);
 
   // Calculs pour la grille vidéo
   const participantCount = useMemo(() => {
@@ -1938,46 +1820,801 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     isAudioEnabled, isScreenSharing, activeSpeaker, isRaiseHand
   ]);
 
-  // Fonctions pour la salle d'attente
-  const handleAcceptUser = useCallback(async (waitingUserId) => {
-    try {
-      const token = localStorage.getItem('token');
-      await axios.post(
-        `${API_BASE_URL}/communications/sessions/${currentSessionRef.current?.id}/accept-waiting-user`,
-        { waitingUserId },
-        { 
-          headers: { Authorization: `Bearer ${token}` },
-          timeout: 5000
-        }
-      );
-      
-      setWaitingRoomUsers(prev => prev.filter(user => user.userId !== waitingUserId));
-      showMessage('Utilisateur accepté dans la session', 'success');
-    } catch (error) {
-      console.error('Erreur acceptation utilisateur:', error);
-      showMessage('Erreur lors de l\'acceptation', 'error');
+  const gridConfig = useMemo(() => {
+    if (videoLayoutManagerRef.current) {
+      return {
+        mode: videoLayoutManagerRef.current.getCurrentLayout(),
+        containerWidth: videoLayoutManagerRef.current.containerSize?.width || 0,
+        containerHeight: videoLayoutManagerRef.current.containerSize?.height || 0
+      };
     }
-  }, [showMessage]);
+    
+    if (presenterId) {
+      const totalParticipants = participantCount;
+      const isMobileDevice = window.innerWidth < 768;
+      const isTablet = window.innerWidth < 1024;
+      
+      if (isMobileDevice) {
+        return { 
+          mode: 'presenter',
+          presenterArea: { width: '100%', height: '60%' },
+          galleryArea: { width: '100%', height: '40%', direction: 'horizontal' },
+          galleryRows: 1,
+          galleryCols: Math.min(4, totalParticipants - 1),
+          isCompactGallery: true
+        };
+      } else if (isTablet) {
+        return { 
+          mode: 'presenter',
+          presenterArea: { width: '70%', height: '100%' },
+          galleryArea: { width: '30%', height: '100%', direction: 'vertical' },
+          galleryRows: Math.min(4, totalParticipants - 1),
+          galleryCols: 1,
+          isCompactGallery: false
+        };
+      } else if (totalParticipants <= 2) {
+        return { 
+          mode: 'presenter',
+          presenterArea: { width: '100%', height: '100%' },
+          galleryArea: { visible: false },
+          isCompactGallery: false
+        };
+      } else if (totalParticipants <= 4) {
+        return { 
+          mode: 'presenter',
+          presenterArea: { width: '70%', height: '100%' },
+          galleryArea: { width: '30%', height: '100%', direction: 'vertical' },
+          galleryRows: 3,
+          galleryCols: 1,
+          isCompactGallery: false
+        };
+      } else if (totalParticipants <= 7) {
+        return { 
+          mode: 'presenter',
+          presenterArea: { width: '70%', height: '100%' },
+          galleryArea: { width: '30%', height: '100%', direction: 'vertical' },
+          galleryRows: 4,
+          galleryCols: 1,
+          isCompactGallery: true
+        };
+      } else {
+        return { 
+          mode: 'presenter',
+          presenterArea: { width: '100%', height: '70%' },
+          galleryArea: { width: '100%', height: '30%', direction: 'horizontal' },
+          galleryRows: 1,
+          galleryCols: 8,
+          isCompactGallery: true
+        };
+      }
+    }
+    
+    const isMobileDevice = window.innerWidth < 768;
+    const isTablet = window.innerWidth < 1024;
+    
+    if (isMobileDevice) {
+      return { mode: 'grid', columns: 1, rows: participantCount, isCompact: false, isMobile: true };
+    } else if (isTablet) {
+      if (participantCount <= 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
+      if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
+      return { mode: 'grid', columns: 2, rows: Math.ceil(participantCount / 2), isCompact: true };
+    } else {
+      if (participantCount === 1) return { mode: 'grid', columns: 1, rows: 1, isCompact: false };
+      if (participantCount === 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
+      if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
+      if (participantCount <= 6) return { mode: 'grid', columns: 3, rows: 2, isCompact: false };
+      if (participantCount <= 9) return { mode: 'grid', columns: 3, rows: 3, isCompact: true };
+      if (participantCount <= 12) return { mode: 'grid', columns: 4, rows: 3, isCompact: true };
+      return { mode: 'grid', columns: 5, rows: Math.ceil(participantCount / 5), isCompact: true };
+    }
+  }, [participantCount, presenterId]);
 
-  const handleRejectUser = useCallback(async (waitingUserId) => {
-    try {
-      const token = localStorage.getItem('token');
-      await axios.post(
-        `${API_BASE_URL}/communications/sessions/${currentSessionRef.current?.id}/reject-waiting-user`,
-        { waitingUserId },
-        { 
-          headers: { Authorization: `Bearer ${token}` },
-          timeout: 5000
-        }
-      );
-      
-      setWaitingRoomUsers(prev => prev.filter(user => user.userId !== waitingUserId));
-      showMessage('Utilisateur refusé', 'info');
-    } catch (error) {
-      console.error('Erreur refus utilisateur:', error);
-      showMessage('Erreur lors du refus', 'error');
+  // Styles CSS globaux
+  const globalStyles = `
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
     }
-  }, [showMessage]);
+    
+    @keyframes slideIn {
+      from { transform: translateX(-20px); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.7; }
+    }
+    
+    @keyframes speaking {
+      0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
+      70% { box-shadow: 0 0 0 10px rgba(59, 130, 246, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+    }
+    
+    @keyframes raiseHand {
+      0% { transform: translateY(0); }
+      50% { transform: translateY(-10px); }
+      100% { transform: translateY(0); }
+    }
+    
+    @keyframes slideUp {
+      from { transform: translateY(100%); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    
+    .video-grid {
+      display: grid;
+      gap: 1rem;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      will-change: grid-template-columns;
+    }
+    
+    .session-card {
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      animation: fadeIn 0.5s ease-out;
+      backface-visibility: hidden;
+    }
+    
+    .session-card:hover {
+      transform: translateY(-6px) scale(1.01);
+      box-shadow: 0 20px 40px rgba(0,0,0,0.15);
+    }
+    
+    .btn-primary {
+      background: linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      padding: 14px 28px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      position: relative;
+      overflow: hidden;
+      font-size: 1rem;
+    }
+    
+    .btn-primary::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+      transition: left 0.5s ease;
+    }
+    
+    .btn-primary:hover::before {
+      left: 100%;
+    }
+    
+    .btn-primary:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 24px rgba(59, 130, 246, 0.4);
+    }
+    
+    .btn-primary:active {
+      transform: translateY(-1px);
+    }
+    
+    .btn-primary:disabled {
+      background: linear-gradient(135deg, #9CA3AF 0%, #6B7280 100%);
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
+    
+    .btn-primary:disabled::before {
+      display: none;
+    }
+    
+    .btn-secondary {
+      background: white;
+      color: #3B82F6;
+      border: 2px solid #3B82F6;
+      border-radius: 12px;
+      padding: 12px 24px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    
+    .btn-secondary:hover {
+      background: linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%);
+      color: white;
+      border-color: transparent;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 16px rgba(59, 130, 246, 0.2);
+    }
+    
+    .btn-tertiary {
+      background: rgba(255, 255, 255, 0.1);
+      color: white;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 10px;
+      padding: 10px 20px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      backdrop-filter: blur(10px);
+      font-size: 0.875rem;
+    }
+    
+    .btn-tertiary:hover {
+      background: rgba(255, 255, 255, 0.2);
+      transform: translateY(-1px);
+    }
+    
+    .btn-danger {
+      background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%);
+      color: white;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 20px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 0.875rem;
+    }
+    
+    .btn-danger:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 16px rgba(239, 68, 68, 0.3);
+    }
+    
+    .btn-warning {
+      background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%);
+      color: white;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 20px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 0.875rem;
+    }
+    
+    .btn-warning:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 16px rgba(245, 158, 11, 0.3);
+    }
+    
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      backdrop-filter: blur(10px);
+      animation: fadeIn 0.3s ease-out;
+    }
+    
+    .modal-content {
+      background: white;
+      border-radius: 20px;
+      padding: 2.5rem;
+      width: 90%;
+      max-width: 550px;
+      animation: fadeIn 0.3s ease-out;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.4);
+      position: relative;
+      overflow: hidden;
+    }
+    
+    .modal-content::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, #3B82F6, #1D4ED8);
+    }
+    
+    .message-alert {
+      animation: slideIn 0.3s ease-out;
+      border-radius: 12px;
+      padding: 1rem 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 1.5rem;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.1);
+      font-size: 0.875rem;
+      min-height: 44px;
+    }
+    
+    .empty-state {
+      text-align: center;
+      padding: 4rem 2rem;
+      background: white;
+      border-radius: 20px;
+      animation: fadeIn 0.5s ease-out;
+      border: 2px dashed rgba(0,0,0,0.1);
+    }
+    
+    .reconnecting-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: linear-gradient(135deg, rgba(251, 191, 36, 0.2), rgba(245, 158, 11, 0.2));
+      color: #92400E;
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      animation: pulse 1.5s infinite;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(251, 191, 36, 0.3);
+    }
+    
+    .connection-quality-good {
+      background: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(21, 128, 61, 0.2));
+      color: #166534;
+      border-color: rgba(34, 197, 94, 0.3);
+    }
+    
+    .connection-quality-fair {
+      background: linear-gradient(135deg, rgba(234, 179, 8, 0.2), rgba(202, 138, 4, 0.2));
+      color: #854D0E;
+      border-color: rgba(234, 179, 8, 0.3);
+    }
+    
+    .connection-quality-poor {
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(220, 38, 38, 0.2));
+      color: #991B1B;
+      border-color: rgba(239, 68, 68, 0.3);
+    }
+    
+    .chat-message {
+      animation: slideIn 0.3s ease-out;
+      transition: all 0.3s ease;
+      font-size: 0.875rem;
+    }
+    
+    .chat-message:hover {
+      background: rgba(255,255,255,0.05);
+    }
+    
+    .video-container {
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      border-radius: 12px;
+      overflow: hidden;
+      position: relative;
+      background: #000;
+    }
+    
+    .video-container:hover {
+      transform: scale(1.02);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+    
+    .participant-name {
+      background: linear-gradient(transparent, rgba(0,0,0,0.8));
+      padding: 0.75rem;
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      color: white;
+      font-weight: 600;
+      transition: all 0.3s ease;
+      font-size: 0.875rem;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+    }
+    
+    .controls-container {
+      backdrop-filter: blur(20px);
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(255,255,255,0.1);
+      transition: all 0.3s ease;
+    }
+    
+    .participant-grid {
+      display: grid;
+      gap: 1.5rem;
+      padding: 1.5rem;
+      transition: grid-template-columns 0.3s ease;
+    }
+    
+    .speaking-border {
+      animation: speaking 2s infinite;
+      border: 3px solid #3B82F6 !important;
+    }
+    
+    .raise-hand-animation {
+      animation: raiseHand 1s infinite;
+    }
+    
+    .presenter-main {
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+      background: #000;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    
+    .presenter-main-large {
+      flex: 3;
+      min-height: 400px;
+    }
+    
+    .presenter-sidebar {
+      display: grid;
+      gap: 1rem;
+      overflow-y: auto;
+      padding: 0.5rem;
+    }
+    
+    .presenter-sidebar-vertical {
+      flex: 1;
+      max-height: 100vh;
+      overflow-y: auto;
+    }
+    
+    .presenter-sidebar-horizontal {
+      display: flex;
+      gap: 0.75rem;
+      overflow-x: auto;
+      padding: 0.5rem;
+      height: 100%;
+      align-items: center;
+    }
+    
+    .presenter-video-item {
+      aspect-ratio: 16/9;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #000;
+      position: relative;
+      transition: all 0.3s ease;
+    }
+    
+    .presenter-video-item:hover {
+      transform: scale(1.05);
+      box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+    }
+    
+    .presenter-video-item-compact {
+      width: 160px;
+      height: 90px;
+      flex-shrink: 0;
+    }
+    
+    .chat-panel {
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      width: 380px;
+      flex-shrink: 0;
+    }
+    
+    .chat-panel-collapsed {
+      width: 0;
+      overflow: hidden;
+      opacity: 0;
+    }
+    
+    .video-area-expanded {
+      flex: 3;
+      transition: flex 0.3s ease;
+    }
+    
+    .video-area-full {
+      flex: 1;
+    }
+    
+    .fullscreen-mode {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 9998;
+      background: #0F172A;
+      border-radius: 0;
+    }
+    
+    .participant-video-speaking {
+      box-shadow: 0 0 0 3px #3B82F6, 0 0 20px rgba(59, 130, 246, 0.5);
+    }
+    
+    .participant-video-muted {
+      filter: grayscale(1) brightness(0.7);
+    }
+    
+    .participant-avatar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2rem;
+      font-weight: bold;
+      color: white;
+      background: linear-gradient(135deg, #667EEA, #764BA2);
+      border-radius: 50%;
+      width: 80px;
+      height: 80px;
+    }
+    
+    .participant-badge {
+      position: absolute;
+      top: 0.5rem;
+      left: 0.5rem;
+      background: rgba(0,0,0,0.7);
+      color: white;
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      z-index: 10;
+    }
+    
+    .participant-badge-presenter {
+      background: linear-gradient(135deg, #F59E0B, #D97706);
+    }
+    
+    .participant-badge-speaker {
+      background: linear-gradient(135deg, #3B82F6, #1D4ED8);
+    }
+    
+    .participant-badge-raised {
+      background: linear-gradient(135deg, #8B5CF6, #7C3AED);
+      animation: raiseHand 1s infinite;
+    }
+    
+    .status-indicator {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 0.5rem;
+    }
+    
+    .status-indicator-online {
+      background: #10B981;
+      box-shadow: 0 0 10px #10B981;
+    }
+    
+    .status-indicator-offline {
+      background: #6B7280;
+    }
+    
+    .status-indicator-poor {
+      background: #EF4444;
+      animation: pulse 1s infinite;
+    }
+    
+    .compact-video {
+      aspect-ratio: 16/9;
+      border-radius: 8px;
+      overflow: hidden;
+      position: relative;
+    }
+    
+    .grid-video {
+      border-radius: 12px;
+      overflow: hidden;
+      position: relative;
+      background: #000;
+    }
+    
+    .waiting-user-card {
+      background: white;
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1rem;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+      border: 1px solid #E5E7EB;
+      transition: all 0.3s ease;
+    }
+    
+    .waiting-user-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+    }
+    
+    /* ===== RESPONSIVE MOBILE ===== */
+    @media (max-width: 768px) {
+      .video-grid {
+        grid-template-columns: 1fr !important;
+        gap: 1rem;
+      }
+      
+      .modal-content {
+        padding: 1.5rem;
+        margin: 1rem;
+      }
+      
+      .btn-primary, .btn-secondary {
+        padding: 12px 20px;
+        font-size: 0.875rem;
+      }
+      
+      .chat-panel {
+        width: 100%;
+        border-radius: 12px 12px 0 0 !important;
+        animation: slideUp 0.3s ease-out;
+      }
+      
+      .chat-panel-collapsed {
+        width: 0;
+        overflow: hidden;
+        opacity: 0;
+        display: none;
+      }
+      
+      .presenter-main {
+        width: 100% !important;
+        height: 50vh !important;
+      }
+      
+      .presenter-sidebar-vertical, .presenter-sidebar-horizontal {
+        width: 100% !important;
+        height: 30vh !important;
+      }
+      
+      .video-area-expanded {
+        flex-direction: column;
+        height: calc(100vh - 140px) !important;
+      }
+      
+      .video-area-full {
+        height: calc(100vh - 70px) !important;
+      }
+      
+      .mobile-hidden {
+        display: none !important;
+      }
+      
+      .btn-tertiary, .btn-danger, .btn-warning {
+        padding: 12px 20px;
+        font-size: 0.875rem;
+        min-width: 44px;
+        min-height: 44px;
+      }
+      
+      .controls-container {
+        padding: 0.75rem !important;
+        gap: 0.5rem !important;
+      }
+      
+      /* Bouton chat flottant */
+      .floating-chat-button {
+        position: fixed;
+        bottom: 80px;
+        right: 16px;
+        width: 56px;
+        height: 56px;
+        border-radius: 28px;
+        background: linear-gradient(135deg, #3B82F6, #1D4ED8);
+        border: none;
+        color: white;
+        font-size: 1.5rem;
+        cursor: pointer;
+        box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
+        z-index: 999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 0.2s ease;
+      }
+      
+      .floating-chat-button:active {
+        transform: scale(0.95);
+      }
+      
+      .chat-badge {
+        position: absolute;
+        top: -4px;
+        right: -4px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: #EF4444;
+        color: white;
+        font-size: 10px;
+        font-weight: bold;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      
+      .close-chat-button {
+        background: rgba(255,255,255,0.1);
+        border: none;
+        border-radius: 8px;
+        color: white;
+        width: 36px;
+        height: 36px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        margin-right: 0.5rem;
+        font-size: 1rem;
+      }
+      
+      .close-chat-button:active {
+        background: rgba(255,255,255,0.2);
+      }
+    }
+    
+    @media (max-width: 480px) {
+      .session-card {
+        margin: 0.5rem;
+        padding: 1.5rem;
+      }
+      
+      .controls-container {
+        flex-direction: column;
+        gap: 0.5rem;
+      }
+      
+      .participant-name {
+        font-size: 0.75rem;
+        padding: 0.5rem;
+      }
+      
+      .btn-tertiary, .btn-danger, .btn-warning {
+        padding: 8px 16px;
+        font-size: 0.75rem;
+      }
+      
+      .presenter-video-item-compact {
+        width: 120px;
+        height: 68px;
+      }
+      
+      .video-area-expanded {
+        padding: 0.5rem;
+      }
+      
+      .floating-chat-button {
+        bottom: 70px;
+        width: 48px;
+        height: 48px;
+        font-size: 1.25rem;
+      }
+    }
+    
+    @media (min-width: 769px) and (max-width: 1024px) {
+      .video-grid {
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 1rem;
+      }
+      
+      .chat-panel {
+        width: 320px;
+      }
+      
+      .presenter-video-item-compact {
+        width: 140px;
+        height: 79px;
+      }
+    }
+  `;
 
   // Modal salle d'attente
   const WaitingRoomModal = () => (
@@ -2035,15 +2672,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         ) : (
           <div>
             {waitingRoomUsers.map((waitingUser, index) => (
-              <div key={waitingUser.userId} className="waiting-user-card" style={{
-                background: 'white',
-                borderRadius: '12px',
-                padding: '1.5rem',
-                marginBottom: '1rem',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                border: '1px solid #E5E7EB',
-                transition: 'all 0.3s ease'
-              }}>
+              <div key={waitingUser.userId} className="waiting-user-card">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
                   <div style={{
                     width: '48px',
@@ -2082,14 +2711,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
                   <button
                     onClick={() => handleRejectUser(waitingUser.userId)}
+                    className="btn-secondary"
                     style={{ 
                       padding: '0.75rem 1.5rem',
-                      borderRadius: '8px',
                       background: 'white',
                       color: '#EF4444',
-                      border: '2px solid #EF4444',
-                      fontWeight: '600',
-                      cursor: 'pointer'
+                      borderColor: '#EF4444'
                     }}
                   >
                     <i className="fas fa-times"></i>
@@ -2097,15 +2724,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                   </button>
                   <button
                     onClick={() => handleAcceptUser(waitingUser.userId)}
-                    style={{ 
-                      padding: '0.75rem 1.5rem',
-                      borderRadius: '8px',
-                      background: 'linear-gradient(135deg, #3B82F6, #1D4ED8)',
-                      color: 'white',
-                      border: 'none',
-                      fontWeight: '600',
-                      cursor: 'pointer'
-                    }}
+                    className="btn-primary"
+                    style={{ padding: '0.75rem 1.5rem' }}
                   >
                     <i className="fas fa-check"></i>
                     Accepter
@@ -2119,15 +2739,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         <div style={{ marginTop: '2rem', display: 'flex', justifyContent: 'flex-end' }}>
           <button
             onClick={() => setShowWaitingRoomModal(false)}
-            style={{ 
-              padding: '0.75rem 1.5rem',
-              borderRadius: '8px',
-              background: 'white',
-              border: '2px solid #E5E7EB',
-              color: '#6B7280',
-              fontWeight: '600',
-              cursor: 'pointer'
-            }}
+            className="btn-secondary"
+            style={{ padding: '0.75rem 1.5rem' }}
           >
             Fermer
           </button>
@@ -2135,6 +2748,46 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       </div>
     </div>
   );
+
+  const handleAcceptUser = useCallback(async (waitingUserId) => {
+    try {
+      const token = localStorage.getItem('token');
+      await axios.post(
+        `${API_BASE_URL}/communications/sessions/${currentSessionRef.current?.id}/accept-waiting-user`,
+        { waitingUserId },
+        { 
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 5000
+        }
+      );
+      
+      setWaitingRoomUsers(prev => prev.filter(user => user.userId !== waitingUserId));
+      showMessage('Utilisateur accepté dans la session', 'success');
+    } catch (error) {
+      console.error('Erreur acceptation utilisateur:', error);
+      showMessage('Erreur lors de l\'acceptation', 'error');
+    }
+  }, [showMessage]);
+
+  const handleRejectUser = useCallback(async (waitingUserId) => {
+    try {
+      const token = localStorage.getItem('token');
+      await axios.post(
+        `${API_BASE_URL}/communications/sessions/${currentSessionRef.current?.id}/reject-waiting-user`,
+        { waitingUserId },
+        { 
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 5000
+        }
+      );
+      
+      setWaitingRoomUsers(prev => prev.filter(user => user.userId !== waitingUserId));
+      showMessage('Utilisateur refusé', 'info');
+    } catch (error) {
+      console.error('Erreur refus utilisateur:', error);
+      showMessage('Erreur lors du refus', 'error');
+    }
+  }, [showMessage]);
 
   // Modal code CREATEUR
   const CreatorCodeModal = () => {
@@ -2228,615 +2881,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
   // RENDU MODE SALLE AVEC INTERFACE ZOOM/MEET
   if (isInRoom && selectedSession) {
-    // Styles globaux
-    const globalStyles = `
-      @keyframes fadeIn {
-        from { opacity: 0; transform: translateY(10px); }
-        to { opacity: 1; transform: translateY(0); }
-      }
-      @keyframes slideIn {
-        from { transform: translateX(-20px); opacity: 0; }
-        to { transform: translateX(0); opacity: 1; }
-      }
-      @keyframes pulse {
-        0%, 100% { opacity: 1; }
-        50% { opacity: 0.7; }
-      }
-      @keyframes speaking {
-        0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
-        70% { box-shadow: 0 0 0 10px rgba(59, 130, 246, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
-      }
-      @keyframes raiseHand {
-        0% { transform: translateY(0); }
-        50% { transform: translateY(-10px); }
-        100% { transform: translateY(0); }
-      }
-      @keyframes slideUp {
-        from { transform: translateY(100%); opacity: 0; }
-        to { transform: translateY(0); opacity: 1; }
-      }
-      .video-grid {
-        display: grid;
-        gap: 1rem;
-        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-        will-change: grid-template-columns;
-      }
-      .session-card {
-        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-        animation: fadeIn 0.5s ease-out;
-        backface-visibility: hidden;
-      }
-      .session-card:hover {
-        transform: translateY(-6px) scale(1.01);
-        box-shadow: 0 20px 40px rgba(0,0,0,0.15);
-      }
-      .btn-primary {
-        background: linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%);
-        color: white;
-        border: none;
-        border-radius: 12px;
-        padding: 14px 28px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        position: relative;
-        overflow: hidden;
-        font-size: 1rem;
-      }
-      .btn-primary::before {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: -100%;
-        width: 100%;
-        height: 100%;
-        background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
-        transition: left 0.5s ease;
-      }
-      .btn-primary:hover::before {
-        left: 100%;
-      }
-      .btn-primary:hover {
-        transform: translateY(-3px);
-        box-shadow: 0 12px 24px rgba(59, 130, 246, 0.4);
-      }
-      .btn-primary:active {
-        transform: translateY(-1px);
-      }
-      .btn-primary:disabled {
-        background: linear-gradient(135deg, #9CA3AF 0%, #6B7280 100%);
-        cursor: not-allowed;
-        transform: none;
-        box-shadow: none;
-      }
-      .btn-primary:disabled::before {
-        display: none;
-      }
-      .btn-secondary {
-        background: white;
-        color: #3B82F6;
-        border: 2px solid #3B82F6;
-        border-radius: 12px;
-        padding: 12px 24px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.3s ease;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-      }
-      .btn-secondary:hover {
-        background: linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%);
-        color: white;
-        border-color: transparent;
-        transform: translateY(-2px);
-        box-shadow: 0 8px 16px rgba(59, 130, 246, 0.2);
-      }
-      .btn-tertiary {
-        background: rgba(255, 255, 255, 0.1);
-        color: white;
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        border-radius: 10px;
-        padding: 10px 20px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: all 0.3s ease;
-        backdrop-filter: blur(10px);
-        font-size: 0.875rem;
-      }
-      .btn-tertiary:hover {
-        background: rgba(255, 255, 255, 0.2);
-        transform: translateY(-1px);
-      }
-      .btn-danger {
-        background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%);
-        color: white;
-        border: none;
-        border-radius: 10px;
-        padding: 10px 20px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.3s ease;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        font-size: 0.875rem;
-      }
-      .btn-danger:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 16px rgba(239, 68, 68, 0.3);
-      }
-      .btn-warning {
-        background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%);
-        color: white;
-        border: none;
-        border-radius: 10px;
-        padding: 10px 20px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.3s ease;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        font-size: 0.875rem;
-      }
-      .btn-warning:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 16px rgba(245, 158, 11, 0.3);
-      }
-      .modal-overlay {
-        position: fixed;
-        inset: 0;
-        background: rgba(0,0,0,0.8);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        z-index: 9999;
-        backdrop-filter: blur(10px);
-        animation: fadeIn 0.3s ease-out;
-      }
-      .modal-content {
-        background: white;
-        border-radius: 20px;
-        padding: 2.5rem;
-        width: 90%;
-        max-width: 550px;
-        animation: fadeIn 0.3s ease-out;
-        box-shadow: 0 30px 80px rgba(0,0,0,0.4);
-        position: relative;
-        overflow: hidden;
-      }
-      .modal-content::before {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 4px;
-        background: linear-gradient(90deg, #3B82F6, #1D4ED8);
-      }
-      .message-alert {
-        animation: slideIn 0.3s ease-out;
-        border-radius: 12px;
-        padding: 1rem 1.5rem;
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 1.5rem;
-        backdrop-filter: blur(10px);
-        border: 1px solid rgba(255,255,255,0.1);
-        font-size: 0.875rem;
-        min-height: 44px;
-      }
-      .empty-state {
-        text-align: center;
-        padding: 4rem 2rem;
-        background: white;
-        border-radius: 20px;
-        animation: fadeIn 0.5s ease-out;
-        border: 2px dashed rgba(0,0,0,0.1);
-      }
-      .reconnecting-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        background: linear-gradient(135deg, rgba(251, 191, 36, 0.2), rgba(245, 158, 11, 0.2));
-        color: #92400E;
-        padding: 8px 16px;
-        border-radius: 20px;
-        font-size: 0.875rem;
-        font-weight: 600;
-        animation: pulse 1.5s infinite;
-        backdrop-filter: blur(10px);
-        border: 1px solid rgba(251, 191, 36, 0.3);
-      }
-      .connection-quality-good {
-        background: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(21, 128, 61, 0.2));
-        color: #166534;
-        border-color: rgba(34, 197, 94, 0.3);
-      }
-      .connection-quality-fair {
-        background: linear-gradient(135deg, rgba(234, 179, 8, 0.2), rgba(202, 138, 4, 0.2));
-        color: #854D0E;
-        border-color: rgba(234, 179, 8, 0.3);
-      }
-      .connection-quality-poor {
-        background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(220, 38, 38, 0.2));
-        color: #991B1B;
-        border-color: rgba(239, 68, 68, 0.3);
-      }
-      .chat-message {
-        animation: slideIn 0.3s ease-out;
-        transition: all 0.3s ease;
-        font-size: 0.875rem;
-      }
-      .chat-message:hover {
-        background: rgba(255,255,255,0.05);
-      }
-      .video-container {
-        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-        border-radius: 12px;
-        overflow: hidden;
-        position: relative;
-        background: #000;
-      }
-      .video-container:hover {
-        transform: scale(1.02);
-        box-shadow: 0 8px 24px rgba(0,0,0,0.3);
-      }
-      .participant-name {
-        background: linear-gradient(transparent, rgba(0,0,0,0.8));
-        padding: 0.75rem;
-        position: absolute;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        color: white;
-        font-weight: 600;
-        transition: all 0.3s ease;
-        font-size: 0.875rem;
-        min-height: 44px;
-        display: flex;
-        align-items: center;
-      }
-      .controls-container {
-        backdrop-filter: blur(20px);
-        background: rgba(15, 23, 42, 0.9);
-        border: 1px solid rgba(255,255,255,0.1);
-        transition: all 0.3s ease;
-      }
-      .participant-grid {
-        display: grid;
-        gap: 1.5rem;
-        padding: 1.5rem;
-        transition: grid-template-columns 0.3s ease;
-      }
-      .speaking-border {
-        animation: speaking 2s infinite;
-        border: 3px solid #3B82F6 !important;
-      }
-      .raise-hand-animation {
-        animation: raiseHand 1s infinite;
-      }
-      .presenter-main {
-        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-        position: relative;
-        background: #000;
-        border-radius: 16px;
-        overflow: hidden;
-      }
-      .presenter-main-large {
-        flex: 3;
-        min-height: 400px;
-      }
-      .presenter-sidebar {
-        display: grid;
-        gap: 1rem;
-        overflow-y: auto;
-        padding: 0.5rem;
-      }
-      .presenter-sidebar-vertical {
-        flex: 1;
-        max-height: 100vh;
-        overflow-y: auto;
-      }
-      .presenter-sidebar-horizontal {
-        display: flex;
-        gap: 0.75rem;
-        overflow-x: auto;
-        padding: 0.5rem;
-        height: 100%;
-        align-items: center;
-      }
-      .presenter-video-item {
-        aspect-ratio: 16/9;
-        border-radius: 8px;
-        overflow: hidden;
-        background: #000;
-        position: relative;
-        transition: all 0.3s ease;
-      }
-      .presenter-video-item:hover {
-        transform: scale(1.05);
-        box-shadow: 0 8px 20px rgba(0,0,0,0.4);
-      }
-      .presenter-video-item-compact {
-        width: 160px;
-        height: 90px;
-        flex-shrink: 0;
-      }
-      .chat-panel {
-        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-        width: 380px;
-        flex-shrink: 0;
-      }
-      .chat-panel-collapsed {
-        width: 0;
-        overflow: hidden;
-        opacity: 0;
-      }
-      .video-area-expanded {
-        flex: 3;
-        transition: flex 0.3s ease;
-      }
-      .video-area-full {
-        flex: 1;
-      }
-      .fullscreen-mode {
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100vw;
-        height: 100vh;
-        z-index: 9998;
-        background: #0F172A;
-        border-radius: 0;
-      }
-      .participant-video-speaking {
-        box-shadow: 0 0 0 3px #3B82F6, 0 0 20px rgba(59, 130, 246, 0.5);
-      }
-      .participant-video-muted {
-        filter: grayscale(1) brightness(0.7);
-      }
-      .participant-avatar {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 2rem;
-        font-weight: bold;
-        color: white;
-        background: linear-gradient(135deg, #667EEA, #764BA2);
-        border-radius: 50%;
-        width: 80px;
-        height: 80px;
-      }
-      .participant-badge {
-        position: absolute;
-        top: 0.5rem;
-        left: 0.5rem;
-        background: rgba(0,0,0,0.7);
-        color: white;
-        padding: 0.25rem 0.5rem;
-        border-radius: 4px;
-        font-size: 0.75rem;
-        display: flex;
-        align-items: center;
-        gap: 0.25rem;
-        z-index: 10;
-      }
-      .participant-badge-presenter {
-        background: linear-gradient(135deg, #F59E0B, #D97706);
-      }
-      .participant-badge-speaker {
-        background: linear-gradient(135deg, #3B82F6, #1D4ED8);
-      }
-      .participant-badge-raised {
-        background: linear-gradient(135deg, #8B5CF6, #7C3AED);
-        animation: raiseHand 1s infinite;
-      }
-      .status-indicator {
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        margin-right: 0.5rem;
-      }
-      .status-indicator-online {
-        background: #10B981;
-        box-shadow: 0 0 10px #10B981;
-      }
-      .status-indicator-offline {
-        background: #6B7280;
-      }
-      .status-indicator-poor {
-        background: #EF4444;
-        animation: pulse 1s infinite;
-      }
-      .compact-video {
-        aspect-ratio: 16/9;
-        border-radius: 8px;
-        overflow: hidden;
-        position: relative;
-      }
-      .grid-video {
-        border-radius: 12px;
-        overflow: hidden;
-        position: relative;
-        background: #000;
-      }
-      .waiting-user-card {
-        background: white;
-        border-radius: 12px;
-        padding: 1.5rem;
-        margin-bottom: 1rem;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-        border: 1px solid #E5E7EB;
-        transition: all 0.3s ease;
-      }
-      .waiting-user-card:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 20px rgba(0,0,0,0.15);
-      }
-      @media (max-width: 768px) {
-        .video-grid {
-          grid-template-columns: 1fr !important;
-          gap: 1rem;
-        }
-        .modal-content {
-          padding: 1.5rem;
-          margin: 1rem;
-        }
-        .btn-primary, .btn-secondary {
-          padding: 12px 20px;
-          font-size: 0.875rem;
-        }
-        .chat-panel {
-          width: 100%;
-          border-radius: 12px 12px 0 0 !important;
-          animation: slideUp 0.3s ease-out;
-        }
-        .chat-panel-collapsed {
-          width: 0;
-          overflow: hidden;
-          opacity: 0;
-          display: none;
-        }
-        .presenter-main {
-          width: 100% !important;
-          height: 50vh !important;
-        }
-        .presenter-sidebar-vertical, .presenter-sidebar-horizontal {
-          width: 100% !important;
-          height: 30vh !important;
-        }
-        .video-area-expanded {
-          flex-direction: column;
-          height: calc(100vh - 140px) !important;
-        }
-        .video-area-full {
-          height: calc(100vh - 70px) !important;
-        }
-        .mobile-hidden {
-          display: none !important;
-        }
-        .btn-tertiary, .btn-danger, .btn-warning {
-          padding: 12px 20px;
-          font-size: 0.875rem;
-          min-width: 44px;
-          min-height: 44px;
-        }
-        .controls-container {
-          padding: 0.75rem !important;
-          gap: 0.5rem !important;
-        }
-        .floating-chat-button {
-          position: fixed;
-          bottom: 80px;
-          right: 16px;
-          width: 56px;
-          height: 56px;
-          border-radius: 28px;
-          background: linear-gradient(135deg, #3B82F6, #1D4ED8);
-          border: none;
-          color: white;
-          font-size: 1.5rem;
-          cursor: pointer;
-          box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
-          z-index: 999;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          transition: transform 0.2s ease;
-        }
-        .floating-chat-button:active {
-          transform: scale(0.95);
-        }
-        .chat-badge {
-          position: absolute;
-          top: -4px;
-          right: -4px;
-          width: 20px;
-          height: 20px;
-          border-radius: 10px;
-          background: #EF4444;
-          color: white;
-          font-size: 10px;
-          font-weight: bold;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-        .close-chat-button {
-          background: rgba(255,255,255,0.1);
-          border: none;
-          border-radius: 8px;
-          color: white;
-          width: 36px;
-          height: 36px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          margin-right: 0.5rem;
-          font-size: 1rem;
-        }
-        .close-chat-button:active {
-          background: rgba(255,255,255,0.2);
-        }
-      }
-      @media (max-width: 480px) {
-        .session-card {
-          margin: 0.5rem;
-          padding: 1.5rem;
-        }
-        .controls-container {
-          flex-direction: column;
-          gap: 0.5rem;
-        }
-        .participant-name {
-          font-size: 0.75rem;
-          padding: 0.5rem;
-        }
-        .btn-tertiary, .btn-danger, .btn-warning {
-          padding: 8px 16px;
-          font-size: 0.75rem;
-        }
-        .presenter-video-item-compact {
-          width: 120px;
-          height: 68px;
-        }
-        .video-area-expanded {
-          padding: 0.5rem;
-        }
-        .floating-chat-button {
-          bottom: 70px;
-          width: 48px;
-          height: 48px;
-          font-size: 1.25rem;
-        }
-      }
-      @media (min-width: 769px) and (max-width: 1024px) {
-        .video-grid {
-          grid-template-columns: repeat(2, 1fr) !important;
-          gap: 1rem;
-        }
-        .chat-panel {
-          width: 320px;
-        }
-        .presenter-video-item-compact {
-          width: 140px;
-          height: 79px;
-        }
-      }
-    `;
-
+    const otherParticipants = Object.entries(participantsInfo).filter(([id]) => id !== presenterId);
+    const presenterInfo = presenterId ? participantsInfo[presenterId] : null;
+    
     return (
       <div 
         ref={fullscreenRef}
@@ -3250,36 +3297,211 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               height: isMobile && isChatOpen ? 'calc(100vh - 280px)' : 'auto'
             }}
           >
-            <TikTokVideoGrid
-              participants={tikTokParticipants}
-              localParticipant={tikTokLocalParticipant}
-              activeSpeaker={activeSpeaker}
-              isFullscreen={isFullscreen}
-              onLayoutCalculated={(layout) => {
-                console.log('[Debug] Layout calculé par TikTokVideoGrid:', layout);
-                setDebugLayoutInfo(layout);
-              }}
-              showDebug={true}
-              renderParticipant={(participant, style) => (
-                <ParticipantVideo
-                  stream={participant.stream}
-                  name={participant.name}
-                  isLocal={participant.isLocal}
-                  videoRef={participant.isLocal ? localVideoRef : null}
-                  isVideoEnabled={participant.isVideoEnabled}
-                  isAudioEnabled={participant.isAudioEnabled}
-                  isScreenSharing={participant.isScreenSharing}
-                  connectionQuality={participant.connectionQuality}
-                  isSpeaking={participant.isSpeaking}
-                  isHandRaised={participant.isHandRaised}
-                  isCompact={false}
-                  style={style}
-                />
-              )}
-            />
+            {/* Fallback: TikTokVideoGrid */}
+            {(!videoLayoutManagerRef.current || Object.keys(peers).length === 0) && (
+              <>
+                {gridConfig.mode === 'presenter' ? (
+                  // Mode présentateur
+                  <>
+                    <div className="presenter-main" style={{
+                      width: gridConfig.presenterArea?.width || '100%',
+                      height: gridConfig.presenterArea?.height || '70%',
+                      marginRight: gridConfig.galleryArea?.direction === 'vertical' ? '0.5rem' : 0,
+                      marginBottom: gridConfig.galleryArea?.direction === 'horizontal' ? '0.5rem' : 0,
+                      position: 'relative',
+                      flexShrink: 0
+                    }}>
+                      {presenterInfo && (() => {
+                        const isLocalPresenter = presenterId === 'local';
+                        const stream = isLocalPresenter ? localStream : peers[presenterId]?.stream;
+                        
+                        return (
+                          <>
+                            <ParticipantVideo
+                              stream={stream}
+                              name={presenterInfo.userName}
+                              isLocal={isLocalPresenter}
+                              videoRef={isLocalPresenter ? localVideoRef : null}
+                              isVideoEnabled={presenterInfo.isVideoEnabled ?? true}
+                              isAudioEnabled={presenterInfo.isAudioEnabled ?? true}
+                              isScreenSharing={presenterInfo.isScreenSharing ?? false}
+                              connectionQuality={presenterInfo.connectionQuality}
+                              role={presenterInfo.role}
+                              isPresenter={true}
+                              isSpeaking={activeSpeaker === presenterId}
+                              style={{ 
+                                width: '100%', 
+                                height: '100%',
+                                borderRadius: '12px'
+                              }}
+                            />
+                            
+                            <div style={{
+                              position: 'absolute',
+                              top: '1rem',
+                              left: '1rem',
+                              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.9), rgba(217, 119, 6, 0.9))',
+                              color: 'white',
+                              padding: '0.5rem 1rem',
+                              borderRadius: '20px',
+                              fontSize: '0.875rem',
+                              fontWeight: '600',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.5rem',
+                              backdropFilter: 'blur(10px)',
+                              border: '1px solid rgba(255,255,255,0.2)',
+                              zIndex: 10
+                            }}>
+                              <i className="fas fa-desktop"></i>
+                              Présentateur
+                            </div>
+                            
+                            {activeSpeaker === presenterId && (
+                              <div style={{
+                                position: 'absolute',
+                                bottom: '1rem',
+                                right: '1rem',
+                                background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
+                                color: 'white',
+                                padding: '0.5rem 1rem',
+                                borderRadius: '20px',
+                                fontSize: '0.875rem',
+                                fontWeight: '600',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.5rem',
+                                backdropFilter: 'blur(10px)',
+                                border: '1px solid rgba(255,255,255,0.2)',
+                                zIndex: 10,
+                                animation: 'pulse 2s infinite'
+                              }}>
+                                <i className="fas fa-volume-up"></i>
+                                Parle en ce moment
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </div>
+                    
+                    {gridConfig.galleryArea?.visible !== false && (
+                      <div className={`presenter-sidebar-${gridConfig.galleryArea?.direction || 'vertical'}`} style={{
+                        width: gridConfig.galleryArea?.width || '30%',
+                        height: gridConfig.galleryArea?.height || '100%',
+                        background: 'rgba(0,0,0,0.2)',
+                        borderRadius: '8px',
+                        padding: '0.75rem',
+                        backdropFilter: 'blur(10px)',
+                        border: '1px solid rgba(255,255,255,0.1)',
+                        overflow: 'hidden'
+                      }}>
+                        {gridConfig.galleryArea?.direction === 'vertical' ? (
+                          <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: `repeat(${gridConfig.galleryCols || 1}, 1fr)`,
+                            gridTemplateRows: `repeat(${gridConfig.galleryRows || 4}, 1fr)`,
+                            gap: '0.75rem',
+                            height: '100%'
+                          }}>
+                            {otherParticipants.map(([participantId, info]) => {
+                              const isLocal = participantId === 'local';
+                              const stream = isLocal ? localStream : peers[participantId]?.stream;
+                              
+                              return (
+                                <div key={participantId} className="presenter-video-item">
+                                  <ParticipantVideo
+                                    stream={stream}
+                                    name={info.userName}
+                                    isLocal={isLocal}
+                                    videoRef={isLocal ? localVideoRef : null}
+                                    isVideoEnabled={info.isVideoEnabled}
+                                    isAudioEnabled={info.isAudioEnabled}
+                                    isScreenSharing={info.isScreenSharing}
+                                    connectionQuality={info.connectionQuality}
+                                    role={info.role}
+                                    isSpeaking={activeSpeaker === participantId}
+                                    isCompact={gridConfig.isCompactGallery}
+                                    isHandRaised={info.isHandRaised}
+                                    style={{ 
+                                      width: '100%', 
+                                      height: '100%',
+                                      borderRadius: '6px'
+                                    }}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="presenter-sidebar-horizontal">
+                            {otherParticipants.map(([participantId, info]) => {
+                              const isLocal = participantId === 'local';
+                              const stream = isLocal ? localStream : peers[participantId]?.stream;
+                              
+                              return (
+                                <div key={participantId} className="presenter-video-item presenter-video-item-compact">
+                                  <ParticipantVideo
+                                    stream={stream}
+                                    name={info.userName}
+                                    isLocal={isLocal}
+                                    videoRef={isLocal ? localVideoRef : null}
+                                    isVideoEnabled={info.isVideoEnabled}
+                                    isAudioEnabled={info.isAudioEnabled}
+                                    isScreenSharing={info.isScreenSharing}
+                                    connectionQuality={info.connectionQuality}
+                                    role={info.role}
+                                    isSpeaking={activeSpeaker === participantId}
+                                    isCompact={true}
+                                    isHandRaised={info.isHandRaised}
+                                    style={{ 
+                                      width: '100%', 
+                                      height: '100%',
+                                      borderRadius: '4px'
+                                    }}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  // Grille style TikTok Live AVEC DEBUG
+                  <TikTokVideoGrid
+                    participants={tikTokParticipants}
+                    localParticipant={tikTokLocalParticipant}
+                    activeSpeaker={activeSpeaker}
+                    isFullscreen={isFullscreen}
+                    onLayoutCalculated={(layout) => {
+                      console.log('[Debug] Layout calculé par TikTokVideoGrid:', layout);
+                      setDebugLayoutInfo(layout);
+                    }}
+                    renderParticipant={(participant, style) => (
+                      <ParticipantVideo
+                        stream={participant.stream}
+                        name={participant.name}
+                        isLocal={participant.isLocal}
+                        videoRef={participant.isLocal ? localVideoRef : null}
+                        isVideoEnabled={participant.isVideoEnabled}
+                        isAudioEnabled={participant.isAudioEnabled}
+                        isScreenSharing={participant.isScreenSharing}
+                        connectionQuality={participant.connectionQuality}
+                        isSpeaking={participant.isSpeaking}
+                        isHandRaised={participant.isHandRaised}
+                        isCompact={false}
+                        style={style}
+                      />
+                    )}
+                  />
+                )}
+              </>
+            )}
           </div>
           
-          {/* Panneau latéral avec chat et participants */}
+          {/* Panneau latéral avec chat et participants - VERSION MOBILE OPTIMISÉE */}
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.95)',
             borderLeft: !isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
@@ -3353,6 +3575,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 </button>
               </div>
               
+              {/* Bouton de fermeture sur mobile */}
               {isMobile && (
                 <button
                   onClick={() => setIsChatOpen(false)}
@@ -3697,40 +3920,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </button>
         )}
         
-        {/* DEBUG OVERLAY - Affiche les logs de création de peers */}
-        {debugPeerCreationLog.length > 0 && (
-          <div style={{
-            position: 'fixed',
-            bottom: '10px',
-            left: '10px',
-            right: '10px',
-            maxHeight: '200px',
-            overflow: 'auto',
-            zIndex: 99998,
-            background: 'rgba(0,0,0,0.85)',
-            backdropFilter: 'blur(10px)',
-            borderRadius: '12px',
-            fontFamily: 'monospace',
-            fontSize: '10px',
-            color: '#0F0',
-            padding: '8px',
-            pointerEvents: 'none'
-          }}>
-            <div style={{ fontWeight: 'bold', marginBottom: '4px', color: '#FFF' }}>
-              🔍 LOGS PEER CREATION ({debugPeerCreationLog.length} derniers)
-            </div>
-            {debugPeerCreationLog.slice(-10).map((log, i) => (
-              <div key={i} style={{ borderTop: '1px solid #333', padding: '4px 0', fontSize: '9px' }}>
-                <span style={{ color: '#888' }}>[{log.timestamp}]</span> 
-                <span style={{ color: '#0F0' }}> {log.action}</span>
-                <span style={{ color: '#FF0' }}> {JSON.stringify(log.data).substring(0, 100)}</span>
-              </div>
-            ))}
-          </div>
-        )}
-        
+        {/* DEBUG OVERLAY */}
         <DebugOverlay
-          enabled={true}
+          enabled={false}
           layoutInfo={debugLayoutInfo}
           containerSize={debugContainerSize}
           participantsCount={debugParticipantsCount}
@@ -3742,33 +3934,17 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     );
   }
 
-  // MODE LISTE DES SESSIONS
+  // ✅ MODIFICATION 2: MODE LISTE DES SESSIONS - style optimisé pour le Dashboard
   const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
 
   return (
     <div style={{ 
-      padding: '0',
-      minHeight: 'auto',
+      padding: '0',  // ✅ Changé de '1rem' à '0' pour éviter les marges supplémentaires
+      minHeight: 'auto',  // ✅ Changé de 'calc(100vh - 80px)' à 'auto'
       boxSizing: 'border-box' 
     }}>
-      <style>{`
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(10px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes slideIn {
-          from { transform: translateX(-20px); opacity: 0; }
-          to { transform: translateX(0); opacity: 1; }
-        }
-        @keyframes pulse {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.7; }
-        }
-        @keyframes slideUp {
-          from { transform: translateY(100%); opacity: 0; }
-          to { transform: translateY(0); opacity: 1; }
-        }
-        
+      <style>{globalStyles}{`
+        /* ===== RESPONSIVE LISTE SESSIONS ===== */
         .comm-hero {
           background: linear-gradient(135deg, rgba(102,126,234,0.95), rgba(118,75,162,0.95));
           border-radius: 16px;

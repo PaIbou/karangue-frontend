@@ -51,7 +51,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const [newChatMessage, setNewChatMessage] = useState('');
   
   // États professionnels
-  const [isChatOpen, setIsChatOpen] = useState(true);
+  // ✅ FIX MOBILE : chat fermé par défaut sur mobile pour ne pas masquer les vidéos
+  const [isChatOpen, setIsChatOpen] = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [presenterId, setPresenterId] = useState(null);
   const [activeSpeaker, setActiveSpeaker] = useState(null);
@@ -3327,15 +3328,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               position: 'relative',
               overflow: 'hidden',
               background: '#000',
-              // ✅ FIX HAUTEUR MOBILE : TikTokVideoGrid utilise position:absolute inset:0
-              // Il faut une hauteur explicite pour que ça s'affiche
-              // Sur mobile avec chat ouvert : hauteur calculée
-              // Sur mobile sans chat : prend tout l'espace flex restant
               minHeight: 0,
+              // ✅ FIX FINAL : sur mobile le chat est un overlay fixed,
+              // donc la vidéo prend TOUTE la hauteur disponible (header + controls exclus)
+              // Sur desktop avec chat ouvert : flex partage l'espace
               height: isMobile
-                ? isChatOpen
-                  ? 'calc(100vh - 380px)'
-                  : 'calc(100vh - 160px)'
+                ? 'calc(100vh - 160px)'   // 100vh - header(~90px) - controls(~70px)
                 : '100%',
             }}
           >
@@ -3544,26 +3542,38 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             )}
           </div>
           
-          {/* Panneau latéral avec chat et participants - VERSION MOBILE OPTIMISÉE */}
+          {/* Panneau latéral avec chat et participants
+              Sur desktop : panneau latéral fixe
+              Sur mobile  : overlay flottant en position fixed (ne compresse PAS la vidéo) */}
+          {/* ✅ FIX MOBILE : le chat est un overlay fixed sur mobile, pas dans le flux flex */}
+          {(!isMobile || isChatOpen) && (
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
-            background: 'rgba(15, 23, 42, 0.95)',
+            background: 'rgba(15, 23, 42, 0.97)',
             borderLeft: !isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
-            borderTop: isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
             display: 'flex',
             flexDirection: 'column',
             backdropFilter: 'blur(10px)',
             transition: 'all 0.3s ease',
-            width: isChatOpen ? (isMobile ? '100%' : (window.innerWidth < 1024 ? '320px' : '380px')) : '0',
-            height: isMobile && isChatOpen ? '45vh' : 'auto',
-            maxHeight: isMobile && isChatOpen ? '50vh' : 'none',
-            opacity: isChatOpen ? 1 : 0,
-            position: isMobile && isChatOpen ? 'fixed' : 'relative',
-            bottom: isMobile && isChatOpen ? '70px' : 'auto',
-            left: isMobile && isChatOpen ? 0 : 'auto',
-            right: isMobile && isChatOpen ? 0 : 'auto',
-            zIndex: 1000,
-            borderRadius: isMobile && isChatOpen ? '12px 12px 0 0' : '0',
-            boxShadow: isMobile && isChatOpen ? '0 -5px 25px rgba(0,0,0,0.3)' : 'none'
+            // Desktop : panneau latéral dans le flux flex
+            // Mobile  : overlay fixed qui ne touche pas à la zone vidéo
+            ...(isMobile ? {
+              position: 'fixed',
+              bottom: '70px',   // au-dessus des contrôles
+              left: 0,
+              right: 0,
+              height: '50vh',
+              maxHeight: '50vh',
+              width: '100%',
+              zIndex: 1000,
+              borderRadius: '16px 16px 0 0',
+              boxShadow: '0 -8px 30px rgba(0,0,0,0.5)',
+              borderTop: '1px solid rgba(255,255,255,0.15)',
+            } : {
+              width: isChatOpen ? (window.innerWidth < 1024 ? '320px' : '380px') : '0',
+              overflow: isChatOpen ? 'visible' : 'hidden',
+              opacity: isChatOpen ? 1 : 0,
+              flexShrink: 0,
+            })
           }}>
             <div style={{
               display: 'flex',
@@ -3911,6 +3921,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               )}
             </div>
           </div>
+          )} {/* fin (!isMobile || isChatOpen) */}
         </div>
 
         {/* Contrôles */}

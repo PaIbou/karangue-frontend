@@ -577,7 +577,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
   }, [showMessage]);
 
-  // 🔥 NOUVEAU joinRoom avec support LiveKit pour group/conference
+  // joinRoom avec support LiveKit pour group/conference
   const joinRoom = useCallback(async (session) => {
     setIsConnecting(true);
     try {
@@ -1780,7 +1780,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     joinRoom
   ]);
 
-  // 🔥 NOUVEAU leaveRoom avec nettoyage LiveKit
+  // leaveRoom avec nettoyage LiveKit
   const leaveRoom = useCallback(async () => {
     // Nettoyer LiveKit si utilisé
     if (liveKitRoom) {
@@ -1923,46 +1923,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     isAudioEnabled, isScreenSharing, activeSpeaker, isRaiseHand
   ]);
 
-  // 🔥 Transformation des participants LiveKit pour TikTokVideoGrid
-  const liveKitParticipantsFormatted = useMemo(() => {
-    return liveKitParticipants.map(participant => {
-      const videoTrack = participant.getTrack(Track.Source.Camera);
-      const audioTrack = participant.getTrack(Track.Source.Microphone);
-      const screenTrack = participant.getTrack(Track.Source.ScreenShare);
-      
-      return {
-        id: participant.identity,
-        stream: null,
-        videoTrack: videoTrack?.videoTrack?.mediaStreamTrack,
-        audioTrack: audioTrack?.audioTrack?.mediaStreamTrack,
-        name: participant.name || participant.identity,
-        isLocal: false,
-        isVideoEnabled: videoTrack?.videoTrack?.isEnabled !== false,
-        isAudioEnabled: audioTrack?.audioTrack?.isEnabled !== false,
-        isScreenSharing: !!screenTrack,
-        connectionQuality: 'good',
-        isSpeaking: false,
-        isHandRaised: false,
-        role: 'participant'
-      };
-    });
-  }, [liveKitParticipants]);
-
-  const liveKitLocalParticipant = useMemo(() => ({
-    id: 'local',
-    stream: localStream,
-    videoTrack: null,
-    name: `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Vous',
-    isLocal: true,
-    videoRef: localVideoRef,
-    isVideoEnabled,
-    isAudioEnabled,
-    isScreenSharing,
-    connectionQuality: connectionQuality,
-    isSpeaking: false,
-    isHandRaised: isRaiseHand,
-  }), [localStream, user, isVideoEnabled, isAudioEnabled, isScreenSharing, connectionQuality, isRaiseHand]);
-
   const gridConfig = useMemo(() => {
     if (!isLiveKitMode && videoLayoutManagerRef.current) {
       return {
@@ -2053,7 +2013,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
   }, [isLiveKitMode, liveKitParticipants.length, participantCount, presenterId]);
 
-  // Styles CSS globaux (inchangés)
+  // Styles CSS globaux (inchangés pour garder le fichier lisible)
   const globalStyles = `
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(10px); }
@@ -2875,6 +2835,44 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     // ✅ LiveKit pour group et conference
     if ((selectedSession.sessionType === 'conference' || selectedSession.sessionType === 'group') && liveKitToken) {
       const participantCountLiveKit = liveKitParticipants.length + 1;
+      
+      // Transformation des participants LiveKit pour TikTokVideoGrid (calculé à chaque rendu)
+      const liveKitParticipantsFormatted = liveKitParticipants.map(participant => {
+        const videoTrack = participant.getTrack(Track.Source.Camera);
+        const audioTrack = participant.getTrack(Track.Source.Microphone);
+        const screenTrack = participant.getTrack(Track.Source.ScreenShare);
+        
+        return {
+          id: participant.identity,
+          stream: null,
+          videoTrack: videoTrack?.videoTrack?.mediaStreamTrack,
+          audioTrack: audioTrack?.audioTrack?.mediaStreamTrack,
+          name: participant.name || participant.identity,
+          isLocal: false,
+          isVideoEnabled: videoTrack?.videoTrack?.isEnabled !== false,
+          isAudioEnabled: audioTrack?.audioTrack?.isEnabled !== false,
+          isScreenSharing: !!screenTrack,
+          connectionQuality: 'good',
+          isSpeaking: false,
+          isHandRaised: false,
+          role: 'participant'
+        };
+      });
+      
+      const liveKitLocalParticipant = {
+        id: 'local',
+        stream: localStream,
+        videoTrack: null,
+        name: `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Vous',
+        isLocal: true,
+        videoRef: localVideoRef,
+        isVideoEnabled,
+        isAudioEnabled,
+        isScreenSharing,
+        connectionQuality: connectionQuality,
+        isSpeaking: false,
+        isHandRaised: isRaiseHand,
+      };
       
       return (
         <LiveKitRoom
@@ -3877,7 +3875,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           )}
         </div>
         
-        {/* En-tête P2P (identique à l'original) */}
+        {/* En-tête P2P */}
         <div style={{
           background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
           padding: isFullscreen ? '1rem 1.5rem' : '1.5rem 2rem',
@@ -4401,7 +4399,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             )}
           </div>
           
-          {/* Panneau latéral avec chat et participants P2P (identique à l'original) */}
+          {/* Panneau latéral avec chat et participants P2P */}
           {(!isMobile || isChatOpen) && (
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.97)',

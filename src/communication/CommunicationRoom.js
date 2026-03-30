@@ -1,4 +1,7 @@
 // communication/CommunicationRoom.js - VERSION PROFESSIONNELLE COMPLÈTE AVEC MANAGERS INTÉGRÉS
+// MODIFICATION : Les sessions de type "group" et "conference" utilisent désormais LiveKit (MeetingRoom)
+// Les sessions "one-to-one" restent en WebRTC P2P avec l'interface Zoom/Meet
+
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import io from 'socket.io-client';
@@ -51,7 +54,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const [newChatMessage, setNewChatMessage] = useState('');
   
   // États professionnels
-  // ✅ FIX MOBILE : chat fermé par défaut sur mobile pour ne pas masquer les vidéos
   const [isChatOpen, setIsChatOpen] = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [presenterId, setPresenterId] = useState(null);
@@ -95,18 +97,15 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const activeSpeakerDetectorRef = useRef(null);
   const videoLayoutManagerRef = useRef(null);
 
-  // ✅ FIX RACE CONDITION 3P
-  // localStreamRef : accès au stream local toujours à jour depuis les handlers socket
-  // createPeerConnectionRef : évite que les handlers socket capturent une closure périmée
   const localStreamRef = useRef(null);
   const createPeerConnectionRef = useRef(null);
 
-  // ✅ MODIFICATION 1: Notifier le parent des changements d'état de la salle
+  // Notifier le parent des changements d'état de la salle
   useEffect(() => {
     if (isInRoom && onEnterRoom) {
-      onEnterRoom(); // On entre dans une salle → mode plein écran
+      onEnterRoom();
     } else if (!isInRoom && onLeaveRoom) {
-      onLeaveRoom(); // On quitte la salle → retour au mode normal
+      onLeaveRoom();
     }
   }, [isInRoom, onEnterRoom, onLeaveRoom]);
 
@@ -131,7 +130,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     sdpSemantics: 'unified-plan'
   }), []);
 
-  // Configuration vidéo
   const videoConstraints = useMemo(() => {
     const qualitySettings = {
       high: {
@@ -156,7 +154,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     return qualitySettings[videoQuality] || qualitySettings.high;
   }, [videoQuality]);
 
-  // Configuration audio
   const audioConstraints = useMemo(() => ({
     echoCancellation: true,
     noiseSuppression: true,
@@ -167,7 +164,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     volume: 1.0
   }), []);
 
-  // Détection mobile
   const isMobile = useMemo(() => {
     if (typeof window === 'undefined') return false;
     return window.innerWidth < 768;
@@ -204,12 +200,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     return () => observer.disconnect();
   }, [isInRoom]);
 
-  // Mettre à jour le nombre de participants
   useEffect(() => {
     setDebugParticipantsCount(Object.keys(participantsInfo).length);
   }, [participantsInfo]);
 
-  // Détecter le mode mobile
   useEffect(() => {
     const checkMobile = () => {
       const isMobileNow = window.innerWidth < 768;
@@ -221,7 +215,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  // Mettre à jour le layout actif
   useEffect(() => {
     setDebugActiveLayout(currentLayout);
   }, [currentLayout]);
@@ -384,7 +377,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [user]);
 
   // Sync temps réel
-  const syncUserId = localStorage.getItem('userId');
   useCommunicationSync({
     autoConnect: !isInRoom,
     debug: false,
@@ -460,7 +452,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     };
   }, []);
 
-  // Fonctions utilitaires
   const showMessage = useCallback((msg, type = 'info') => {
     const iconMap = {
       success: '✅',
@@ -626,7 +617,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       }
       
       setLocalStream(stream);
-      localStreamRef.current = stream; // ✅ FIX : ref toujours à jour pour les handlers socket
+      localStreamRef.current = stream;
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
       }
@@ -851,8 +842,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               isSpeaking: false
             }
           }));
-          // ✅ FIX : utiliser la ref pour avoir toujours la dernière version de la fonction
-          // et localStreamRef.current pour le stream toujours à jour
           createPeerConnectionRef.current?.(p.peerId, localStreamRef.current, true, sessionId);
         });
         
@@ -877,7 +866,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             isSpeaking: false
           }
         }));
-        // ✅ FIX : ref stable + stream toujours à jour
         createPeerConnectionRef.current?.(peerId, localStreamRef.current, false, sessionId);
         
         setChatMessages(prev => [...prev, {
@@ -889,7 +877,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       });
 
       socket.on('offer', async ({ peerId, offer }) => {
-        // ✅ FIX : ref stable pour éviter la closure périmée
         const pc = createPeerConnectionRef.current?.(peerId, localStreamRef.current, false, sessionId);
         if (!pc) return;
         try {
@@ -1142,9 +1129,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
       const existing = peersRef.current[peerId];
 
-      // ✅ FIX RACE CONDITION : toujours mettre à jour si le stream est nouveau
-      // L'ancienne condition "if (!existing?.stream)" bloquait le 2ème peer
-      // quand deux ontrack arrivaient quasi simultanément
       if (!existing?.stream || existing.stream.id !== remoteStream.id) {
         console.log(`🎥 [${peerId}] Nouveau stream reçu (id: ${remoteStream.id})`);
         peersRef.current[peerId] = {
@@ -1286,13 +1270,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
 
     return pc;
-  // ✅ FIX : participantsInfo retiré des dépendances — il causait la recréation
-  // de createPeerConnection à chaque mise à jour de l'état participants,
-  // ce qui invalidait les closures capturées par les handlers socket.
   }, [iceServers, videoQuality]);
 
-  // ✅ FIX : maintenir la ref toujours pointée vers la dernière version de createPeerConnection
-  // Ainsi les handlers socket appellent toujours la version à jour
   useEffect(() => {
     createPeerConnectionRef.current = createPeerConnection;
   }, [createPeerConnection]);
@@ -1760,7 +1739,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         track.enabled = false;
       });
       setLocalStream(null);
-      localStreamRef.current = null; // ✅ FIX : nettoyer la ref aussi
+      localStreamRef.current = null;
     }
     
     if (screenStream) {
@@ -1942,7 +1921,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
   }, [participantCount, presenterId]);
 
-  // Styles CSS globaux
+  // Styles CSS globaux (inchangés)
   const globalStyles = `
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(10px); }
@@ -2468,184 +2447,40 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       box-shadow: 0 8px 20px rgba(0,0,0,0.15);
     }
     
-    /* ===== RESPONSIVE MOBILE ===== */
     @media (max-width: 768px) {
-      .video-grid {
-        grid-template-columns: 1fr !important;
-        gap: 1rem;
-      }
-      
-      .modal-content {
-        padding: 1.5rem;
-        margin: 1rem;
-      }
-      
-      .btn-primary, .btn-secondary {
-        padding: 12px 20px;
-        font-size: 0.875rem;
-      }
-      
-      .chat-panel {
-        width: 100%;
-        border-radius: 12px 12px 0 0 !important;
-        animation: slideUp 0.3s ease-out;
-      }
-      
-      .chat-panel-collapsed {
-        width: 0;
-        overflow: hidden;
-        opacity: 0;
-        display: none;
-      }
-      
-      .presenter-main {
-        width: 100% !important;
-        height: 50vh !important;
-      }
-      
-      .presenter-sidebar-vertical, .presenter-sidebar-horizontal {
-        width: 100% !important;
-        height: 30vh !important;
-      }
-      
-      .video-area-expanded {
-        flex-direction: column;
-        height: calc(100vh - 140px) !important;
-      }
-      
-      .video-area-full {
-        height: calc(100vh - 70px) !important;
-      }
-      
-      .mobile-hidden {
-        display: none !important;
-      }
-      
-      .btn-tertiary, .btn-danger, .btn-warning {
-        padding: 12px 20px;
-        font-size: 0.875rem;
-        min-width: 44px;
-        min-height: 44px;
-      }
-      
-      .controls-container {
-        padding: 0.75rem !important;
-        gap: 0.5rem !important;
-      }
-      
-      /* Bouton chat flottant */
-      .floating-chat-button {
-        position: fixed;
-        bottom: 80px;
-        right: 16px;
-        width: 56px;
-        height: 56px;
-        border-radius: 28px;
-        background: linear-gradient(135deg, #3B82F6, #1D4ED8);
-        border: none;
-        color: white;
-        font-size: 1.5rem;
-        cursor: pointer;
-        box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
-        z-index: 999;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        transition: transform 0.2s ease;
-      }
-      
-      .floating-chat-button:active {
-        transform: scale(0.95);
-      }
-      
-      .chat-badge {
-        position: absolute;
-        top: -4px;
-        right: -4px;
-        width: 20px;
-        height: 20px;
-        border-radius: 10px;
-        background: #EF4444;
-        color: white;
-        font-size: 10px;
-        font-weight: bold;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      
-      .close-chat-button {
-        background: rgba(255,255,255,0.1);
-        border: none;
-        border-radius: 8px;
-        color: white;
-        width: 36px;
-        height: 36px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        margin-right: 0.5rem;
-        font-size: 1rem;
-      }
-      
-      .close-chat-button:active {
-        background: rgba(255,255,255,0.2);
-      }
+      .video-grid { grid-template-columns: 1fr !important; gap: 1rem; }
+      .modal-content { padding: 1.5rem; margin: 1rem; }
+      .btn-primary, .btn-secondary { padding: 12px 20px; font-size: 0.875rem; }
+      .chat-panel { width: 100%; border-radius: 12px 12px 0 0 !important; animation: slideUp 0.3s ease-out; }
+      .chat-panel-collapsed { width: 0; overflow: hidden; opacity: 0; display: none; }
+      .presenter-main { width: 100% !important; height: 50vh !important; }
+      .presenter-sidebar-vertical, .presenter-sidebar-horizontal { width: 100% !important; height: 30vh !important; }
+      .video-area-expanded { flex-direction: column; height: calc(100vh - 140px) !important; }
+      .video-area-full { height: calc(100vh - 70px) !important; }
+      .mobile-hidden { display: none !important; }
+      .btn-tertiary, .btn-danger, .btn-warning { padding: 12px 20px; font-size: 0.875rem; min-width: 44px; min-height: 44px; }
+      .controls-container { padding: 0.75rem !important; gap: 0.5rem !important; }
+      .floating-chat-button { position: fixed; bottom: 80px; right: 16px; width: 56px; height: 56px; border-radius: 28px; background: linear-gradient(135deg, #3B82F6, #1D4ED8); border: none; color: white; font-size: 1.5rem; cursor: pointer; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4); z-index: 999; display: flex; align-items: center; justify-content: center; transition: transform 0.2s ease; }
+      .floating-chat-button:active { transform: scale(0.95); }
+      .chat-badge { position: absolute; top: -4px; right: -4px; width: 20px; height: 20px; border-radius: 10px; background: #EF4444; color: white; font-size: 10px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+      .close-chat-button { background: rgba(255,255,255,0.1); border: none; border-radius: 8px; color: white; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; cursor: pointer; margin-right: 0.5rem; font-size: 1rem; }
+      .close-chat-button:active { background: rgba(255,255,255,0.2); }
     }
     
     @media (max-width: 480px) {
-      .session-card {
-        margin: 0.5rem;
-        padding: 1.5rem;
-      }
-      
-      .controls-container {
-        flex-direction: column;
-        gap: 0.5rem;
-      }
-      
-      .participant-name {
-        font-size: 0.75rem;
-        padding: 0.5rem;
-      }
-      
-      .btn-tertiary, .btn-danger, .btn-warning {
-        padding: 8px 16px;
-        font-size: 0.75rem;
-      }
-      
-      .presenter-video-item-compact {
-        width: 120px;
-        height: 68px;
-      }
-      
-      .video-area-expanded {
-        padding: 0.5rem;
-      }
-      
-      .floating-chat-button {
-        bottom: 70px;
-        width: 48px;
-        height: 48px;
-        font-size: 1.25rem;
-      }
+      .session-card { margin: 0.5rem; padding: 1.5rem; }
+      .controls-container { flex-direction: column; gap: 0.5rem; }
+      .participant-name { font-size: 0.75rem; padding: 0.5rem; }
+      .btn-tertiary, .btn-danger, .btn-warning { padding: 8px 16px; font-size: 0.75rem; }
+      .presenter-video-item-compact { width: 120px; height: 68px; }
+      .video-area-expanded { padding: 0.5rem; }
+      .floating-chat-button { bottom: 70px; width: 48px; height: 48px; font-size: 1.25rem; }
     }
     
     @media (min-width: 769px) and (max-width: 1024px) {
-      .video-grid {
-        grid-template-columns: repeat(2, 1fr) !important;
-        gap: 1rem;
-      }
-      
-      .chat-panel {
-        width: 320px;
-      }
-      
-      .presenter-video-item-compact {
-        width: 140px;
-        height: 79px;
-      }
+      .video-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 1rem; }
+      .chat-panel { width: 320px; }
+      .presenter-video-item-compact { width: 140px; height: 79px; }
     }
   `;
 
@@ -2901,19 +2736,29 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     );
   };
 
-  // ROUTING VERS LE BON MOTEUR
-  if (isInRoom && selectedSession && selectedSession.sessionType === 'conference') {
-    return (
-      <MeetingRoom
-        session={selectedSession}
-        user={user}
-        onLeave={leaveRoom}
-      />
-    );
-  }
-
-  // RENDU MODE SALLE AVEC INTERFACE ZOOM/MEET
+  // =====================================================
+  // ✅ ROUTING VERS LE BON MOTEUR (MODIFICATION PRINCIPALE)
+  // =====================================================
+  // 
+  // Règle de routing :
+  // - one-to-one  → WebRTC P2P (interface Zoom/Meet existante)
+  // - group       → LiveKit (MeetingRoom)
+  // - conference  → LiveKit (MeetingRoom)
+  //
+  // =====================================================
   if (isInRoom && selectedSession) {
+    // ✅ LiveKit pour les sessions group ET conference
+    if (selectedSession.sessionType === 'conference' || selectedSession.sessionType === 'group') {
+      return (
+        <MeetingRoom
+          session={selectedSession}
+          user={user}
+          onLeave={leaveRoom}
+        />
+      );
+    }
+    
+    // ❌ one-to-one reste en WebRTC P2P (interface Zoom/Meet existante)
     const otherParticipants = Object.entries(participantsInfo).filter(([id]) => id !== presenterId);
     const presenterInfo = presenterId ? participantsInfo[presenterId] : null;
     
@@ -2922,8 +2767,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{ 
-          // ✅ FIX HAUTEUR MOBILE : height:100% ne marche pas si le parent n'a pas de hauteur définie
-          // On force 100vh pour que flex:1 sur les enfants ait une hauteur de référence
           height: '100vh',
           maxHeight: '100vh',
           backgroundColor: '#0F172A',
@@ -3173,7 +3016,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                       <i className="fas fa-sync-alt fa-spin"></i>
                       Reconnexion...
                     </div>
-                  )}                </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -3310,7 +3154,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         {/* Contenu principal avec vidéos et chat */}
         <div style={{ 
           flex: 1,
-          minHeight: 0,   // ✅ FIX : sans minHeight:0, flex:1 peut déborder sur safari/mobile
+          minHeight: 0,
           display: 'flex',
           overflow: 'hidden',
           background: '#1E293B',
@@ -3330,16 +3174,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               overflow: 'hidden',
               background: '#000',
               minHeight: 0,
-              // ✅ FIX FINAL : sur mobile le chat est un overlay fixed,
-              // donc la vidéo prend TOUTE la hauteur disponible (header + controls exclus)
-              // Sur desktop avec chat ouvert : flex partage l'espace
               height: isMobile
-                ? 'calc(100vh - 160px)'   // 100vh - header(~90px) - controls(~70px)
+                ? 'calc(100vh - 160px)'
                 : '100%',
             }}
           >
-            {/* ✅ FIX CONDITION INVERSÉE : afficher TikTokVideoGrid toujours
-                L'ancienne condition masquait la grille dès qu'il y avait des peers ! */}
             {(true) && (
               <>
                 {gridConfig.mode === 'presenter' ? (
@@ -3543,10 +3382,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             )}
           </div>
           
-          {/* Panneau latéral avec chat et participants
-              Sur desktop : panneau latéral fixe
-              Sur mobile  : overlay flottant en position fixed (ne compresse PAS la vidéo) */}
-          {/* ✅ FIX MOBILE : le chat est un overlay fixed sur mobile, pas dans le flux flex */}
+          {/* Panneau latéral avec chat et participants */}
           {(!isMobile || isChatOpen) && (
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.97)',
@@ -3555,11 +3391,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             flexDirection: 'column',
             backdropFilter: 'blur(10px)',
             transition: 'all 0.3s ease',
-            // Desktop : panneau latéral dans le flux flex
-            // Mobile  : overlay fixed qui ne touche pas à la zone vidéo
             ...(isMobile ? {
               position: 'fixed',
-              bottom: '70px',   // au-dessus des contrôles
+              bottom: '70px',
               left: 0,
               right: 0,
               height: '50vh',
@@ -3629,7 +3463,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 </button>
               </div>
               
-              {/* Bouton de fermeture sur mobile */}
               {isMobile && (
                 <button
                   onClick={() => setIsChatOpen(false)}
@@ -3922,7 +3755,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               )}
             </div>
           </div>
-          )} {/* fin (!isMobile || isChatOpen) */}
+          )}
         </div>
 
         {/* Contrôles */}
@@ -3989,17 +3822,14 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     );
   }
 
-  // ✅ MODIFICATION 2: MODE LISTE DES SESSIONS - style optimisé pour le Dashboard
-  const isMobileView = typeof window !== 'undefined' && window.innerWidth < 768;
-
+  // Mode liste des sessions
   return (
     <div style={{ 
-      padding: '0',  // ✅ Changé de '1rem' à '0' pour éviter les marges supplémentaires
-      minHeight: 'auto',  // ✅ Changé de 'calc(100vh - 80px)' à 'auto'
+      padding: '0',
+      minHeight: 'auto',
       boxSizing: 'border-box' 
     }}>
       <style>{globalStyles}{`
-        /* ===== RESPONSIVE LISTE SESSIONS ===== */
         .comm-hero {
           background: linear-gradient(135deg, rgba(102,126,234,0.95), rgba(118,75,162,0.95));
           border-radius: 16px;

@@ -1,10 +1,14 @@
-// communication/CommunicationRoom.js - VERSION PROFESSIONNELLE COMPLÈTE AVEC MANAGERS INTÉGRÉS
-// MODIFICATION : Les sessions de type "group" et "conference" utilisent désormais LiveKit (MeetingRoom)
-// Les sessions "one-to-one" restent en WebRTC P2P avec l'interface Zoom/Meet
+// communication/CommunicationRoom.js - VERSION COMPLÈTE AVEC LIVEKIT INTÉGRÉ
+// ✅ group et conference → LiveKit (SFU)
+// ✅ one-to-one → WebRTC P2P
+// Interface inchangée : TikTokVideoGrid, SessionControls, chat, etc.
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import io from 'socket.io-client';
+import { LiveKitRoom, RoomAudioRenderer } from '@livekit/components-react';
+import { Room, RemoteParticipant, RemoteTrack, Track, RoomEvent } from 'livekit-client';
+import '@livekit/components-styles';
 import ParticipantVideo from './ParticipantVideo';
 import TikTokVideoGrid from './TikTokVideoGrid';
 import SessionControls from './SessionControls';
@@ -12,9 +16,8 @@ import WebRTCReconnectionManager from './WebRTCReconnectionManager';
 import ActiveSpeakerDetector from './ActiveSpeakerDetector';
 import VideoLayoutManager from './VideoLayoutManager';
 import useCommunicationSync from './useCommunicationSync';
-import MeetingRoom from './MeetingRoom';
 import DebugOverlay from './DebugOverlay';
-import { API_BASE_URL, SOCKET_URL } from '../config';
+import { API_BASE_URL, SOCKET_URL, LIVEKIT_URL } from '../config';
 
 const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   // États principaux
@@ -76,6 +79,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const [debugActiveLayout, setDebugActiveLayout] = useState('grid');
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   
+  // 🔥 ÉTATS LIVEKIT
+  const [liveKitToken, setLiveKitToken] = useState(null);
+  const [liveKitRoom, setLiveKitRoom] = useState(null);
+  const [liveKitParticipants, setLiveKitParticipants] = useState([]);
+  const [isLiveKitMode, setIsLiveKitMode] = useState(false);
+  
   // Références
   const localVideoRef = useRef(null);
   const socketRef = useRef(null);
@@ -109,7 +118,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
   }, [isInRoom, onEnterRoom, onLeaveRoom]);
 
-  // Configuration ICE
+  // Configuration ICE (P2P)
   const iceServers = useMemo(() => ({
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
@@ -201,8 +210,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [isInRoom]);
 
   useEffect(() => {
-    setDebugParticipantsCount(Object.keys(participantsInfo).length);
-  }, [participantsInfo]);
+    setDebugParticipantsCount(isLiveKitMode ? liveKitParticipants.length + 1 : Object.keys(participantsInfo).length);
+  }, [isLiveKitMode, liveKitParticipants, participantsInfo]);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -219,7 +228,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     setDebugActiveLayout(currentLayout);
   }, [currentLayout]);
 
-  // Initialisation des managers
+  // Initialisation des managers (P2P)
   useEffect(() => {
     reconnectionManagerRef.current = new WebRTCReconnectionManager({
       maxReconnectAttempts: 5,
@@ -466,7 +475,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     if (connectionMonitorRef.current) return;
     
     connectionMonitorRef.current = setInterval(() => {
-      if (socketRef.current) {
+      if (!isLiveKitMode && socketRef.current) {
         const isConnected = socketRef.current.connected;
         const peerCount = Object.keys(peersRef.current).length;
         
@@ -503,7 +512,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         }
       }
     }, 5000);
-  }, [videoQuality, connectionQuality, showMessage]);
+  }, [videoQuality, connectionQuality, showMessage, isLiveKitMode]);
 
   const stopConnectionMonitor = useCallback(() => {
     if (connectionMonitorRef.current) {
@@ -568,100 +577,130 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
   }, [showMessage]);
 
+  // 🔥 NOUVEAU joinRoom avec support LiveKit pour group/conference
   const joinRoom = useCallback(async (session) => {
     setIsConnecting(true);
     try {
       const token = localStorage.getItem('token');
-      
-      if (userRole === 'participant' || userRole === 'guest') {
-        await axios.post(
-          `${API_BASE_URL}/communications/sessions/${session.id}/join`,
-          { userRole },
-          { 
-            headers: { Authorization: `Bearer ${token}` },
-            timeout: 10000
-          }
-        );
-      } else {
-        await axios.post(
-          `${API_BASE_URL}/communications/sessions/${session.id}/join`,
-          {},
-          { 
-            headers: { Authorization: `Bearer ${token}` },
-            timeout: 10000
-          }
-        );
-      }
+      const userId = user?._id?.toString() || localStorage.getItem('userId');
+      const displayName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Utilisateur';
 
-      let stream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: videoConstraints,
-          audio: audioConstraints
-        });
-      } catch (err) {
-        console.warn('Erreur caméra/micro:', err);
+      // Appeler le backend pour rejoindre la session
+      await axios.post(
+        `${API_BASE_URL}/communications/sessions/${session.id}/join`,
+        {},
+        { 
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 10000
+        }
+      );
+
+      // ✅ Pour group et conference : utiliser LiveKit
+      if (session.sessionType === 'group' || session.sessionType === 'conference') {
+        // Obtenir le token LiveKit
+        const liveKitRes = await axios.post(
+          `${API_BASE_URL}/livekit/token`,
+          {
+            roomName: session.sessionId || session.id,
+            participantId: userId,
+            participantName: displayName,
+          },
+          { 
+            headers: { Authorization: `Bearer ${token}` },
+            timeout: 10000
+          }
+        );
+
+        if (!liveKitRes.data.success) {
+          throw new Error(liveKitRes.data.message);
+        }
+
+        setLiveKitToken(liveKitRes.data.token);
+        setLiveKitParticipants([]);
+        setIsLiveKitMode(true);
+        currentSessionRef.current = session;
+        setIsInRoom(true);
         
-        if (err.name === 'NotAllowedError') {
-          showMessage('Permission caméra/micro refusée. La session continuera sans média', 'warning');
-          stream = new MediaStream();
-        } else if (err.name === 'NotFoundError') {
-          showMessage('Aucun périphérique média trouvé', 'warning');
-          stream = new MediaStream();
-        } else {
+        // Connecter Socket pour le chat et la main levée
+        connectSocket(session.sessionId);
+        
+        showMessage('Vous avez rejoint la conférence', 'success');
+      } 
+      // ❌ Pour one-to-one : garder le P2P existant
+      else {
+        setIsLiveKitMode(false);
+        
+        let stream;
+        try {
           stream = await navigator.mediaDevices.getUserMedia({
-            video: true,
-            audio: true
-          }).catch(() => new MediaStream());
+            video: videoConstraints,
+            audio: audioConstraints
+          });
+        } catch (err) {
+          console.warn('Erreur caméra/micro:', err);
+          
+          if (err.name === 'NotAllowedError') {
+            showMessage('Permission caméra/micro refusée. La session continuera sans média', 'warning');
+            stream = new MediaStream();
+          } else if (err.name === 'NotFoundError') {
+            showMessage('Aucun périphérique média trouvé', 'warning');
+            stream = new MediaStream();
+          } else {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: true,
+              audio: true
+            }).catch(() => new MediaStream());
+          }
         }
+        
+        setLocalStream(stream);
+        localStreamRef.current = stream;
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = stream;
+        }
+
+        if (activeSpeakerDetectorRef.current && stream.getAudioTracks().length > 0) {
+          activeSpeakerDetectorRef.current.registerPeer('local', null, stream);
+        }
+
+        if (stream.getAudioTracks().length > 0 && !activeSpeakerDetectorRef.current) {
+          const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+          const source = audioContext.createMediaStreamSource(stream);
+          const analyser = audioContext.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          audioAnalysersRef.current['local'] = analyser;
+        }
+
+        currentSessionRef.current = session;
+        connectSocket(session.sessionId, stream);
+        setIsInRoom(true);
+        reconnectAttemptsRef.current = 0;
+        setParticipantsInfo(prev => ({
+          ...prev,
+          local: { ...prev.local, connectionQuality: 'good' }
+        }));
+        
+        const updateLocalQuality = () => {
+          const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+          if (conn) {
+            const rtt = conn.rtt || 0;
+            const downlink = conn.downlink || 10;
+            const q = rtt < 100 && downlink > 2 ? 'good'
+                    : rtt < 300 && downlink > 0.5 ? 'medium'
+                    : 'poor';
+            setParticipantsInfo(prev => ({
+              ...prev,
+              local: { ...prev.local, connectionQuality: q }
+            }));
+          }
+        };
+        updateLocalQuality();
+        const localQualityInterval = setInterval(updateLocalQuality, 5000);
+        setTimeout(() => clearInterval(localQualityInterval), 3600000);
+        showMessage('Vous avez rejoint la conférence', 'success');
       }
       
-      setLocalStream(stream);
-      localStreamRef.current = stream;
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = stream;
-      }
-
-      if (activeSpeakerDetectorRef.current && stream.getAudioTracks().length > 0) {
-        activeSpeakerDetectorRef.current.registerPeer('local', null, stream);
-      }
-
-      if (stream.getAudioTracks().length > 0 && !activeSpeakerDetectorRef.current) {
-        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-        const source = audioContext.createMediaStreamSource(stream);
-        const analyser = audioContext.createAnalyser();
-        analyser.fftSize = 256;
-        source.connect(analyser);
-        audioAnalysersRef.current['local'] = analyser;
-      }
-
-      currentSessionRef.current = session;
-      connectSocket(session.sessionId, stream);
-      setIsInRoom(true);
-      reconnectAttemptsRef.current = 0;
-      setParticipantsInfo(prev => ({
-        ...prev,
-        local: { ...prev.local, connectionQuality: 'good' }
-      }));
-      
-      const updateLocalQuality = () => {
-        const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-        if (conn) {
-          const rtt = conn.rtt || 0;
-          const downlink = conn.downlink || 10;
-          const q = rtt < 100 && downlink > 2 ? 'good'
-                  : rtt < 300 && downlink > 0.5 ? 'medium'
-                  : 'poor';
-          setParticipantsInfo(prev => ({
-            ...prev,
-            local: { ...prev.local, connectionQuality: q }
-          }));
-        }
-      };
-      updateLocalQuality();
-      const localQualityInterval = setInterval(updateLocalQuality, 5000);
-      setTimeout(() => clearInterval(localQualityInterval), 3600000);
-      showMessage('Vous avez rejoint la conférence', 'success');
     } catch (error) {
       console.error('Erreur rejoindre:', error);
       if (error.response?.status === 403) {
@@ -677,7 +716,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     } finally {
       setIsConnecting(false);
     }
-  }, [videoConstraints, audioConstraints, userRole, showMessage]);
+  }, [videoConstraints, audioConstraints, userRole, showMessage, user]);
 
   const connectSocket = useCallback((sessionId, stream, isWaitingRoom = false) => {
     const socket = io(`${SOCKET_URL}/communications`, {
@@ -739,20 +778,22 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           }
         });
 
-        setParticipantsInfo(prev => ({
-          ...prev,
-          'local': {
-            userId,
-            userName,
-            isAudioEnabled: true,
-            isVideoEnabled: true,
-            isScreenSharing: false,
-            connectionQuality: 'good',
-            role: userRole,
-            isHandRaised: false,
-            isSpeaking: false
-          }
-        }));
+        if (!isLiveKitMode) {
+          setParticipantsInfo(prev => ({
+            ...prev,
+            'local': {
+              userId,
+              userName,
+              isAudioEnabled: true,
+              isVideoEnabled: true,
+              isScreenSharing: false,
+              connectionQuality: 'good',
+              role: userRole,
+              isHandRaised: false,
+              isSpeaking: false
+            }
+          }));
+        }
       }
 
       if (userRole === 'host') {
@@ -779,41 +820,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       socket.on('accepted-to-session', () => {
         showMessage('Vous avez été accepté dans la session !', 'success');
         setIsInRoom(true);
-        if (selectedSession && !stream) {
-          navigator.mediaDevices.getUserMedia({
-            video: videoConstraints,
-            audio: audioConstraints
-          }).then(userStream => {
-            setLocalStream(userStream);
-            if (localVideoRef.current) {
-              localVideoRef.current.srcObject = userStream;
-            }
-            socket.emit('join-session', {
-              sessionId,
-              userId,
-              userName,
-              userRole,
-              mediaState: {
-                audio: true,
-                video: true,
-                screenShare: false
-              }
-            });
-          }).catch(err => {
-            console.error('Erreur permissions après acceptation:', err);
-            socket.emit('join-session', {
-              sessionId,
-              userId,
-              userName,
-              userRole,
-              mediaState: {
-                audio: false,
-                video: false,
-                screenShare: false
-              }
-            });
-          });
-        }
       });
 
       socket.on('rejected-from-session', (reason) => {
@@ -822,108 +828,155 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         leaveRoom();
       });
 
-      socket.on('existing-participants', ({ participants, sessionInfo }) => {
-        if (participants.length > 0) {
-          console.log(`📋 ${participants.length} participant(s) existant(s) dans la salle`);
-        }
-        
-        participants.forEach(p => {
+      // Événements P2P (uniquement pour one-to-one)
+      if (!isLiveKitMode) {
+        socket.on('existing-participants', ({ participants, sessionInfo }) => {
+          if (participants.length > 0) {
+            console.log(`📋 ${participants.length} participant(s) existant(s) dans la salle`);
+          }
+          
+          participants.forEach(p => {
+            setParticipantsInfo(prev => ({
+              ...prev,
+              [p.peerId]: {
+                userId: p.userId,
+                userName: p.userName,
+                isAudioEnabled: p.mediaState?.audio ?? true,
+                isVideoEnabled: p.mediaState?.video ?? true,
+                isScreenSharing: p.mediaState?.screenShare ?? false,
+                connectionQuality: p.connectionQuality || 'good',
+                role: p.role || 'participant',
+                isHandRaised: p.isHandRaised || false,
+                isSpeaking: false
+              }
+            }));
+            createPeerConnectionRef.current?.(p.peerId, localStreamRef.current, true, sessionId);
+          });
+          
+          if (sessionInfo) {
+            setSelectedSession(prev => ({ ...prev, ...sessionInfo }));
+          }
+        });
+
+        socket.on('user-joined', ({ peerId, userId, userName, userRole, mediaState }) => {
+          console.log(`👤 ${userName} a rejoint`);
           setParticipantsInfo(prev => ({
             ...prev,
-            [p.peerId]: {
-              userId: p.userId,
-              userName: p.userName,
-              isAudioEnabled: p.mediaState?.audio ?? true,
-              isVideoEnabled: p.mediaState?.video ?? true,
-              isScreenSharing: p.mediaState?.screenShare ?? false,
-              connectionQuality: p.connectionQuality || 'good',
-              role: p.role || 'participant',
-              isHandRaised: p.isHandRaised || false,
+            [peerId]: {
+              userId,
+              userName,
+              isAudioEnabled: mediaState?.audio ?? true,
+              isVideoEnabled: mediaState?.video ?? true,
+              isScreenSharing: mediaState?.screenShare ?? false,
+              connectionQuality: 'good',
+              role: userRole || 'participant',
+              isHandRaised: false,
               isSpeaking: false
             }
           }));
-          createPeerConnectionRef.current?.(p.peerId, localStreamRef.current, true, sessionId);
+          createPeerConnectionRef.current?.(peerId, localStreamRef.current, false, sessionId);
+          
+          setChatMessages(prev => [...prev, {
+            type: 'system',
+            user: 'System',
+            message: `${userName} a rejoint la session`,
+            timestamp: new Date().toISOString()
+          }]);
         });
-        
-        if (sessionInfo) {
-          setSelectedSession(prev => ({ ...prev, ...sessionInfo }));
-        }
-      });
 
-      socket.on('user-joined', ({ peerId, userId, userName, userRole, mediaState }) => {
-        console.log(`👤 ${userName} a rejoint`);
-        setParticipantsInfo(prev => ({
-          ...prev,
-          [peerId]: {
-            userId,
-            userName,
-            isAudioEnabled: mediaState?.audio ?? true,
-            isVideoEnabled: mediaState?.video ?? true,
-            isScreenSharing: mediaState?.screenShare ?? false,
-            connectionQuality: 'good',
-            role: userRole || 'participant',
-            isHandRaised: false,
-            isSpeaking: false
+        socket.on('offer', async ({ peerId, offer }) => {
+          const pc = createPeerConnectionRef.current?.(peerId, localStreamRef.current, false, sessionId);
+          if (!pc) return;
+          try {
+            await pc.setRemoteDescription(new RTCSessionDescription(offer));
+            const answer = await pc.createAnswer({
+              offerToReceiveAudio: true,
+              offerToReceiveVideo: true
+            });
+            await pc.setLocalDescription(answer);
+            socket.emit('answer', { sessionId, peerId, answer });
+          } catch (error) {
+            console.error('Erreur traitement offer:', error);
           }
-        }));
-        createPeerConnectionRef.current?.(peerId, localStreamRef.current, false, sessionId);
-        
-        setChatMessages(prev => [...prev, {
-          type: 'system',
-          user: 'System',
-          message: `${userName} a rejoint la session`,
-          timestamp: new Date().toISOString()
-        }]);
-      });
+        });
 
-      socket.on('offer', async ({ peerId, offer }) => {
-        const pc = createPeerConnectionRef.current?.(peerId, localStreamRef.current, false, sessionId);
-        if (!pc) return;
-        try {
-          await pc.setRemoteDescription(new RTCSessionDescription(offer));
-          const answer = await pc.createAnswer({
-            offerToReceiveAudio: true,
-            offerToReceiveVideo: true
+        socket.on('answer', async ({ peerId, answer }) => {
+          const pc = peersRef.current[peerId]?.connection;
+          if (pc) {
+            try {
+              await pc.setRemoteDescription(new RTCSessionDescription(answer));
+            } catch (error) {
+              console.error('Erreur traitement answer:', error);
+            }
+          }
+        });
+
+        socket.on('ice-candidate', async ({ peerId, candidate }) => {
+          const pc = peersRef.current[peerId]?.connection;
+          if (pc && candidate) {
+            try {
+              await pc.addIceCandidate(new RTCIceCandidate(candidate));
+            } catch (error) {
+              console.error('Erreur ajout ICE candidate:', error);
+            }
+          }
+        });
+
+        socket.on('user-left', ({ peerId, userName }) => {
+          if (peersRef.current[peerId]) {
+            peersRef.current[peerId].connection.close();
+            delete peersRef.current[peerId];
+            setPeers({ ...peersRef.current });
+          }
+          
+          if (reconnectionManagerRef.current) {
+            reconnectionManagerRef.current.unregisterPeer(peerId);
+          }
+          if (activeSpeakerDetectorRef.current) {
+            activeSpeakerDetectorRef.current.unregisterPeer(peerId);
+          }
+          if (videoLayoutManagerRef.current) {
+            videoLayoutManagerRef.current.removeParticipant(peerId);
+          }
+          
+          delete audioAnalysersRef.current[peerId];
+          
+          setParticipantsInfo(prev => {
+            const newInfo = { ...prev };
+            delete newInfo[peerId];
+            return newInfo;
           });
-          await pc.setLocalDescription(answer);
-          socket.emit('answer', { sessionId, peerId, answer });
-        } catch (error) {
-          console.error('Erreur traitement offer:', error);
-        }
-      });
-
-      socket.on('answer', async ({ peerId, answer }) => {
-        const pc = peersRef.current[peerId]?.connection;
-        if (pc) {
-          try {
-            await pc.setRemoteDescription(new RTCSessionDescription(answer));
-          } catch (error) {
-            console.error('Erreur traitement answer:', error);
+          
+          if (presenterId === peerId) {
+            setPresenterId(null);
+            if (videoLayoutManagerRef.current) {
+              videoLayoutManagerRef.current.setScreenSharer(null);
+            }
           }
-        }
-      });
-
-      socket.on('ice-candidate', async ({ peerId, candidate }) => {
-        const pc = peersRef.current[peerId]?.connection;
-        if (pc && candidate) {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(candidate));
-          } catch (error) {
-            console.error('Erreur ajout ICE candidate:', error);
+          
+          if (userName) {
+            setChatMessages(prev => [...prev, {
+              type: 'system',
+              user: 'System',
+              message: `${userName} a quitté la session`,
+              timestamp: new Date().toISOString()
+            }]);
           }
-        }
-      });
+        });
+      }
 
       socket.on('participant-media-updated', ({ peerId, mediaState, userId, userName }) => {
-        setParticipantsInfo(prev => ({
-          ...prev,
-          [peerId]: {
-            ...prev[peerId],
-            isAudioEnabled: mediaState.audio,
-            isVideoEnabled: mediaState.video,
-            isScreenSharing: mediaState.screenShare || false
-          }
-        }));
+        if (!isLiveKitMode) {
+          setParticipantsInfo(prev => ({
+            ...prev,
+            [peerId]: {
+              ...prev[peerId],
+              isAudioEnabled: mediaState.audio,
+              isVideoEnabled: mediaState.video,
+              isScreenSharing: mediaState.screenShare || false
+            }
+          }));
+        }
         
         if (peerId !== 'local') {
           const action = mediaState.screenShare ? 
@@ -944,14 +997,14 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           
           if (mediaState.screenShare) {
             setPresenterId(peerId);
-            if (videoLayoutManagerRef.current) {
+            if (videoLayoutManagerRef.current && !isLiveKitMode) {
               videoLayoutManagerRef.current.setScreenSharer(peerId);
               videoLayoutManagerRef.current.setLayout('presenter');
             }
             showMessage(`${userName} partage son écran`, 'info');
           } else if (presenterId === peerId && !mediaState.screenShare) {
             setPresenterId(null);
-            if (videoLayoutManagerRef.current) {
+            if (videoLayoutManagerRef.current && !isLiveKitMode) {
               videoLayoutManagerRef.current.setScreenSharer(null);
               videoLayoutManagerRef.current.setLayout('grid');
             }
@@ -960,13 +1013,15 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       });
 
       socket.on('raise-hand-updated', ({ peerId, isRaised, userName }) => {
-        setParticipantsInfo(prev => ({
-          ...prev,
-          [peerId]: {
-            ...prev[peerId],
-            isHandRaised: isRaised
-          }
-        }));
+        if (!isLiveKitMode) {
+          setParticipantsInfo(prev => ({
+            ...prev,
+            [peerId]: {
+              ...prev[peerId],
+              isHandRaised: isRaised
+            }
+          }));
+        }
         
         if (isRaised && peerId !== 'local') {
           showMessage(`${userName} a levé la main`, 'info');
@@ -988,48 +1043,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           }]);
         } else {
           console.log('⚠️ Message en double ignoré:', messageObj.id);
-        }
-      });
-
-      socket.on('user-left', ({ peerId, userName }) => {
-        if (peersRef.current[peerId]) {
-          peersRef.current[peerId].connection.close();
-          delete peersRef.current[peerId];
-          setPeers({ ...peersRef.current });
-        }
-        
-        if (reconnectionManagerRef.current) {
-          reconnectionManagerRef.current.unregisterPeer(peerId);
-        }
-        if (activeSpeakerDetectorRef.current) {
-          activeSpeakerDetectorRef.current.unregisterPeer(peerId);
-        }
-        if (videoLayoutManagerRef.current) {
-          videoLayoutManagerRef.current.removeParticipant(peerId);
-        }
-        
-        delete audioAnalysersRef.current[peerId];
-        
-        setParticipantsInfo(prev => {
-          const newInfo = { ...prev };
-          delete newInfo[peerId];
-          return newInfo;
-        });
-        
-        if (presenterId === peerId) {
-          setPresenterId(null);
-          if (videoLayoutManagerRef.current) {
-            videoLayoutManagerRef.current.setScreenSharer(null);
-          }
-        }
-        
-        if (userName) {
-          setChatMessages(prev => [...prev, {
-            type: 'system',
-            user: 'System',
-            message: `${userName} a quitté la session`,
-            timestamp: new Date().toISOString()
-          }]);
         }
       });
 
@@ -1106,7 +1119,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     };
 
     setupSocketEvents();
-  }, [user, localStream, isReconnecting, isAudioEnabled, isVideoEnabled, presenterId, userRole, selectedSession, videoConstraints, audioConstraints, showMessage]);
+  }, [user, localStream, isReconnecting, isAudioEnabled, isVideoEnabled, presenterId, userRole, selectedSession, videoConstraints, audioConstraints, showMessage, isLiveKitMode]);
 
   const createPeerConnection = useCallback((peerId, stream, createOffer, sessionId) => {
     if (peersRef.current[peerId]) return peersRef.current[peerId].connection;
@@ -1277,7 +1290,17 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [createPeerConnection]);
 
   const toggleAudio = useCallback(() => {
-    if (localStream) {
+    if (isLiveKitMode) {
+      if (liveKitRoom && liveKitRoom.localParticipant) {
+        const audioTrack = liveKitRoom.localParticipant.getTrack(Track.Source.Microphone);
+        if (audioTrack) {
+          const newState = !isAudioEnabled;
+          audioTrack.audioTrack?.setEnabled(newState);
+          setIsAudioEnabled(newState);
+          showMessage(newState ? 'Micro activé' : 'Micro désactivé', 'info');
+        }
+      }
+    } else if (localStream) {
       const audioTrack = localStream.getAudioTracks()[0];
       if (audioTrack) {
         const newState = !audioTrack.enabled;
@@ -1306,10 +1329,20 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         showMessage(newState ? 'Micro activé' : 'Micro désactivé', 'info');
       }
     }
-  }, [localStream, isVideoEnabled, isScreenSharing, user, showMessage]);
+  }, [isLiveKitMode, liveKitRoom, localStream, isAudioEnabled, isVideoEnabled, isScreenSharing, user, showMessage]);
 
   const toggleVideo = useCallback(() => {
-    if (localStream) {
+    if (isLiveKitMode) {
+      if (liveKitRoom && liveKitRoom.localParticipant) {
+        const videoTrack = liveKitRoom.localParticipant.getTrack(Track.Source.Camera);
+        if (videoTrack) {
+          const newState = !isVideoEnabled;
+          videoTrack.videoTrack?.setEnabled(newState);
+          setIsVideoEnabled(newState);
+          showMessage(newState ? 'Caméra activée' : 'Caméra désactivée', 'info');
+        }
+      }
+    } else if (localStream) {
       const videoTrack = localStream.getVideoTracks()[0];
       if (videoTrack) {
         const newState = !videoTrack.enabled;
@@ -1338,7 +1371,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         showMessage(newState ? 'Caméra activée' : 'Caméra désactivée', 'info');
       }
     }
-  }, [localStream, isAudioEnabled, isScreenSharing, user, showMessage]);
+  }, [isLiveKitMode, liveKitRoom, localStream, isAudioEnabled, isVideoEnabled, isScreenSharing, user, showMessage]);
 
   const toggleScreenShare = useCallback(async () => {
     if (!isScreenSharing) {
@@ -1369,35 +1402,48 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
         setScreenStream(stream);
         
-        const screenTrack = stream.getVideoTracks()[0];
-        const audioTrack = stream.getAudioTracks()[0];
-        
-        Object.values(peersRef.current).forEach(({ connection }) => {
-          const videoSender = connection.getSenders().find(s => 
-            s.track?.kind === 'video' || s.track?.label === 'screen-share'
-          );
-          if (videoSender) {
-            videoSender.replaceTrack(screenTrack);
+        if (isLiveKitMode) {
+          // LiveKit mode
+          if (liveKitRoom && liveKitRoom.localParticipant) {
+            const track = stream.getVideoTracks()[0];
+            await liveKitRoom.localParticipant.publishTrack(track, {
+              source: Track.Source.ScreenShare,
+              simulcast: true
+            });
+            track.onended = () => toggleScreenShare();
           }
+        } else {
+          // P2P mode
+          const screenTrack = stream.getVideoTracks()[0];
+          const audioTrack = stream.getAudioTracks()[0];
           
-          if (audioTrack) {
-            const audioSender = connection.getSenders().find(s => 
-              s.track?.kind === 'audio'
+          Object.values(peersRef.current).forEach(({ connection }) => {
+            const videoSender = connection.getSenders().find(s => 
+              s.track?.kind === 'video' || s.track?.label === 'screen-share'
             );
-            if (audioSender) {
-              audioSender.replaceTrack(audioTrack);
+            if (videoSender) {
+              videoSender.replaceTrack(screenTrack);
             }
-          }
-        });
+            
+            if (audioTrack) {
+              const audioSender = connection.getSenders().find(s => 
+                s.track?.kind === 'audio'
+              );
+              if (audioSender) {
+                audioSender.replaceTrack(audioTrack);
+              }
+            }
+          });
 
-        screenTrack.onended = () => {
-          stopScreenShare();
-        };
+          screenTrack.onended = () => {
+            stopScreenShare();
+          };
+        }
 
         setIsScreenSharing(true);
         showMessage('Partage d\'écran activé', 'success');
 
-        if (socketRef.current) {
+        if (socketRef.current && !isLiveKitMode) {
           socketRef.current.emit('media-state-changed', {
             sessionId: currentSessionRef.current?.sessionId,
             peerId: 'local',
@@ -1411,14 +1457,16 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           });
         }
 
-        setParticipantsInfo(prev => ({
-          ...prev,
-          'local': { ...prev['local'], isScreenSharing: true }
-        }));
+        if (!isLiveKitMode) {
+          setParticipantsInfo(prev => ({
+            ...prev,
+            'local': { ...prev['local'], isScreenSharing: true }
+          }));
+        }
         
         setPresenterId('local');
         
-        if (videoLayoutManagerRef.current) {
+        if (videoLayoutManagerRef.current && !isLiveKitMode) {
           videoLayoutManagerRef.current.setScreenSharer('local');
           videoLayoutManagerRef.current.setLayout('presenter');
         }
@@ -1431,14 +1479,21 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     } else {
       stopScreenShare();
     }
-  }, [isScreenSharing, isAudioEnabled, isVideoEnabled, user, showMessage]);
+  }, [isScreenSharing, isLiveKitMode, liveKitRoom, isAudioEnabled, isVideoEnabled, user, showMessage]);
 
   const stopScreenShare = useCallback(() => {
     if (screenStream) {
       screenStream.getTracks().forEach(track => track.stop());
     }
 
-    if (localStream) {
+    if (isLiveKitMode) {
+      if (liveKitRoom && liveKitRoom.localParticipant) {
+        const screenTrack = liveKitRoom.localParticipant.getTrack(Track.Source.ScreenShare);
+        if (screenTrack) {
+          liveKitRoom.localParticipant.unpublishTrack(screenTrack);
+        }
+      }
+    } else if (localStream) {
       const videoTrack = localStream.getVideoTracks()[0];
       const audioTrack = localStream.getAudioTracks()[0];
       
@@ -1465,7 +1520,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     setIsScreenSharing(false);
     showMessage('Partage d\'écran arrêté', 'info');
 
-    if (socketRef.current) {
+    if (socketRef.current && !isLiveKitMode) {
       socketRef.current.emit('media-state-changed', {
         sessionId: currentSessionRef.current?.sessionId,
         peerId: 'local',
@@ -1479,18 +1534,20 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       });
     }
 
-    setParticipantsInfo(prev => ({
-      ...prev,
-      'local': { ...prev['local'], isScreenSharing: false }
-    }));
+    if (!isLiveKitMode) {
+      setParticipantsInfo(prev => ({
+        ...prev,
+        'local': { ...prev['local'], isScreenSharing: false }
+      }));
+    }
     
     setPresenterId(null);
     
-    if (videoLayoutManagerRef.current) {
+    if (videoLayoutManagerRef.current && !isLiveKitMode) {
       videoLayoutManagerRef.current.setScreenSharer(null);
       videoLayoutManagerRef.current.setLayout('grid');
     }
-  }, [screenStream, localStream, isAudioEnabled, isVideoEnabled, user, showMessage]);
+  }, [screenStream, localStream, isLiveKitMode, liveKitRoom, isAudioEnabled, isVideoEnabled, user, showMessage]);
 
   const toggleRecording = useCallback(async () => {
     if (!isRecording) {
@@ -1503,13 +1560,15 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           });
         }
         
-        Object.values(peersRef.current).forEach(peer => {
-          if (peer.stream) {
-            peer.stream.getTracks().forEach(track => {
-              combinedStream.addTrack(track.clone());
-            });
-          }
-        });
+        if (!isLiveKitMode) {
+          Object.values(peersRef.current).forEach(peer => {
+            if (peer.stream) {
+              peer.stream.getTracks().forEach(track => {
+                combinedStream.addTrack(track.clone());
+              });
+            }
+          });
+        }
 
         mediaRecorderRef.current = new MediaRecorder(combinedStream, {
           mimeType: 'video/webm;codecs=vp9,opus',
@@ -1555,7 +1614,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         showMessage('Enregistrement arrêté', 'info');
       }
     }
-  }, [isRecording, localStream, showMessage]);
+  }, [isRecording, localStream, isLiveKitMode, showMessage]);
 
   const sendChatMessage = useCallback(() => {
     if (!newChatMessage.trim() || !socketRef.current?.connected) return;
@@ -1582,7 +1641,17 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [newChatMessage, user]);
 
   const muteAll = useCallback(() => {
-    if (localStream) {
+    if (isLiveKitMode) {
+      if (liveKitRoom && liveKitRoom.localParticipant) {
+        const audioTrack = liveKitRoom.localParticipant.getTrack(Track.Source.Microphone);
+        if (audioTrack) {
+          audioTrack.audioTrack?.setEnabled(false);
+          setIsAudioEnabled(false);
+          setIsMutedAll(true);
+          showMessage('Microphone désactivé', 'info');
+        }
+      }
+    } else if (localStream) {
       const audioTrack = localStream.getAudioTracks()[0];
       if (audioTrack) {
         audioTrack.enabled = false;
@@ -1606,10 +1675,20 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         showMessage('Microphone désactivé', 'info');
       }
     }
-  }, [localStream, isVideoEnabled, isScreenSharing, user, showMessage]);
+  }, [isLiveKitMode, liveKitRoom, localStream, isVideoEnabled, isScreenSharing, user, showMessage]);
 
   const unmuteAll = useCallback(() => {
-    if (localStream) {
+    if (isLiveKitMode) {
+      if (liveKitRoom && liveKitRoom.localParticipant) {
+        const audioTrack = liveKitRoom.localParticipant.getTrack(Track.Source.Microphone);
+        if (audioTrack) {
+          audioTrack.audioTrack?.setEnabled(true);
+          setIsAudioEnabled(true);
+          setIsMutedAll(false);
+          showMessage('Microphone activé', 'info');
+        }
+      }
+    } else if (localStream) {
       const audioTrack = localStream.getAudioTracks()[0];
       if (audioTrack) {
         audioTrack.enabled = true;
@@ -1633,7 +1712,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         showMessage('Microphone activé', 'info');
       }
     }
-  }, [localStream, isVideoEnabled, isScreenSharing, user, showMessage]);
+  }, [isLiveKitMode, liveKitRoom, localStream, isVideoEnabled, isScreenSharing, user, showMessage]);
 
   const createSession = useCallback(async () => {
     if (!newSessionTitle.trim()) {
@@ -1701,10 +1780,22 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     joinRoom
   ]);
 
+  // 🔥 NOUVEAU leaveRoom avec nettoyage LiveKit
   const leaveRoom = useCallback(async () => {
+    // Nettoyer LiveKit si utilisé
+    if (liveKitRoom) {
+      liveKitRoom.disconnect();
+      setLiveKitRoom(null);
+      setLiveKitToken(null);
+      setLiveKitParticipants([]);
+    }
+    
+    // Nettoyer P2P
     cleanup();
+    
     setIsInRoom(false);
     setIsReconnecting(false);
+    setIsLiveKitMode(false);
     
     const sessionToLeave = currentSessionRef.current || selectedSession;
     
@@ -1730,7 +1821,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     setParticipantsInfo({});
     setChatMessages([]);
     fetchSessions();
-  }, [selectedSession, fetchSessions, showMessage]);
+  }, [selectedSession, fetchSessions, showMessage, liveKitRoom, cleanup]);
 
   const cleanup = useCallback(() => {
     if (localStream) {
@@ -1790,7 +1881,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     stopConnectionMonitor();
   }, [localStream, screenStream, selectedSession, stopConnectionMonitor]);
 
-  // Calculs pour la grille vidéo
+  // Calculs pour la grille vidéo (P2P)
   const participantCount = useMemo(() => {
     return Object.keys(participantsInfo).length;
   }, [participantsInfo]);
@@ -1832,8 +1923,48 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     isAudioEnabled, isScreenSharing, activeSpeaker, isRaiseHand
   ]);
 
+  // 🔥 Transformation des participants LiveKit pour TikTokVideoGrid
+  const liveKitParticipantsFormatted = useMemo(() => {
+    return liveKitParticipants.map(participant => {
+      const videoTrack = participant.getTrack(Track.Source.Camera);
+      const audioTrack = participant.getTrack(Track.Source.Microphone);
+      const screenTrack = participant.getTrack(Track.Source.ScreenShare);
+      
+      return {
+        id: participant.identity,
+        stream: null,
+        videoTrack: videoTrack?.videoTrack?.mediaStreamTrack,
+        audioTrack: audioTrack?.audioTrack?.mediaStreamTrack,
+        name: participant.name || participant.identity,
+        isLocal: false,
+        isVideoEnabled: videoTrack?.videoTrack?.isEnabled !== false,
+        isAudioEnabled: audioTrack?.audioTrack?.isEnabled !== false,
+        isScreenSharing: !!screenTrack,
+        connectionQuality: 'good',
+        isSpeaking: false,
+        isHandRaised: false,
+        role: 'participant'
+      };
+    });
+  }, [liveKitParticipants]);
+
+  const liveKitLocalParticipant = useMemo(() => ({
+    id: 'local',
+    stream: localStream,
+    videoTrack: null,
+    name: `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Vous',
+    isLocal: true,
+    videoRef: localVideoRef,
+    isVideoEnabled,
+    isAudioEnabled,
+    isScreenSharing,
+    connectionQuality: connectionQuality,
+    isSpeaking: false,
+    isHandRaised: isRaiseHand,
+  }), [localStream, user, isVideoEnabled, isAudioEnabled, isScreenSharing, connectionQuality, isRaiseHand]);
+
   const gridConfig = useMemo(() => {
-    if (videoLayoutManagerRef.current) {
+    if (!isLiveKitMode && videoLayoutManagerRef.current) {
       return {
         mode: videoLayoutManagerRef.current.getCurrentLayout(),
         containerWidth: videoLayoutManagerRef.current.containerSize?.width || 0,
@@ -1841,7 +1972,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       };
     }
     
-    if (presenterId) {
+    if (presenterId && !isLiveKitMode) {
       const totalParticipants = participantCount;
       const isMobileDevice = window.innerWidth < 768;
       const isTablet = window.innerWidth < 1024;
@@ -1901,25 +2032,26 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       }
     }
     
+    const participantCountValue = isLiveKitMode ? liveKitParticipants.length + 1 : participantCount;
     const isMobileDevice = window.innerWidth < 768;
     const isTablet = window.innerWidth < 1024;
     
     if (isMobileDevice) {
-      return { mode: 'grid', columns: 1, rows: participantCount, isCompact: false, isMobile: true };
+      return { mode: 'grid', columns: 1, rows: participantCountValue, isCompact: false, isMobile: true };
     } else if (isTablet) {
-      if (participantCount <= 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
-      if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
-      return { mode: 'grid', columns: 2, rows: Math.ceil(participantCount / 2), isCompact: true };
+      if (participantCountValue <= 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
+      if (participantCountValue <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
+      return { mode: 'grid', columns: 2, rows: Math.ceil(participantCountValue / 2), isCompact: true };
     } else {
-      if (participantCount === 1) return { mode: 'grid', columns: 1, rows: 1, isCompact: false };
-      if (participantCount === 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
-      if (participantCount <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
-      if (participantCount <= 6) return { mode: 'grid', columns: 3, rows: 2, isCompact: false };
-      if (participantCount <= 9) return { mode: 'grid', columns: 3, rows: 3, isCompact: true };
-      if (participantCount <= 12) return { mode: 'grid', columns: 4, rows: 3, isCompact: true };
-      return { mode: 'grid', columns: 5, rows: Math.ceil(participantCount / 5), isCompact: true };
+      if (participantCountValue === 1) return { mode: 'grid', columns: 1, rows: 1, isCompact: false };
+      if (participantCountValue === 2) return { mode: 'grid', columns: 2, rows: 1, isCompact: false };
+      if (participantCountValue <= 4) return { mode: 'grid', columns: 2, rows: 2, isCompact: false };
+      if (participantCountValue <= 6) return { mode: 'grid', columns: 3, rows: 2, isCompact: false };
+      if (participantCountValue <= 9) return { mode: 'grid', columns: 3, rows: 3, isCompact: true };
+      if (participantCountValue <= 12) return { mode: 'grid', columns: 4, rows: 3, isCompact: true };
+      return { mode: 'grid', columns: 5, rows: Math.ceil(participantCountValue / 5), isCompact: true };
     }
-  }, [participantCount, presenterId]);
+  }, [isLiveKitMode, liveKitParticipants.length, participantCount, presenterId]);
 
   // Styles CSS globaux (inchangés)
   const globalStyles = `
@@ -2484,7 +2616,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
   `;
 
-  // Modal salle d'attente
+  // Modals (inchangés)
   const WaitingRoomModal = () => (
     <div className="modal-overlay" onClick={(e) => {
       if (e.target.className?.includes?.('modal-overlay')) {
@@ -2737,28 +2869,917 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   };
 
   // =====================================================
-  // ✅ ROUTING VERS LE BON MOTEUR (MODIFICATION PRINCIPALE)
-  // =====================================================
-  // 
-  // Règle de routing :
-  // - one-to-one  → WebRTC P2P (interface Zoom/Meet existante)
-  // - group       → LiveKit (MeetingRoom)
-  // - conference  → LiveKit (MeetingRoom)
-  //
+  // ✅ RENDU PRINCIPAL - LiveKit pour group/conference, P2P pour one-to-one
   // =====================================================
   if (isInRoom && selectedSession) {
-    // ✅ LiveKit pour les sessions group ET conference
-    if (selectedSession.sessionType === 'conference' || selectedSession.sessionType === 'group') {
+    // ✅ LiveKit pour group et conference
+    if ((selectedSession.sessionType === 'conference' || selectedSession.sessionType === 'group') && liveKitToken) {
+      const participantCountLiveKit = liveKitParticipants.length + 1;
+      
       return (
-        <MeetingRoom
-          session={selectedSession}
-          user={user}
-          onLeave={leaveRoom}
-        />
+        <LiveKitRoom
+          serverUrl={LIVEKIT_URL}
+          token={liveKitToken}
+          connect={true}
+          video={true}
+          audio={true}
+          onDisconnected={leaveRoom}
+          onRoomConnected={(room) => {
+            setLiveKitRoom(room);
+            
+            // Mettre à jour la liste des participants
+            const updateParticipants = () => {
+              setLiveKitParticipants([...room.participants.values()]);
+            };
+            
+            room.on(RoomEvent.ParticipantConnected, updateParticipants);
+            room.on(RoomEvent.ParticipantDisconnected, updateParticipants);
+            updateParticipants();
+            
+            // Mettre à jour les états média locaux
+            if (room.localParticipant) {
+              const audioTrack = room.localParticipant.getTrack(Track.Source.Microphone);
+              const videoTrack = room.localParticipant.getTrack(Track.Source.Camera);
+              setIsAudioEnabled(audioTrack?.audioTrack?.isEnabled !== false);
+              setIsVideoEnabled(videoTrack?.videoTrack?.isEnabled !== false);
+            }
+          }}
+          options={{
+            publishDefaults: {
+              videoCodec: 'vp9',
+              videoSimulcastLayers: [
+                { width: 320, height: 180 },
+                { width: 640, height: 360 },
+                { width: 1280, height: 720 },
+              ],
+              audioBitrate: 64000,
+              dtx: true,
+              red: true,
+            },
+            dynacast: true,
+            adaptiveStream: true,
+          }}
+        >
+          <div 
+            ref={fullscreenRef}
+            className={isFullscreen ? 'fullscreen-mode' : ''}
+            style={{ 
+              height: '100vh',
+              maxHeight: '100vh',
+              backgroundColor: '#0F172A',
+              borderRadius: isFullscreen ? '0' : '0px',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: isFullscreen ? 'none' : '0 25px 70px rgba(0,0,0,0.5)',
+              border: isFullscreen ? 'none' : '1px solid rgba(255,255,255,0.1)',
+              position: 'relative',
+              width: '100%',
+            }}
+          >
+            <style>{globalStyles}</style>
+            
+            {/* Indicateur de qualité de connexion */}
+            <div style={{
+              position: 'absolute',
+              top: '1rem',
+              right: '1rem',
+              zIndex: 100,
+              display: 'flex',
+              gap: '0.5rem',
+              alignItems: 'center'
+            }}>
+              <div className={`reconnecting-badge ${connectionQuality === 'good' ? 'connection-quality-good' : 
+                             connectionQuality === 'fair' ? 'connection-quality-fair' : 'connection-quality-poor'}`}>
+                <i className={`fas ${connectionQuality === 'good' ? 'fa-wifi' : 
+                              connectionQuality === 'fair' ? 'fa-signal' : 'fa-exclamation-triangle'}`}></i>
+                {connectionQuality === 'good' ? 'Bonne connexion' : 
+                 connectionQuality === 'fair' ? 'Connexion moyenne' : 'Connexion faible'}
+              </div>
+              
+              {isRecording && (
+                <div style={{
+                  background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(220, 38, 38, 0.2))',
+                  color: '#DC2626',
+                  padding: '8px 16px',
+                  borderRadius: '20px',
+                  fontSize: '0.875rem',
+                  fontWeight: '600',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  border: '1px solid rgba(239, 68, 68, 0.3)'
+                }}>
+                  <i className="fas fa-circle" style={{ animation: 'pulse 1s infinite' }}></i>
+                  Enregistrement
+                </div>
+              )}
+              
+              {isRaiseHand && (
+                <div className="raise-hand-animation" style={{
+                  background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.2))',
+                  color: '#D97706',
+                  padding: '8px 16px',
+                  borderRadius: '20px',
+                  fontSize: '0.875rem',
+                  fontWeight: '600',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  border: '1px solid rgba(245, 158, 11, 0.3)'
+                }}>
+                  <i className="fas fa-hand-paper"></i>
+                  Main levée
+                </div>
+              )}
+            </div>
+            
+            {/* En-tête */}
+            <div style={{
+              background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
+              padding: isFullscreen ? '1rem 1.5rem' : '1.5rem 2rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              borderBottom: '1px solid rgba(255,255,255,0.2)',
+              backdropFilter: 'blur(10px)',
+              position: 'relative',
+              overflow: 'hidden',
+              flexShrink: 0
+            }}>
+              <div style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                background: 'url("data:image/svg+xml,%3Csvg width="100" height="100" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"%3E%3Cpath d="M11 18c3.866 0 7-3.134 7-7s-3.134-7-7-7-7 3.134-7 7 3.134 7 7 7zm48 25c3.866 0 7-3.134 7-7s-3.134-7-7-7-7 3.134-7 7 3.134 7 7 7zm-43-7c1.657 0 3-1.343 3-3s-1.343-3-3-3-3 1.343-3 3 1.343 3 3 3zm63 31c1.657 0 3-1.343 3-3s-1.343-3-3-3-3 1.343-3 3 1.343 3 3 3zM34 90c1.657 0 3-1.343 3-3s-1.343-3-3-3-3 1.343-3 3 1.343 3 3 3zm56-76c1.657 0 3-1.343 3-3s-1.343-3-3-3-3 1.343-3 3 1.343 3 3 3zM12 86c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm28-65c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm23-11c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm-6 60c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm29 22c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zM32 63c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm57-13c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm-9-21c1.105 0 2-.895 2-2s-.895-2-2-2-2 .895-2 2 .895 2 2 2zM60 91c1.105 0 2-.895 2-2s-.895-2-2-2-2 .895-2 2 .895 2 2 2zM35 41c1.105 0 2-.895 2-2s-.895-2-2-2-2 .895-2 2 .895 2 2 2zM12 60c1.105 0 2-.895 2-2s-.895-2-2-2-2 .895-2 2 .895 2 2 2z" fill="%239C92AC" fill-opacity="0.05" fill-rule="evenodd"/%3E%3C/svg%3E")',
+                opacity: 0.1
+              }}></div>
+              
+              <div style={{ flex: 1 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.5rem', position: 'relative', zIndex: 1 }}>
+                  <div style={{
+                    width: isFullscreen ? '40px' : '52px',
+                    height: isFullscreen ? '40px' : '52px',
+                    borderRadius: isFullscreen ? '10px' : '14px',
+                    background: 'rgba(255,255,255,0.2)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: isFullscreen ? '1.25rem' : '1.75rem',
+                    color: 'white',
+                    backdropFilter: 'blur(10px)',
+                    border: '1px solid rgba(255,255,255,0.3)',
+                    flexShrink: 0
+                  }}>
+                    <i className="fas fa-video"></i>
+                  </div>
+                  <div style={{ overflow: 'hidden' }}>
+                    <h2 style={{ 
+                      color: 'white', 
+                      fontSize: isFullscreen ? '1.5rem' : '1.875rem', 
+                      fontWeight: '800', 
+                      margin: 0,
+                      textShadow: '0 2px 8px rgba(0,0,0,0.3)',
+                      letterSpacing: '-0.5px',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis'
+                    }}>
+                      {selectedSession.title}
+                    </h2>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        color: 'rgba(255,255,255,0.95)',
+                        fontSize: isFullscreen ? '0.85rem' : '0.95rem',
+                        fontWeight: '500'
+                      }}>
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: isFullscreen ? '24px' : '32px',
+                          height: isFullscreen ? '24px' : '32px',
+                          borderRadius: '6px',
+                          background: 'rgba(255,255,255,0.15)',
+                          backdropFilter: 'blur(10px)'
+                        }}>
+                          <i className="fas fa-users"></i>
+                        </div>
+                        <span>{participantCountLiveKit} participant(s)</span>
+                      </div>
+                      
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        color: 'rgba(255,255,255,0.95)',
+                        fontSize: isFullscreen ? '0.85rem' : '0.95rem',
+                        fontWeight: '500'
+                      }}>
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: isFullscreen ? '24px' : '32px',
+                          height: isFullscreen ? '24px' : '32px',
+                          borderRadius: '6px',
+                          background: 'rgba(59, 130, 246, 0.3)',
+                          backdropFilter: 'blur(10px)'
+                        }}>
+                          <i className={`fas fa-${currentLayout === 'grid' ? 'th' : currentLayout === 'spotlight' ? 'user' : 'columns'}`}></i>
+                        </div>
+                        <span>Layout: {currentLayout}</span>
+                      </div>
+                      
+                      {presenterId && (
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.5rem',
+                          color: 'rgba(255,255,255,0.95)',
+                          fontSize: isFullscreen ? '0.85rem' : '0.95rem',
+                          fontWeight: '500'
+                        }}>
+                          <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: isFullscreen ? '24px' : '32px',
+                            height: isFullscreen ? '24px' : '32px',
+                            borderRadius: '6px',
+                            background: 'rgba(245, 158, 11, 0.3)',
+                            backdropFilter: 'blur(10px)'
+                          }}>
+                            <i className="fas fa-desktop"></i>
+                          </div>
+                          <span>Présentation active</span>
+                        </div>
+                      )}
+                      
+                      {userRole === 'host' && waitingRoomUsers.length > 0 && (
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.5rem',
+                          color: 'rgba(255,255,255,0.95)',
+                          fontSize: isFullscreen ? '0.85rem' : '0.95rem',
+                          fontWeight: '500',
+                          cursor: 'pointer',
+                          onClick: () => setShowWaitingRoomModal(true)
+                        }}>
+                          <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: isFullscreen ? '24px' : '32px',
+                            height: isFullscreen ? '24px' : '32px',
+                            borderRadius: '6px',
+                            background: 'rgba(245, 158, 11, 0.3)',
+                            backdropFilter: 'blur(10px)',
+                            animation: 'pulse 1s infinite'
+                          }}>
+                            <i className="fas fa-user-clock"></i>
+                          </div>
+                          <span>{waitingRoomUsers.length} en attente</span>
+                        </div>
+                      )}
+                      
+                      {isReconnecting && (
+                        <div className="reconnecting-badge" style={{ fontSize: isFullscreen ? '0.75rem' : '0.875rem' }}>
+                          <i className="fas fa-sync-alt fa-spin"></i>
+                          Reconnexion...
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              
+              <div style={{ display: 'flex', gap: '0.75rem', position: 'relative', zIndex: 1, flexShrink: 0 }}>
+                <button
+                  onClick={() => setCurrentLayout('grid')}
+                  className="btn-tertiary"
+                  style={{
+                    padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                    fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                    background: currentLayout === 'grid' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
+                  }}
+                  title="Vue en grille"
+                >
+                  <i className="fas fa-th"></i>
+                  {!isFullscreen && 'Grille'}
+                </button>
+                
+                <button
+                  onClick={() => setCurrentLayout('spotlight')}
+                  className="btn-tertiary"
+                  style={{
+                    padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                    fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                    background: currentLayout === 'spotlight' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
+                  }}
+                  title="Vue orateur"
+                >
+                  <i className="fas fa-user"></i>
+                  {!isFullscreen && 'Orateur'}
+                </button>
+                
+                <button
+                  onClick={() => setCurrentLayout('sidebar')}
+                  className="btn-tertiary"
+                  style={{
+                    padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                    fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                    background: currentLayout === 'sidebar' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255,255,255,0.1)'
+                  }}
+                  title="Vue avec barre latérale"
+                >
+                  <i className="fas fa-columns"></i>
+                  {!isFullscreen && 'Sidebar'}
+                </button>
+                
+                {userRole === 'host' && waitingRoomUsers.length > 0 && (
+                  <button
+                    onClick={() => setShowWaitingRoomModal(true)}
+                    className="btn-warning"
+                    style={{
+                      padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                      fontSize: isFullscreen ? '0.75rem' : '0.875rem',
+                      animation: 'pulse 1s infinite'
+                    }}
+                    title={`${waitingRoomUsers.length} patient(s) en attente`}
+                  >
+                    <i className="fas fa-user-clock"></i>
+                    {!isFullscreen && `(${waitingRoomUsers.length})`}
+                  </button>
+                )}
+                
+                <button
+                  onClick={toggleRecording}
+                  className="btn-tertiary"
+                  style={{
+                    background: isRecording ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.1)',
+                    color: isRecording ? '#FECACA' : 'white',
+                    borderColor: isRecording ? 'rgba(239, 68, 68, 0.3)' : 'rgba(255, 255, 255, 0.2)',
+                    padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                    fontSize: isFullscreen ? '0.75rem' : '0.875rem'
+                  }}
+                  title={isRecording ? 'Arrêter l\'enregistrement' : 'Démarrer l\'enregistrement'}
+                >
+                  <i className={`fas ${isRecording ? 'fa-stop-circle' : 'fa-circle'}`}></i>
+                  {!isFullscreen && (isRecording ? 'Arrêter' : 'Enregistrer')}
+                </button>
+                
+                <button
+                  onClick={toggleFullscreen}
+                  className="btn-tertiary"
+                  style={{
+                    padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                    fontSize: isFullscreen ? '0.75rem' : '0.875rem'
+                  }}
+                  title={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+                >
+                  <i className={`fas fa-${isFullscreen ? 'compress' : 'expand'}`}></i>
+                  {!isFullscreen && 'Plein écran'}
+                </button>
+                
+                <button
+                  onClick={() => setIsChatOpen(!isChatOpen)}
+                  className="btn-tertiary"
+                  style={{
+                    padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                    fontSize: isFullscreen ? '0.75rem' : '0.875rem'
+                  }}
+                  title={isChatOpen ? 'Masquer le chat' : 'Afficher le chat'}
+                >
+                  <i className={`fas fa-${isChatOpen ? 'comments' : 'comment-alt'}`}></i>
+                  {!isFullscreen && 'Chat'}
+                  {!isChatOpen && unreadMessagesCount > 0 && (
+                    <span style={{
+                      marginLeft: '4px',
+                      background: '#EF4444',
+                      color: 'white',
+                      borderRadius: '10px',
+                      padding: '0 6px',
+                      fontSize: '10px',
+                      fontWeight: 'bold'
+                    }}>
+                      {unreadMessagesCount}
+                    </span>
+                  )}
+                </button>
+                
+                <button
+                  onClick={leaveRoom}
+                  className="btn-danger"
+                  style={{
+                    padding: isFullscreen ? '0.5rem 1rem' : '0.75rem 1.5rem',
+                    fontSize: isFullscreen ? '0.75rem' : '0.875rem'
+                  }}
+                  title="Quitter la conférence"
+                >
+                  <i className="fas fa-sign-out-alt"></i>
+                  {!isFullscreen && 'Quitter'}
+                </button>
+              </div>
+            </div>
+
+            {/* Contenu principal avec vidéos et chat */}
+            <div style={{ 
+              flex: 1,
+              minHeight: 0,
+              display: 'flex',
+              overflow: 'hidden',
+              background: '#1E293B',
+              position: 'relative',
+              flexDirection: isMobile ? 'column' : 'row'
+            }}>
+              {/* Container vidéo */}
+              <div 
+                ref={(el) => {
+                  videoContainerRef.current = el;
+                  debugVideoContainerRef.current = el;
+                }}
+                className={`${isChatOpen && !isMobile ? 'video-area-expanded' : 'video-area-full'}`}
+                style={{ 
+                  flex: 1,
+                  position: 'relative',
+                  overflow: 'hidden',
+                  background: '#000',
+                  minHeight: 0,
+                  height: isMobile
+                    ? 'calc(100vh - 160px)'
+                    : '100%',
+                }}
+              >
+                <TikTokVideoGrid
+                  participants={liveKitParticipantsFormatted}
+                  localParticipant={liveKitLocalParticipant}
+                  activeSpeaker={activeSpeaker}
+                  isFullscreen={isFullscreen}
+                  showDebug={false}
+                  onLayoutCalculated={(layout) => {
+                    setDebugLayoutInfo(layout);
+                  }}
+                  renderParticipant={(participant, style) => (
+                    <ParticipantVideo
+                      stream={participant.stream}
+                      videoTrack={participant.videoTrack}
+                      audioTrack={participant.audioTrack}
+                      name={participant.name}
+                      isLocal={participant.isLocal}
+                      videoRef={participant.isLocal ? localVideoRef : null}
+                      isVideoEnabled={participant.isVideoEnabled}
+                      isAudioEnabled={participant.isAudioEnabled}
+                      isScreenSharing={participant.isScreenSharing}
+                      connectionQuality={participant.connectionQuality}
+                      isSpeaking={participant.isSpeaking}
+                      isHandRaised={participant.isHandRaised}
+                      style={style}
+                    />
+                  )}
+                />
+              </div>
+              
+              {/* Panneau latéral avec chat et participants */}
+              {(!isMobile || isChatOpen) && (
+              <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
+                background: 'rgba(15, 23, 42, 0.97)',
+                borderLeft: !isMobile ? '1px solid rgba(255,255,255,0.1)' : 'none',
+                display: 'flex',
+                flexDirection: 'column',
+                backdropFilter: 'blur(10px)',
+                transition: 'all 0.3s ease',
+                ...(isMobile ? {
+                  position: 'fixed',
+                  bottom: '70px',
+                  left: 0,
+                  right: 0,
+                  height: '50vh',
+                  maxHeight: '50vh',
+                  width: '100%',
+                  zIndex: 1000,
+                  borderRadius: '16px 16px 0 0',
+                  boxShadow: '0 -8px 30px rgba(0,0,0,0.5)',
+                  borderTop: '1px solid rgba(255,255,255,0.15)',
+                } : {
+                  width: isChatOpen ? (window.innerWidth < 1024 ? '320px' : '380px') : '0',
+                  overflow: isChatOpen ? 'visible' : 'hidden',
+                  opacity: isChatOpen ? 1 : 0,
+                  flexShrink: 0,
+                })
+              }}>
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  borderBottom: '1px solid rgba(255,255,255,0.1)',
+                  background: 'rgba(30, 41, 59, 0.8)',
+                  flexShrink: 0
+                }}>
+                  <div style={{ display: 'flex', flex: 1 }}>
+                    <button
+                      onClick={() => setShowParticipantsList(false)}
+                      style={{
+                        flex: 1,
+                        padding: isMobile ? '0.75rem' : '1rem',
+                        background: !showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
+                        border: 'none',
+                        color: 'white',
+                        fontSize: '0.875rem',
+                        fontWeight: '600',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.5rem',
+                        transition: 'all 0.3s ease'
+                      }}
+                    >
+                      <i className="fas fa-comments"></i>
+                      Chat
+                    </button>
+                    <button
+                      onClick={() => setShowParticipantsList(true)}
+                      style={{
+                        flex: 1,
+                        padding: isMobile ? '0.75rem' : '1rem',
+                        background: showParticipantsList ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
+                        border: 'none',
+                        color: 'white',
+                        fontSize: '0.875rem',
+                        fontWeight: '600',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.5rem',
+                        transition: 'all 0.3s ease'
+                      }}
+                    >
+                      <i className="fas fa-users"></i>
+                      Participants ({participantCountLiveKit})
+                    </button>
+                  </div>
+                  
+                  {isMobile && (
+                    <button
+                      onClick={() => setIsChatOpen(false)}
+                      className="close-chat-button"
+                      style={{
+                        background: 'rgba(255,255,255,0.1)',
+                        border: 'none',
+                        borderRadius: '8px',
+                        color: 'white',
+                        width: '36px',
+                        height: '36px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        marginRight: '0.5rem',
+                        fontSize: '1rem'
+                      }}
+                    >
+                      <i className="fas fa-times"></i>
+                    </button>
+                  )}
+                </div>
+                
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                  {showParticipantsList ? (
+                    <div style={{ 
+                      padding: '1rem',
+                      overflowY: 'auto',
+                      flex: 1
+                    }}>
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                        padding: '0.75rem',
+                        background: 'rgba(59, 130, 246, 0.1)',
+                        borderRadius: '8px',
+                        marginBottom: '0.5rem',
+                        border: '1px solid rgba(59, 130, 246, 0.3)'
+                      }}>
+                        <div style={{
+                          width: '40px',
+                          height: '40px',
+                          borderRadius: '50%',
+                          background: 'linear-gradient(135deg, #3B82F6, #1D4ED8)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: 'white',
+                          fontWeight: '600',
+                          fontSize: '1rem'
+                        }}>
+                          {liveKitLocalParticipant.name?.charAt(0) || 'V'}
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ color: 'white', fontWeight: '500', fontSize: '0.875rem' }}>
+                            {liveKitLocalParticipant.name}
+                          </div>
+                          <div style={{
+                            fontSize: '0.75rem',
+                            color: isAudioEnabled ? '#10B981' : '#9CA3AF',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.25rem'
+                          }}>
+                            <i className={`fas fa-microphone${isAudioEnabled ? '' : '-slash'}`}></i>
+                            {isAudioEnabled ? 'Micro actif' : 'Micro coupé'}
+                          </div>
+                        </div>
+                        <div style={{
+                          padding: '0.25rem 0.5rem',
+                          background: 'rgba(34, 197, 94, 0.2)',
+                          color: '#10B981',
+                          borderRadius: '4px',
+                          fontSize: '0.75rem',
+                          fontWeight: '600'
+                        }}>
+                          Vous
+                        </div>
+                      </div>
+                      
+                      {liveKitParticipants.map((participant) => {
+                        const participantId = participant.identity;
+                        const videoTrack = participant.getTrack(Track.Source.Camera);
+                        const audioTrack = participant.getTrack(Track.Source.Microphone);
+                        
+                        return (
+                          <div key={participantId} style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.75rem',
+                            padding: '0.75rem',
+                            background: 'rgba(255,255,255,0.05)',
+                            borderRadius: '8px',
+                            marginBottom: '0.5rem',
+                            border: activeSpeaker === participantId ? '1px solid rgba(59, 130, 246, 0.3)' : 'none'
+                          }}>
+                            <div style={{
+                              width: '40px',
+                              height: '40px',
+                              borderRadius: '50%',
+                              background: 'linear-gradient(135deg, #8B5CF6, #7C3AED)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: 'white',
+                              fontWeight: '600',
+                              fontSize: '1rem'
+                            }}>
+                              {participant.name?.charAt(0) || 'P'}
+                            </div>
+                            <div style={{ flex: 1 }}>
+                              <div style={{ color: 'white', fontWeight: '500', fontSize: '0.875rem' }}>
+                                {participant.name || participant.identity}
+                              </div>
+                              <div style={{
+                                fontSize: '0.75rem',
+                                color: audioTrack?.audioTrack?.isEnabled !== false ? '#10B981' : '#9CA3AF',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.25rem'
+                              }}>
+                                <i className={`fas fa-microphone${audioTrack?.audioTrack?.isEnabled !== false ? '' : '-slash'}`}></i>
+                                {audioTrack?.audioTrack?.isEnabled !== false ? 'Micro actif' : 'Micro coupé'}
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', gap: '0.25rem' }}>
+                              {activeSpeaker === participantId && (
+                                <div style={{
+                                  padding: '0.25rem 0.5rem',
+                                  background: 'rgba(59, 130, 246, 0.2)',
+                                  color: '#3B82F6',
+                                  borderRadius: '4px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: '600'
+                                }}
+                                title="Parle en ce moment"
+                                >
+                                  <i className="fas fa-volume-up"></i>
+                                </div>
+                              )}
+                              {participant.getTrack(Track.Source.ScreenShare) && (
+                                <div style={{
+                                  padding: '0.25rem 0.5rem',
+                                  background: 'rgba(245, 158, 11, 0.2)',
+                                  color: '#F59E0B',
+                                  borderRadius: '4px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: '600'
+                                }}
+                                title="Partage d'écran"
+                                >
+                                  <i className="fas fa-desktop"></i>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div style={{ 
+                      flex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      padding: '1rem',
+                      overflow: 'hidden'
+                    }}>
+                      <div 
+                        ref={chatContainerRef}
+                        style={{
+                          flex: 1,
+                          overflowY: 'auto',
+                          marginBottom: '1rem',
+                          background: 'rgba(255,255,255,0.03)',
+                          borderRadius: '8px',
+                          padding: '1rem',
+                          minHeight: '200px'
+                        }}
+                      >
+                        {chatMessages.map((msg, index) => (
+                          <div 
+                            key={index}
+                            className="chat-message"
+                            style={{
+                              marginBottom: '1rem',
+                              padding: '0.75rem',
+                              background: msg.isOwn ? 'rgba(59, 130, 246, 0.2)' : 'rgba(255,255,255,0.05)',
+                              borderRadius: '8px',
+                              borderLeft: `3px solid ${msg.isOwn ? '#3B82F6' : '#8B5CF6'}`
+                            }}
+                          >
+                            {msg.type === 'system' ? (
+                              <div style={{ 
+                                color: '#9CA3AF', 
+                                fontSize: '0.75rem',
+                                fontStyle: 'italic',
+                                textAlign: 'center'
+                              }}>
+                                {msg.message}
+                              </div>
+                            ) : (
+                              <>
+                                <div style={{ 
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  marginBottom: '0.25rem'
+                                }}>
+                                  <div style={{ 
+                                    color: msg.isOwn ? '#3B82F6' : '#8B5CF6',
+                                    fontWeight: '600',
+                                    fontSize: '0.75rem'
+                                  }}>
+                                    {msg.userName} {msg.isOwn && '(Vous)'}
+                                  </div>
+                                  <div style={{ 
+                                    color: '#9CA3AF',
+                                    fontSize: '0.75rem'
+                                  }}>
+                                    {new Date(msg.timestamp).toLocaleTimeString('fr-FR', { 
+                                      hour: '2-digit', 
+                                      minute: '2-digit' 
+                                    })}
+                                  </div>
+                                </div>
+                                <div style={{ color: 'white', fontSize: '0.875rem', wordBreak: 'break-word' }}>
+                                  {msg.message}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        ))}
+                        
+                        {chatMessages.length === 0 && (
+                          <div style={{ 
+                            color: '#9CA3AF', 
+                            textAlign: 'center',
+                            padding: '2rem',
+                            fontStyle: 'italic',
+                            fontSize: '0.875rem'
+                          }}>
+                            Aucun message dans le chat. Soyez le premier à envoyer un message !
+                          </div>
+                        )}
+                      </div>
+                      
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <input
+                          type="text"
+                          value={newChatMessage}
+                          onChange={(e) => setNewChatMessage(e.target.value)}
+                          onKeyPress={(e) => e.key === 'Enter' && sendChatMessage()}
+                          placeholder="Tapez votre message..."
+                          style={{
+                            flex: 1,
+                            padding: '0.75rem 1rem',
+                            background: 'rgba(255,255,255,0.07)',
+                            border: '1px solid rgba(255,255,255,0.1)',
+                            borderRadius: '8px',
+                            color: 'white',
+                            fontSize: '0.875rem'
+                          }}
+                        />
+                        <button
+                          onClick={sendChatMessage}
+                          disabled={!newChatMessage.trim()}
+                          className="btn-tertiary"
+                          style={{
+                            padding: '0.75rem 1.5rem',
+                            opacity: !newChatMessage.trim() ? 0.5 : 1
+                          }}
+                          title="Envoyer le message"
+                        >
+                          <i className="fas fa-paper-plane"></i>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+              )}
+            </div>
+
+            {/* Contrôles */}
+            <SessionControls
+              isAudioEnabled={isAudioEnabled}
+              isVideoEnabled={isVideoEnabled}
+              isScreenSharing={isScreenSharing}
+              isRecording={isRecording}
+              isMutedAll={isMutedAll}
+              isFullscreen={isFullscreen}
+              isRaiseHand={isRaiseHand}
+              onToggleAudio={toggleAudio}
+              onToggleVideo={toggleVideo}
+              onToggleScreenShare={toggleScreenShare}
+              onToggleRecording={toggleRecording}
+              onToggleFullscreen={toggleFullscreen}
+              onToggleRaiseHand={toggleRaiseHand}
+              onMuteAll={muteAll}
+              onUnmuteAll={unmuteAll}
+              onLeave={leaveRoom}
+              connectionQuality={connectionQuality}
+              videoQuality={videoQuality}
+              onVideoQualityChange={setVideoQuality}
+              activeSpeaker={activeSpeaker}
+              presenterId={presenterId}
+              isInRoom={isInRoom}
+              participantCount={participantCountLiveKit}
+              userRole={userRole}
+              waitingRoomCount={waitingRoomUsers.length}
+              onOpenWaitingRoom={() => setShowWaitingRoomModal(true)}
+              currentLayout={currentLayout}
+              onLayoutChange={setCurrentLayout}
+            />
+
+            {/* Modal salle d'attente */}
+            {showWaitingRoomModal && userRole === 'host' && <WaitingRoomModal />}
+            
+            {/* Bouton flottant pour ouvrir le chat sur mobile */}
+            {isMobile && !isChatOpen && (
+              <button
+                className="floating-chat-button"
+                onClick={() => setIsChatOpen(true)}
+              >
+                <i className="fas fa-comment-dots"></i>
+                {unreadMessagesCount > 0 && (
+                  <div className="chat-badge">
+                    {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
+                  </div>
+                )}
+              </button>
+            )}
+            
+            {/* DEBUG OVERLAY */}
+            <DebugOverlay
+              enabled={false}
+              layoutInfo={debugLayoutInfo}
+              containerSize={debugContainerSize}
+              participantsCount={debugParticipantsCount}
+              isMobile={debugIsMobile}
+              activeLayout={debugActiveLayout}
+              reconnectionStatus={isReconnecting ? 'reconnecting' : 'connected'}
+            />
+            
+            <RoomAudioRenderer />
+          </div>
+        </LiveKitRoom>
       );
     }
     
-    // ❌ one-to-one reste en WebRTC P2P (interface Zoom/Meet existante)
+    // ❌ one-to-one reste en WebRTC P2P (interface existante inchangée)
     const otherParticipants = Object.entries(participantsInfo).filter(([id]) => id !== presenterId);
     const presenterInfo = presenterId ? participantsInfo[presenterId] : null;
     
@@ -2856,7 +3877,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           )}
         </div>
         
-        {/* En-tête */}
+        {/* En-tête P2P (identique à l'original) */}
         <div style={{
           background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9))',
           padding: isFullscreen ? '1rem 1.5rem' : '1.5rem 2rem',
@@ -3151,7 +4172,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </div>
         </div>
 
-        {/* Contenu principal avec vidéos et chat */}
+        {/* Contenu principal avec vidéos et chat P2P */}
         <div style={{ 
           flex: 1,
           minHeight: 0,
@@ -3161,7 +4182,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           position: 'relative',
           flexDirection: isMobile ? 'column' : 'row'
         }}>
-          {/* Container vidéo */}
           <div 
             ref={(el) => {
               videoContainerRef.current = el;
@@ -3182,7 +4202,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             {(true) && (
               <>
                 {gridConfig.mode === 'presenter' ? (
-                  // Mode présentateur
+                  // Mode présentateur P2P
                   <>
                     <div className="presenter-main" style={{
                       width: gridConfig.presenterArea?.width || '100%',
@@ -3350,7 +4370,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                     )}
                   </>
                 ) : (
-                  // Grille style TikTok Live
                   <TikTokVideoGrid
                     participants={tikTokParticipants}
                     localParticipant={tikTokLocalParticipant}
@@ -3382,7 +4401,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             )}
           </div>
           
-          {/* Panneau latéral avec chat et participants */}
+          {/* Panneau latéral avec chat et participants P2P (identique à l'original) */}
           {(!isMobile || isChatOpen) && (
           <div className={`chat-panel ${isChatOpen ? '' : 'chat-panel-collapsed'}`} style={{
             background: 'rgba(15, 23, 42, 0.97)',
@@ -3758,7 +4777,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           )}
         </div>
 
-        {/* Contrôles */}
+        {/* Contrôles P2P */}
         <SessionControls
           isAudioEnabled={isAudioEnabled}
           isVideoEnabled={isVideoEnabled}
@@ -3822,7 +4841,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     );
   }
 
-  // Mode liste des sessions
+  // Mode liste des sessions (inchangé)
   return (
     <div style={{ 
       padding: '0',

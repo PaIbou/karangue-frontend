@@ -1,5 +1,5 @@
-// communication/TikTokVideoGrid.js - VERSION AVEC DEBUG VISIBLE
-// Ajout d'un overlay de debug pour diagnostiquer les problèmes à 3 participants
+// communication/TikTokVideoGrid.js - VERSION CORRIGÉE
+// ✅ FIX: Boucle de rendus infinie corrigée
 
 import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 
@@ -14,7 +14,6 @@ const getIsTablet = () =>
 
 // ─── Calcul du layout avec contrôle de ratio TIKTOK STYLE ────────────────────
 const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, isTablet) => {
-  // ✅ TIKTOK FIX: Si la hauteur est trop faible, on force 1 colonne
   const MIN_HEIGHT_FOR_2_COLUMNS = 400;
   const canFit2Columns = containerHeight >= MIN_HEIGHT_FOR_2_COLUMNS;
   
@@ -23,10 +22,7 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
   if (count <= 0) {
     result = { type: 'empty' };
   }
-  // ✅ CORRECTION MAJEURE: Layout mobile optimisé pour TikTok Live
   else if (isMobile) {
-    console.log(`[TikTokGrid] Mobile - count: ${count}, height: ${containerHeight}px, width: ${containerWidth}px`);
-    
     if (count === 1) {
       result = { type: 'single', aspectRatio: '9/16' };
     } 
@@ -39,21 +35,17 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
           aspectRatio: '9/16',
           useDynamicHeight: true
         };
-        console.log(`[TikTokGrid] ✅ 2 participants → 2 colonnes`);
       } else {
         result = { type: 'mobile-stack', columns: 2, aspectRatio: '9/16' };
-        console.log(`[TikTokGrid] ✅ 2 participants → 2 colonnes (stack)`);
       }
     }
     else if (count === 3) {
-      // ✅ TIKTOK LIVE STYLE: 3 participants = 1 grand + 2 petits en bas
       result = { 
         type: 'tiktok-live-3', 
         aspectRatio: '9/16',
         mainHeight: 0.65,
         secondaryHeight: 0.35
       };
-      console.log(`[TikTokGrid] ✅ 3 participants → layout TikTok Live (1 grand + 2 petits)`);
     }
     else if (count === 4) {
       result = { 
@@ -63,7 +55,6 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
         aspectRatio: '9/16',
         useDynamicHeight: false
       };
-      console.log(`[TikTokGrid] ✅ 4 participants → grille 2x2`);
     }
     else {
       result = { 
@@ -71,10 +62,8 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
         columns: 2, 
         aspectRatio: '9/16' 
       };
-      console.log(`[TikTokGrid] ✅ ${count} participants → grille défilable 2 colonnes`);
     }
   }
-  // Tablet : 2 colonnes max
   else if (isTablet) {
     if (count === 1) result = { type: 'single', aspectRatio: '16/9' };
     else if (count === 2) result = { type: 'symmetric', cols: 2, rows: 1, aspectRatio: '16/9' };
@@ -82,7 +71,6 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
     else if (count <= 4) result = { type: 'symmetric', cols: 2, rows: 2, aspectRatio: '16/9' };
     else result = { type: 'symmetric', cols: 2, rows: Math.ceil(count / 2), aspectRatio: '16/9' };
   }
-  // Desktop
   else {
     switch (count) {
       case 1: result = { type: 'single', aspectRatio: '16/9' }; break;
@@ -109,155 +97,35 @@ const GRID_STYLES = `
     overflow: hidden;
     box-sizing: border-box;
   }
-  .tktk-single {
-    width: 100%;
-    height: 100%;
-  }
-  .tktk-symmetric {
-    display: grid;
-    width: 100%;
-    height: 100%;
-    gap: 2px;
-  }
-  .tktk-symmetric-dynamic {
-    display: grid;
-    width: 100%;
-    gap: 2px;
-    align-items: center;
-    height: 100%;
-  }
-  .tktk-featured-stack {
-    display: flex;
-    width: 100%;
-    height: 100%;
-    gap: 2px;
-  }
+  .tktk-single { width: 100%; height: 100%; }
+  .tktk-symmetric { display: grid; width: 100%; height: 100%; gap: 2px; }
+  .tktk-symmetric-dynamic { display: grid; width: 100%; gap: 2px; align-items: center; height: 100%; }
+  .tktk-featured-stack { display: flex; width: 100%; height: 100%; gap: 2px; }
   .tktk-featured-stack .tktk-featured-cell { flex: 1; min-width: 0; height: 100%; }
   .tktk-featured-stack .tktk-stack-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; gap: 2px; }
   .tktk-featured-stack .tktk-stack-col .tktk-cell { flex: 1; min-height: 0; }
-  .tktk-featured-grid {
-    display: flex;
-    width: 100%;
-    height: 100%;
-    gap: 2px;
-  }
+  .tktk-featured-grid { display: flex; width: 100%; height: 100%; gap: 2px; }
   .tktk-featured-grid .tktk-featured-cell { flex: 1; min-width: 0; height: 100%; }
-  .tktk-featured-grid .tktk-grid-right {
-    flex: 1;
-    min-width: 0;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-    gap: 2px;
-    height: 100%;
-  }
-  .tktk-grid-remainder {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    height: 100%;
-    gap: 2px;
-  }
-  .tktk-grid-remainder .tktk-main-grid {
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    gap: 2px;
-  }
-  .tktk-grid-remainder .tktk-remainder-row {
-    display: flex;
-    justify-content: center;
-    gap: 2px;
-    flex-shrink: 0;
-  }
+  .tktk-featured-grid .tktk-grid-right { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; height: 100%; }
+  .tktk-grid-remainder { display: flex; flex-direction: column; width: 100%; height: 100%; gap: 2px; }
+  .tktk-grid-remainder .tktk-main-grid { flex: 1; min-height: 0; display: grid; gap: 2px; }
+  .tktk-grid-remainder .tktk-remainder-row { display: flex; justify-content: center; gap: 2px; flex-shrink: 0; }
   .tktk-grid-remainder .tktk-remainder-row .tktk-cell { flex: 0 0 auto; }
-  .tktk-mobile-stack {
-    display: grid;
-    width: 100%;
-    height: 100%;
-    gap: 2px;
-  }
-  .tktk-tiktok-live {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    height: 100%;
-    gap: 2px;
-    background: #000;
-  }
-  .tktk-tiktok-live-main {
-    flex: 2;
-    min-height: 0;
-    position: relative;
-    background: #000;
-    overflow: hidden;
-  }
-  .tktk-tiktok-live-secondary {
-    flex: 1;
-    display: flex;
-    gap: 2px;
-    padding: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scroll-snap-type: x mandatory;
-    background: #0F172A;
-  }
-  .tktk-tiktok-live-secondary-item {
-    flex: 0 0 auto;
-    width: 33.33%;
-    height: 100%;
-    position: relative;
-    overflow: hidden;
-    background: #000;
-    scroll-snap-align: start;
-  }
-  .tktk-mobile-scrollable {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 2px;
-    width: 100%;
-    height: 100%;
-    overflow-y: auto;
-    align-content: flex-start;
-  }
-  .tktk-mobile-scrollable .tktk-cell {
-    aspect-ratio: 9 / 16;
-  }
-  .tktk-cell {
-    position: relative;
-    overflow: hidden;
-    background: #111;
-    min-height: 0;
-    min-width: 0;
-  }
-  .tktk-cell-portrait {
-    aspect-ratio: 9 / 16;
-  }
-  .tktk-cell-landscape {
-    aspect-ratio: 16 / 9;
-  }
-  .tktk-cell.tktk-speaking {
-    outline: 2px solid #22c55e;
-    outline-offset: -2px;
-    z-index: 1;
-  }
-  .tktk-video-element {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: center;
-  }
+  .tktk-mobile-stack { display: grid; width: 100%; height: 100%; gap: 2px; }
+  .tktk-tiktok-live { display: flex; flex-direction: column; width: 100%; height: 100%; gap: 2px; background: #000; }
+  .tktk-tiktok-live-main { flex: 2; min-height: 0; position: relative; background: #000; overflow: hidden; }
+  .tktk-tiktok-live-secondary { flex: 1; display: flex; gap: 2px; padding: 0; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; background: #0F172A; }
+  .tktk-tiktok-live-secondary-item { flex: 0 0 auto; width: 33.33%; height: 100%; position: relative; overflow: hidden; background: #000; scroll-snap-align: start; }
+  .tktk-mobile-scrollable { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px; width: 100%; height: 100%; overflow-y: auto; align-content: flex-start; }
+  .tktk-mobile-scrollable .tktk-cell { aspect-ratio: 9 / 16; }
+  .tktk-cell { position: relative; overflow: hidden; background: #111; min-height: 0; min-width: 0; }
+  .tktk-cell-portrait { aspect-ratio: 9 / 16; }
+  .tktk-cell-landscape { aspect-ratio: 16 / 9; }
+  .tktk-cell.tktk-speaking { outline: 2px solid #22c55e; outline-offset: -2px; z-index: 1; }
+  .tktk-video-element { width: 100%; height: 100%; object-fit: cover; object-position: center; }
   
-  @media (max-width: 768px) {
-    .tktk-tiktok-live-secondary-item {
-      width: 40%;
-    }
-  }
-  @media (max-width: 480px) {
-    .tktk-tiktok-live-secondary-item {
-      width: 45%;
-    }
-  }
+  @media (max-width: 768px) { .tktk-tiktok-live-secondary-item { width: 40%; } }
+  @media (max-width: 480px) { .tktk-tiktok-live-secondary-item { width: 45%; } }
 `;
 
 let stylesInjected = false;
@@ -270,7 +138,7 @@ const injectStyles = () => {
   stylesInjected = true;
 };
 
-// ─── COMPOSANT DEBUG OVERLAY VISIBLE ────────────────────────────────────────
+// ─── COMPOSANT DEBUG OVERLAY ────────────────────────────────────────────────
 const DebugOverlay = ({ 
   count, 
   layout, 
@@ -329,8 +197,6 @@ const DebugOverlay = ({
       
       {isExpanded && (
         <div style={{ padding: '12px', color: '#E5E7EB', lineHeight: '1.5' }}>
-          
-          {/* Nombre de participants */}
           <div style={{ marginBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '6px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: '#60A5FA' }}>👥 Participants:</span>
@@ -346,7 +212,6 @@ const DebugOverlay = ({
             </div>
           </div>
           
-          {/* Layout info */}
           <div style={{ marginBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '6px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: '#60A5FA' }}>🎨 Layout type:</span>
@@ -370,7 +235,6 @@ const DebugOverlay = ({
             )}
           </div>
           
-          {/* Container size */}
           <div style={{ marginBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '6px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: '#60A5FA' }}>📦 Container:</span>
@@ -386,7 +250,6 @@ const DebugOverlay = ({
             </div>
           </div>
           
-          {/* Liste des participants */}
           <div style={{ marginBottom: '4px' }}>
             <span style={{ color: '#60A5FA' }}>👤 Participants:</span>
             <div style={{ marginTop: '4px', fontSize: '9px', color: '#9CA3AF' }}>
@@ -425,7 +288,7 @@ const DebugOverlay = ({
   );
 };
 
-// ─── Composant principal TIKTOK STYLE AVEC DEBUG ────────────────────────────────
+// ─── Composant principal TIKTOK STYLE AVEC DEBUG ────────────────────────────
 const TikTokVideoGrid = ({
   participants = [],
   localParticipant = null,
@@ -433,7 +296,7 @@ const TikTokVideoGrid = ({
   isFullscreen = false,
   renderParticipant,
   onLayoutCalculated = null,
-  showDebug = true,  // NOUVEAU: activer/désactiver le debug
+  showDebug = true,
 }) => {
   injectStyles();
 
@@ -443,11 +306,11 @@ const TikTokVideoGrid = ({
   const [renderCount, setRenderCount] = useState(0);
   const containerRef = useRef(null);
 
-  // Compter les rendus pour debug
+  // ✅ FIX: Boucle de rendus infinie corrigée - dépendances ajoutées
   useEffect(() => {
+    console.log(`[TikTokGrid] Participants: ${participants.length + (localParticipant ? 1 : 0)}`);
     setRenderCount(prev => prev + 1);
-    console.log(`[TikTokGrid] Rendu #${renderCount + 1}, participants: ${participants.length + (localParticipant ? 1 : 0)}`);
-  });
+  }, [participants, localParticipant]);
 
   // Observer la taille du container
   useEffect(() => {
@@ -460,7 +323,6 @@ const TikTokVideoGrid = ({
           height: containerRef.current.clientHeight
         };
         setContainerSize(newSize);
-        console.log(`[TikTokGrid] Container size mis à jour: ${newSize.width}x${newSize.height}`);
       }
     };
     
@@ -485,7 +347,6 @@ const TikTokVideoGrid = ({
     const list = [];
     if (localParticipant) list.push(localParticipant);
     list.push(...participants);
-    console.log(`[TikTokGrid] allParticipants calculé: ${list.length} participants`);
     return list;
   }, [localParticipant, participants]);
 
@@ -508,16 +369,9 @@ const TikTokVideoGrid = ({
       console.log(`📦 Container: ${containerSize.width}x${containerSize.height}`);
       console.log(`📱 Mobile: ${isMobile}`);
       console.log(`🎨 Layout choisi:`, layout);
-      console.log(`👥 Participants list:`, allParticipants.map(p => ({ 
-        id: p.id, 
-        name: p.name, 
-        hasStream: !!p.stream,
-        isLocal: p.isLocal,
-        isVideoEnabled: p.isVideoEnabled
-      })));
       console.log('═══════════════════════════════════════════════');
     }
-  }, [count, containerSize, isMobile, layout, allParticipants]);
+  }, [count, containerSize, isMobile, layout]);
 
   // Callback pour debug
   useEffect(() => {
@@ -551,8 +405,6 @@ const TikTokVideoGrid = ({
     const mainParticipant = allParticipants[0];
     const secondaryParticipants = allParticipants.slice(1, 3);
     
-    console.log(`[TikTokGrid] Rendu layout tiktok-live-3: main=${mainParticipant?.name}, secondaires=${secondaryParticipants.length}`);
-    
     return (
       <div ref={containerRef} className="tktk-grid-root">
         <div className="tktk-tiktok-live">
@@ -567,7 +419,6 @@ const TikTokVideoGrid = ({
             ))}
           </div>
         </div>
-        {/* Overlay de debug visible */}
         {showDebug && (
           <DebugOverlay 
             count={count}

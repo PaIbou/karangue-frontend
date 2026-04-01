@@ -429,7 +429,7 @@ const TikTokVideoGrid = ({
               id: p.id, 
               name: p.name, 
               isLocal: p.isLocal,
-              hasStream: !!p.stream 
+              hasStream: !!(p.stream || p.videoTrack) 
             }))}
             peersCount={peersCount}
           />
@@ -451,7 +451,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -490,7 +490,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -522,7 +522,7 @@ const TikTokVideoGrid = ({
               layout={layout}
               containerSize={containerSize}
               isMobile={isMobile}
-              participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+              participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
               peersCount={peersCount}
             />
           )}
@@ -547,7 +547,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -579,7 +579,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -607,7 +607,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -664,7 +664,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -694,7 +694,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -710,7 +710,7 @@ const TikTokVideoGrid = ({
           layout={layout}
           containerSize={containerSize}
           isMobile={isMobile}
-          participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!p.stream }))}
+          participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
           peersCount={peersCount}
         />
       )}

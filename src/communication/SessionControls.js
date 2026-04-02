@@ -1,4 +1,4 @@
-// communication/SessionControls.js - VERSION COMPLÈTE AVEC ENREGISTREMENT
+// communication/SessionControls.js - VERSION COMPLÈTE AVEC ENREGISTREMENT ET NOTIFICATIONS
 import React, { useState, useEffect } from 'react';
 
 const SessionControls = ({ 

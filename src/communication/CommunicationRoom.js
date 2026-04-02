@@ -1,7 +1,7 @@
 // communication/CommunicationRoom.js
 // ════════════════════════════════════════════════════════════════════════════
-// VERSION UNIFIÉE — LIVEKIT SFU POUR TOUS LES TYPES DE SESSION
-// AVEC ENREGISTREMENT SCREEN CAPTURE (OPTION 2)
+// VERSION UNIFIÉE — LIVEKIT SFU AVEC NOTIFICATIONS COMPLÈTES (RGPD)
+// ENREGISTREMENT SCREEN CAPTURE + NOTIFICATIONS LÉGALES
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -418,6 +418,109 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     else document.exitFullscreen?.();
   }, []);
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // NOTIFICATIONS SYSTÈME (RGPD - OBLIGATIONS LÉGALES)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Envoyer une notification système dans le chat
+   */
+  const sendSystemNotification = useCallback((message, type = 'info') => {
+    const systemMsg = {
+      id: `system-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+      type: 'system',
+      message: message,
+      timestamp: new Date().toISOString(),
+      notificationType: type,
+    };
+    
+    setChatMessages(prev => [...prev, systemMsg]);
+    if (livekit?.sendData) {
+      livekit.sendData(systemMsg);
+    }
+    
+    const icons = { info: 'ℹ️', warning: '⚠️', success: '✅', error: '❌' };
+    showMessage(`${icons[type]} ${message}`, type);
+  }, [livekit, showMessage]);
+
+  /**
+   * Notifier le démarrage de l'enregistrement (obligation légale RGPD)
+   */
+  const notifyRecordingStart = useCallback(() => {
+    const consentMessage = `🔴 L'ENREGISTREMENT de cette session commence. En restant dans la session, vous consentez à être enregistré. Conformément au RGPD, vous pouvez demander la suppression de cet enregistrement.`;
+    sendSystemNotification(consentMessage, 'warning');
+    
+    try {
+      const audio = new Audio('/sounds/recording-start.mp3');
+      audio.volume = 0.3;
+      audio.play().catch(() => {});
+    } catch(e) {}
+  }, [sendSystemNotification]);
+
+  /**
+   * Notifier l'arrêt de l'enregistrement
+   */
+  const notifyRecordingStop = useCallback(() => {
+    const message = `⏹️ L'enregistrement de la session est terminé. La vidéo sera disponible sur demande.`;
+    sendSystemNotification(message, 'info');
+    
+    try {
+      const audio = new Audio('/sounds/recording-stop.mp3');
+      audio.volume = 0.3;
+      audio.play().catch(() => {});
+    } catch(e) {}
+  }, [sendSystemNotification]);
+
+  /**
+   * Notifier une levée de main
+   */
+  const notifyHandRaised = useCallback((userName) => {
+    sendSystemNotification(`✋ ${userName} a levé la main`, 'info');
+  }, [sendSystemNotification]);
+
+  /**
+   * Notifier une main baissée
+   */
+  const notifyHandLowered = useCallback((userName) => {
+    sendSystemNotification(`👇 ${userName} a baissé la main`, 'info');
+  }, [sendSystemNotification]);
+
+  /**
+   * Notifier un micro désactivé/activé
+   */
+  const notifyMicrophoneToggled = useCallback((userName, isEnabled, isSelf = false) => {
+    if (isSelf) {
+      sendSystemNotification(isEnabled ? `🎤 Vous avez activé votre micro` : `🔇 Vous avez désactivé votre micro`, 'info');
+    } else {
+      sendSystemNotification(isEnabled ? `🎤 ${userName} a activé son micro` : `🔇 ${userName} a désactivé son micro`, 'info');
+    }
+  }, [sendSystemNotification]);
+
+  /**
+   * Notifier une vidéo désactivée/activée
+   */
+  const notifyVideoToggled = useCallback((userName, isEnabled, isSelf = false) => {
+    if (isSelf) {
+      sendSystemNotification(isEnabled ? `📹 Vous avez activé votre caméra` : `🚫 Vous avez désactivé votre caméra`, 'info');
+    } else {
+      sendSystemNotification(isEnabled ? `📹 ${userName} a activé sa caméra` : `🚫 ${userName} a désactivé sa caméra`, 'info');
+    }
+  }, [sendSystemNotification]);
+
+  /**
+   * Notifier un participant qui rejoint
+   */
+  const notifyParticipantJoined = useCallback((userName) => {
+    sendSystemNotification(`👤 ${userName} a rejoint la session`, 'success');
+  }, [sendSystemNotification]);
+
+  /**
+   * Notifier un participant qui quitte
+   */
+  const notifyParticipantLeft = useCallback((userName) => {
+    sendSystemNotification(`👋 ${userName} a quitté la session`, 'info');
+  }, [sendSystemNotification]);
+
   // ── LiveKit hook ──────────────────────────────────────────────────────────
   const livekit = useLiveKitRoom({
     token:     livekitToken,
@@ -442,9 +545,73 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           if (prev.some(m => m.id === data.id)) return prev;
           return [...prev, { ...data, isOwn: false }];
         });
+      } else if (data.type === 'system') {
+        setChatMessages(prev => {
+          if (prev.some(m => m.id === data.id)) return prev;
+          return [...prev, data];
+        });
       }
     };
   }, [livekit.onDataRef]);
+
+  // ── Wrappers pour audio/vidéo avec notifications ──────────────────────────
+  const handleToggleAudio = useCallback(async () => {
+    const wasEnabled = livekit.isAudioEnabled;
+    await livekit.toggleAudio();
+    const userName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Vous';
+    notifyMicrophoneToggled(userName, !wasEnabled, true);
+  }, [livekit.isAudioEnabled, livekit.toggleAudio, user, notifyMicrophoneToggled]);
+
+  const handleToggleVideo = useCallback(async () => {
+    const wasEnabled = livekit.isVideoEnabled;
+    await livekit.toggleVideo();
+    const userName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Vous';
+    notifyVideoToggled(userName, !wasEnabled, true);
+  }, [livekit.isVideoEnabled, livekit.toggleVideo, user, notifyVideoToggled]);
+
+  // ── Surveillance des participants (arrivées/départs) ──────────────────────
+  const notifiedParticipantsRef = useRef(new Set());
+  
+  useEffect(() => {
+    if (!isInRoom) return;
+    notifiedParticipantsRef.current.clear();
+    if (livekit.localParticipant) {
+      notifiedParticipantsRef.current.add(livekit.localParticipant.id);
+    }
+    
+    const interval = setInterval(() => {
+      livekit.participants.forEach(participant => {
+        if (!notifiedParticipantsRef.current.has(participant.id)) {
+          notifiedParticipantsRef.current.add(participant.id);
+          notifyParticipantJoined(participant.name);
+        }
+      });
+    }, 2000);
+    
+    return () => clearInterval(interval);
+  }, [isInRoom, livekit.participants, livekit.localParticipant, notifyParticipantJoined]);
+
+  const previousParticipantsRef = useRef(new Set());
+  
+  useEffect(() => {
+    if (!isInRoom) return;
+    previousParticipantsRef.current.clear();
+    livekit.participants.forEach(p => previousParticipantsRef.current.add(p.id));
+    
+    const checkDepartures = setInterval(() => {
+      const currentIds = new Set(livekit.participants.map(p => p.id));
+      previousParticipantsRef.current.forEach(participantId => {
+        const participant = livekit.participants.find(p => p.id === participantId);
+        if (!currentIds.has(participantId) && participant && participant.name) {
+          notifyParticipantLeft(participant.name);
+        }
+      });
+      previousParticipantsRef.current.clear();
+      livekit.participants.forEach(p => previousParticipantsRef.current.add(p.id));
+    }, 3000);
+    
+    return () => clearInterval(checkDepartures);
+  }, [isInRoom, livekit.participants, notifyParticipantLeft]);
 
   // ── Sync temps-réel sessions (lobby) ─────────────────────────────────────
   useCommunicationSync({
@@ -543,7 +710,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
   // ── Quitter la salle ──────────────────────────────────────────────────────
   const leaveRoom = useCallback(async () => {
-    // Arrêter l'enregistrement si actif
     if (isRecording && mediaRecorderRef.current) {
       if (mediaRecorderRef.current.state === 'recording') {
         mediaRecorderRef.current.stop();
@@ -629,59 +795,51 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [newChatMessage, user, livekit]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // ENREGISTREMENT (OPTION 2 - SCREEN CAPTURE)
+  // ENREGISTREMENT (OPTION 2 - SCREEN CAPTURE) AVEC NOTIFICATIONS LÉGALES
   // ══════════════════════════════════════════════════════════════════════════
   
-  /**
-   * Formater la durée d'enregistrement (mm:ss ou HH:mm:ss)
-   */
   const formatDuration = useCallback((seconds) => {
     if (!seconds && seconds !== 0) return '00:00';
-    
     const hours = Math.floor(seconds / 3600);
     const minutes = Math.floor((seconds % 3600) / 60);
     const secs = seconds % 60;
-    
     if (hours > 0) {
       return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
     }
     return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   }, []);
 
-  /**
-   * Enregistrement de la session via Screen Capture API
-   * Capture TOUTE la session (tous participants, grille vidéo, chat)
-   */
   const toggleRecording = useCallback(async () => {
-    // ── ARRÊT DE L'ENREGISTREMENT ─────────────────────────────────────────────
     if (isRecording) {
       if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
         mediaRecorderRef.current.stop();
       }
-      
       if (recordingTimerRef.current) {
         clearInterval(recordingTimerRef.current);
         recordingTimerRef.current = null;
       }
-      
       setIsRecording(false);
       setRecordingDuration(0);
-      showMessage('✅ Enregistrement arrêté', 'info');
-      
-      const systemMsg = {
-        id: `system-${Date.now()}`,
-        type: 'system',
-        message: `⏹️ L'enregistrement de la session est terminé`,
-        timestamp: new Date().toISOString(),
-      };
-      setChatMessages(prev => [...prev, systemMsg]);
-      livekit.sendData(systemMsg);
-      
+      notifyRecordingStop();
       return;
     }
     
-    // ── DÉMARRAGE DE L'ENREGISTREMENT ─────────────────────────────────────────
     try {
+      const userConfirmed = window.confirm(
+        "🔴 ATTENTION : Vous allez démarrer un enregistrement de cette session.\n\n" +
+        "Conformément aux obligations légales en télémédecine :\n\n" +
+        "✓ Tous les participants seront notifiés\n" +
+        "✓ L'enregistrement inclut la vidéo, l'audio et le chat\n" +
+        "✓ Les participants peuvent demander l'arrêt à tout moment\n" +
+        "✓ La vidéo sera conservée conformément au RGPD\n\n" +
+        "Souhaitez-vous continuer ?"
+      );
+      
+      if (!userConfirmed) {
+        showMessage('Enregistrement annulé', 'info');
+        return;
+      }
+      
       showMessage('🎥 Préparation de l\'enregistrement...', 'info');
       
       const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -727,7 +885,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       recorder.ondataavailable = (event) => {
         if (event.data && event.data.size > 0) {
           recordedChunksRef.current.push(event.data);
-          console.log(`📦 Chunk reçu: ${(event.data.size / 1024).toFixed(2)} KB`);
         }
       };
       
@@ -777,14 +934,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         setRecordingDuration(seconds);
       }, 1000);
       
-      const systemMsg = {
-        id: `system-${Date.now()}`,
-        type: 'system',
-        message: `🔴 L'enregistrement de la session a commencé`,
-        timestamp: new Date().toISOString(),
-      };
-      setChatMessages(prev => [...prev, systemMsg]);
-      livekit.sendData(systemMsg);
+      notifyRecordingStart();
       
       showMessage('📹 Enregistrement démarré - sélectionnez "Cet onglet"', 'success');
       
@@ -808,7 +958,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setIsRecording(false);
       setRecordingDuration(0);
     }
-  }, [isRecording, selectedSession, livekit, setChatMessages, showMessage]);
+  }, [isRecording, selectedSession, notifyRecordingStart, notifyRecordingStop, showMessage]);
 
   // ── renderParticipant ─────────────────────────────────────────────────────
   const renderParticipant = useCallback((participant, style = {}) => (
@@ -867,6 +1017,33 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       display:inline-flex;align-items:center;gap:4px;
     }
     .fullscreen-mode{position:fixed!important;top:0;left:0;width:100vw;height:100vh;z-index:99999}
+
+    .comm-system-notification {
+      background: rgba(59, 130, 246, 0.15);
+      border-left: 3px solid #3B82F6;
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      text-align: center;
+      width: 100%;
+      margin: 0.25rem 0;
+      animation: fadeIn 0.3s ease;
+    }
+    .comm-system-notification-warning {
+      background: rgba(245, 158, 11, 0.15);
+      border-left-color: #F59E0B;
+      color: #FCD34D;
+    }
+    .comm-system-notification-error {
+      background: rgba(239, 68, 68, 0.15);
+      border-left-color: #EF4444;
+      color: #FCA5A5;
+    }
+    .comm-system-notification-success {
+      background: rgba(16, 185, 129, 0.15);
+      border-left-color: #10B981;
+      color: #6EE7B7;
+    }
 
     .comm-container{max-width:1100px;margin:0 auto;padding:1.5rem}
     .comm-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:2rem;flex-wrap:wrap;gap:1rem}
@@ -1095,7 +1272,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 ) : chatMessages.map((msg, i) => (
                   <div key={msg.id||i} style={{ display:'flex',flexDirection:'column',alignItems:msg.isOwn?'flex-end':'flex-start' }}>
                     {msg.type==='system' ? (
-                      <div style={{ color:'#6B7280',fontSize:'.75rem',textAlign:'center',width:'100%',padding:'.25rem 0' }}>
+                      <div className={`comm-system-notification comm-system-notification-${msg.notificationType || 'info'}`} style={{ 
+                        color: msg.notificationType === 'warning' ? '#FCD34D' : 
+                               msg.notificationType === 'error' ? '#FCA5A5' :
+                               msg.notificationType === 'success' ? '#6EE7B7' : '#94A3B8',
+                      }}>
                         {msg.message}
                       </div>
                     ) : (
@@ -1146,7 +1327,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           )}
         </div>
 
-        {/* ── CONTRÔLES BAS DE PAGE ── */}
+        {/* ── CONTRÔLES BAS DE PAGE AVEC NOTIFICATIONS ── */}
         <SessionControls
           isAudioEnabled={livekit.isAudioEnabled}
           isVideoEnabled={livekit.isVideoEnabled}
@@ -1157,14 +1338,34 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           isMutedAll={isMutedAll}
           isFullscreen={isFullscreen}
           isRaiseHand={isRaiseHand}
-          onToggleAudio={livekit.toggleAudio}
-          onToggleVideo={livekit.toggleVideo}
+          onToggleAudio={handleToggleAudio}
+          onToggleVideo={handleToggleVideo}
           onToggleScreenShare={livekit.toggleScreenShare}
           onToggleRecording={toggleRecording}
           onToggleFullscreen={toggleFullscreen}
-          onToggleRaiseHand={() => setIsRaiseHand(v => !v)}
-          onMuteAll={() => { setIsMutedAll(true); showMessage('Tous mis en sourdine', 'info'); }}
-          onUnmuteAll={() => { setIsMutedAll(false); showMessage('Micro rétabli', 'info'); }}
+          onToggleRaiseHand={() => {
+            const newState = !isRaiseHand;
+            setIsRaiseHand(newState);
+            const userName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Un participant';
+            if (newState) {
+              notifyHandRaised(userName);
+              try {
+                const audio = new Audio('/sounds/hand-raise.mp3');
+                audio.volume = 0.5;
+                audio.play().catch(() => {});
+              } catch(e) {}
+            } else {
+              notifyHandLowered(userName);
+            }
+          }}
+          onMuteAll={() => { 
+            setIsMutedAll(true); 
+            sendSystemNotification(`🔇 Le médecin a coupé tous les micros`, 'warning');
+          }}
+          onUnmuteAll={() => { 
+            setIsMutedAll(false); 
+            sendSystemNotification(`🎤 Le médecin a réactivé tous les micros`, 'info');
+          }}
           onLeave={leaveRoom}
           connectionQuality={livekit.connectionQuality}
           participantCount={participantCount}

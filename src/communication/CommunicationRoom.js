@@ -220,8 +220,9 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
 
   const toggleAudio = useCallback(async () => {
     const room = roomRef.current;
-    if (!room) return;
+    if (!room) return false;
     const next = !isAudioEnabled;
+    console.log(`🎤 toggleAudio: ${isAudioEnabled} -> ${next}`);
     await room.localParticipant.setMicrophoneEnabled(next);
     setIsAudioEnabled(next);
     refreshLocalParticipant(room, { isAudioEnabled: next });
@@ -352,6 +353,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   // ── Référence à la room LiveKit
   const livekitRoomRef = useRef(null);
 
+  // ── Référence mutable pour accéder aux fonctions LiveKit depuis les callbacks
+  const livekitActionsRef = useRef({
+    toggleAudio: null,
+    isAudioEnabled: true
+  });
+
   // ── États pour l'enregistrement ───────────────────────────────────────────
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
@@ -464,6 +471,21 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       showMessage('Déconnecté de la session', 'info');
     },
   });
+
+  // ── Mettre à jour la référence des actions LiveKit ────────────────────────
+  useEffect(() => {
+    if (livekit) {
+      livekitActionsRef.current = {
+        toggleAudio: livekit.toggleAudio,
+        isAudioEnabled: livekit.isAudioEnabled
+      };
+    }
+  }, [livekit.toggleAudio, livekit.isAudioEnabled]);
+
+  // ── Mettre à jour l'état en temps réel ────────────────────────────────────
+  useEffect(() => {
+    livekitActionsRef.current.isAudioEnabled = livekit.isAudioEnabled;
+  }, [livekit.isAudioEnabled]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // NOTIFICATIONS SYSTEME AVEC SYNCHRONISATION DES BADGES VISUELS
@@ -647,7 +669,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       livekit.participants.forEach(participant => {
         if (!notifiedParticipantsRef.current.has(participant.id) && !participant.isLocal) {
           notifiedParticipantsRef.current.add(participant.id);
-          // Par défaut, on considère que c'est un patient, sauf si le nom indique médecin
           const userTypeDetected = participant.name?.toLowerCase().includes('medecin') || 
                                    participant.name?.toLowerCase().includes('doctor') ? 'medecin' : 'patient';
           notifyParticipantJoined(participant.id, participant.name, userTypeDetected);
@@ -682,88 +703,37 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [participantsInfo]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // GESTION DES COMMANDES DE MUTE DISTANT (MULTI-MÉDECINS)
+  // GESTION DES COMMANDES DE MUTE DISTANT (MULTI-MÉDECINS) - VERSION CORRIGÉE
   // ══════════════════════════════════════════════════════════════════════════
 
   /**
    * Vérifier si l'utilisateur actuel peut muter un participant
-   * Règles:
-   * - Un médecin ne peut pas muter un autre médecin
-   * - Le médecin qui a créé la session a la priorité
-   * - Sinon, le premier médecin arrivé a la priorité
    */
   const canMuteParticipant = useCallback((targetParticipantId) => {
-    // Si la cible est "all", vérifier si on peut muter globalement
     if (targetParticipantId === 'all') {
       const sessionCreatorId = selectedSession?.creator?._id?.toString() || selectedSession?.creatorId;
       const currentUserIdStr = currentUserId;
       
-      // Le créateur de la session a toujours la priorité pour mute all
-      if (sessionCreatorId === currentUserIdStr) {
-        return true;
-      }
+      if (sessionCreatorId === currentUserIdStr) return true;
       
-      // Si le créateur n'est pas présent, le premier médecin présent a la priorité
       const doctorsArray = Array.from(doctorsInRoom);
-      if (doctorsArray.length > 0 && doctorsArray[0] === currentUserIdStr) {
-        return true;
-      }
+      if (doctorsArray.length > 0 && doctorsArray[0] === currentUserIdStr) return true;
       
       return false;
     }
     
-    // Un médecin ne mute pas un autre médecin
     const targetInfo = participantsInfo[targetParticipantId];
-    if (targetInfo?.userType === 'medecin' || targetInfo?.role === 'host') {
-      return false;
-    }
+    if (targetInfo?.userType === 'medecin' || targetInfo?.role === 'host') return false;
     
-    // Si l'utilisateur actuel n'est pas médecin, il ne peut pas muter
-    if (currentUserType !== 'medecin') {
-      return false;
-    }
+    if (currentUserType !== 'medecin') return false;
     
     return true;
   }, [participantsInfo, selectedSession, currentUserId, currentUserType, doctorsInRoom]);
 
   /**
-   * Muter le micro d'un participant distant
-   */
-  const muteRemoteParticipant = useCallback(async (participantId, shouldMute = true) => {
-    if (!canMuteParticipant(participantId)) {
-      showMessage('Vous n\'avez pas les droits pour muter ce participant', 'warning');
-      return false;
-    }
-    
-    const muteCommand = {
-      type: 'system',
-      notificationType: 'remote_mute_command',
-      targetUserId: participantId,
-      shouldMute: shouldMute,
-      senderId: currentUserId,
-      senderRole: currentUserType,
-      timestamp: Date.now(),
-      commandId: `mute-${Date.now()}-${Math.random()}`
-    };
-    
-    livekit.sendData(muteCommand);
-    
-    setParticipantsInfo(prev => ({
-      ...prev,
-      [participantId]: { 
-        ...prev[participantId], 
-        isAudioEnabled: !shouldMute 
-      }
-    }));
-    
-    showMessage(shouldMute ? `Micro coupé pour le participant` : `Micro réactivé pour le participant`, 'info');
-    return true;
-  }, [livekit, currentUserId, currentUserType, canMuteParticipant, showMessage]);
-
-  /**
    * Muter TOUS les participants (sauf les médecins)
    */
-  const muteAllRemoteParticipants = useCallback(async () => {
+  const muteAllRemoteParticipants = useCallback(() => {
     if (!canMuteParticipant('all')) {
       showMessage('Seul le médecin principal peut couper tous les micros', 'warning');
       return;
@@ -771,14 +741,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     
     const participantsToMute = livekit.participants.filter(p => {
       const participantInfo = participantsInfo[p.id];
-      // Ne pas muter les médecins
-      if (participantInfo?.userType === 'medecin' || participantInfo?.role === 'host') {
-        return false;
-      }
-      // Ne pas muter si déjà muté
-      if (participantInfo?.isAudioEnabled === false) {
-        return false;
-      }
+      if (participantInfo?.userType === 'medecin' || participantInfo?.role === 'host') return false;
+      if (participantInfo?.isAudioEnabled === false) return false;
       return true;
     });
     
@@ -787,22 +751,20 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       return;
     }
     
-    // Envoyer des commandes de mute à chaque participant
+    console.log(`🔇 Envoi commande mute à ${participantsToMute.length} participants`);
+    
     participantsToMute.forEach(p => {
       const muteCommand = {
-        type: 'system',
-        notificationType: 'remote_mute_command',
+        type: 'mute_command',
+        command: 'mute',
         targetUserId: p.id,
-        shouldMute: true,
         senderId: currentUserId,
-        senderRole: currentUserType,
-        timestamp: Date.now(),
-        commandId: `mute-all-${Date.now()}-${p.id}`
+        senderName: `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Le médecin',
+        timestamp: Date.now()
       };
       livekit.sendData(muteCommand);
     });
     
-    // Mettre à jour localement
     setParticipantsInfo(prev => {
       const newInfo = { ...prev };
       participantsToMute.forEach(p => {
@@ -814,12 +776,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     setIsMutedAll(true);
     sendSystemNotification(`🔇 ${user?.firstname || 'Le médecin'} a coupé tous les micros`, 'warning');
     showMessage(`${participantsToMute.length} participant(s) ont été coupés`, 'success');
-  }, [livekit.participants, participantsInfo, currentUserId, currentUserType, user, canMuteParticipant, sendSystemNotification, showMessage]);
+  }, [livekit.participants, participantsInfo, currentUserId, user, canMuteParticipant, sendSystemNotification, showMessage]);
 
   /**
    * Démuter TOUS les participants
    */
-  const unmuteAllRemoteParticipants = useCallback(async () => {
+  const unmuteAllRemoteParticipants = useCallback(() => {
     if (!canMuteParticipant('all')) {
       showMessage('Seul le médecin principal peut réactiver tous les micros', 'warning');
       return;
@@ -838,18 +800,18 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       return;
     }
     
+    console.log(`🎤 Envoi commande unmute à ${participantsToUnmute.length} participants`);
+    
     participantsToUnmute.forEach(p => {
-      const muteCommand = {
-        type: 'system',
-        notificationType: 'remote_mute_command',
+      const unmuteCommand = {
+        type: 'mute_command',
+        command: 'unmute',
         targetUserId: p.id,
-        shouldMute: false,
         senderId: currentUserId,
-        senderRole: currentUserType,
-        timestamp: Date.now(),
-        commandId: `unmute-all-${Date.now()}-${p.id}`
+        senderName: `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Le médecin',
+        timestamp: Date.now()
       };
-      livekit.sendData(muteCommand);
+      livekit.sendData(unmuteCommand);
     });
     
     setParticipantsInfo(prev => {
@@ -863,13 +825,48 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     setIsMutedAll(false);
     sendSystemNotification(`🎤 ${user?.firstname || 'Le médecin'} a réactivé tous les micros`, 'info');
     showMessage(`${participantsToUnmute.length} participant(s) ont été réactivés`, 'success');
-  }, [livekit.participants, participantsInfo, currentUserId, currentUserType, user, canMuteParticipant, sendSystemNotification, showMessage]);
+  }, [livekit.participants, participantsInfo, currentUserId, user, canMuteParticipant, sendSystemNotification, showMessage]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RÉCEPTION DES MESSAGES DATACHANNEL
+  // RÉCEPTION DES MESSAGES DATACHANNEL - VERSION CORRIGÉE AVEC MUTE DISTANT
   // ══════════════════════════════════════════════════════════════════════════
   useEffect(() => {
     livekit.onDataRef.current = (data) => {
+      console.log('📨 Message reçu:', data);
+      
+      // ✅ COMMANDE DE MUTE DISTANT
+      if (data.type === 'mute_command' && data.targetUserId === currentUserId) {
+        console.log(`🔇 Commande mute reçue: ${data.command} de ${data.senderName}`);
+        
+        // Seul le participant ciblé (non-médecin) exécute la commande
+        if (currentUserType !== 'medecin') {
+          const executeMute = async () => {
+            try {
+              const currentState = livekitActionsRef.current.isAudioEnabled;
+              console.log(`État actuel du micro: ${currentState}`);
+              
+              if (data.command === 'mute' && currentState) {
+                console.log('🔇 Exécution: couper le micro');
+                await livekitActionsRef.current.toggleAudio();
+                showMessage(`${data.senderName} a coupé votre micro`, 'warning');
+              } else if (data.command === 'unmute' && !currentState) {
+                console.log('🎤 Exécution: réactiver le micro');
+                await livekitActionsRef.current.toggleAudio();
+                showMessage(`${data.senderName} a réactivé votre micro`, 'info');
+              } else {
+                console.log(`Action ignorée: commande=${data.command}, currentState=${currentState}`);
+              }
+            } catch (error) {
+              console.error('❌ Erreur lors de l\'exécution de la commande mute:', error);
+            }
+          };
+          
+          executeMute();
+        } else {
+          console.log('👨‍⚕️ Médecin, commande mute ignorée');
+        }
+      }
+      
       // Message chat classique
       if (data.type === 'chat') {
         setChatMessages(prev => {
@@ -907,30 +904,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             [data.targetUserId]: { ...prev[data.targetUserId], isAudioEnabled: data.isEnabled }
           }));
         }
-        
-        // ✅ COMMANDE DE MUTE DISTANT - Exécution par le participant ciblé
-        if (data.notificationType === 'remote_mute_command' && data.targetUserId === currentUserId) {
-          // Seul le participant ciblé exécute la commande
-          if (currentUserType !== 'medecin') { // Les médecins ne peuvent pas être mutés
-            const executeMute = async () => {
-              if (data.shouldMute) {
-                if (livekit.isAudioEnabled) {
-                  await livekit.toggleAudio();
-                  showMessage(`Le médecin a coupé votre micro`, 'warning');
-                }
-              } else {
-                if (!livekit.isAudioEnabled) {
-                  await livekit.toggleAudio();
-                  showMessage(`Le médecin a réactivé votre micro`, 'info');
-                }
-              }
-            };
-            executeMute();
-          }
-        }
       }
     };
-  }, [livekit.onDataRef, currentUserId, currentUserType, livekit.isAudioEnabled, livekit.toggleAudio, showMessage]);
+  }, [livekit.onDataRef, currentUserId, currentUserType, showMessage]);
 
   // ── Sync temps-réel sessions (lobby) ─────────────────────────────────────
   useCommunicationSync({

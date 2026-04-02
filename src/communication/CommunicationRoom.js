@@ -1,7 +1,7 @@
 // communication/CommunicationRoom.js
 // ════════════════════════════════════════════════════════════════════════════
 // VERSION UNIFIÉE — LIVEKIT SFU POUR TOUS LES TYPES DE SESSION
-// AVEC ENREGISTREMENT SCREEN CAPTURE FONCTIONNEL
+// AVEC ENREGISTREMENT SCREEN CAPTURE (OPTION 2)
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -128,6 +128,7 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
     });
   }, []);
 
+  // Connexion à la room
   useEffect(() => {
     if (!enabled || !token || !serverUrl) return;
 
@@ -143,7 +144,11 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
     };
 
     const onTrackUnsubscribed = () => refreshParticipants();
-    const onTrackPublished = () => refreshParticipants();
+
+    const onTrackPublished = (pub, participant) => {
+      console.log(`📡 Track publié: ${pub.source} par ${participant.identity}`);
+      refreshParticipants();
+    };
 
     const onActiveSpeakersChanged = (speakers) => {
       const top = speakers[0];
@@ -282,7 +287,7 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
 };
 
 // ════════════════════════════════════════════════════════════════════════════
-// COMPOSANT PRINCIPAL CommunicationRoom
+// COMPOSANT PRINCIPAL
 // ════════════════════════════════════════════════════════════════════════════
 const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
@@ -323,14 +328,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const [isRaiseHand,          setIsRaiseHand]          = useState(false);
   const [currentLayout,        setCurrentLayout]        = useState('grid');
 
-  // ── États pour l'enregistrement (CORRIGÉS) ────────────────────────────────
+  // ── États pour l'enregistrement (Option 2 - Screen Capture) ───────────────
   const [isRecording, setIsRecording] = useState(false);
-  const [screenStream, setScreenStream] = useState(null);
-  const [isRecordingPermissionDenied, setIsRecordingPermissionDenied] = useState(false);
-  const [recordingTimer, setRecordingTimer] = useState('00:00');
+  const [recordingDuration, setRecordingDuration] = useState(0);
   const mediaRecorderRef = useRef(null);
   const recordedChunksRef = useRef([]);
-  const recordingStartTimeRef = useRef(null);
+  const recordingTimerRef = useRef(null);
 
   // Références
   const fullscreenRef     = useRef(null);
@@ -388,37 +391,21 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
   }, [chatMessages, isChatOpen]);
 
-  // ── Timer d'enregistrement ────────────────────────────────────────────────
-  useEffect(() => {
-    let interval;
-    if (isRecording && recordingStartTimeRef.current) {
-      interval = setInterval(() => {
-        const elapsed = Math.floor((Date.now() - recordingStartTimeRef.current) / 1000);
-        const minutes = Math.floor(elapsed / 60);
-        const seconds = elapsed % 60;
-        setRecordingTimer(`${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`);
-      }, 1000);
-    } else {
-      setRecordingTimer('00:00');
-    }
-    return () => clearInterval(interval);
-  }, [isRecording]);
-
-  // ── Nettoyage enregistrement à la sortie ──────────────────────────────────
+  // ── Nettoyage : arrêter l'enregistrement si on quitte la room ─────────────
   useEffect(() => {
     return () => {
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-        try {
+      if (isRecording && mediaRecorderRef.current) {
+        if (mediaRecorderRef.current.state === 'recording') {
           mediaRecorderRef.current.stop();
-        } catch (e) {
-          console.warn('Erreur arrêt recorder au nettoyage:', e);
         }
-      }
-      if (screenStream) {
-        screenStream.getTracks().forEach(track => track.stop());
+        if (recordingTimerRef.current) {
+          clearInterval(recordingTimerRef.current);
+        }
+        setIsRecording(false);
+        setRecordingDuration(0);
       }
     };
-  }, [screenStream]);
+  }, [isRecording]);
 
   // ── showMessage helper ────────────────────────────────────────────────────
   const showMessage = useCallback((msg, type = 'info') => {
@@ -430,203 +417,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     if (!document.fullscreenElement) fullscreenRef.current?.requestFullscreen?.();
     else document.exitFullscreen?.();
   }, []);
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // FONCTION D'ENREGISTREMENT CORRIGÉE AVEC SCREEN CAPTURE API
-  // ══════════════════════════════════════════════════════════════════════════
-  const toggleRecording = useCallback(async () => {
-    // Arrêt de l'enregistrement
-    if (isRecording) {
-      try {
-        if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-          mediaRecorderRef.current.stop();
-        }
-        
-        if (screenStream) {
-          screenStream.getTracks().forEach(track => {
-            track.stop();
-          });
-          setScreenStream(null);
-        }
-        
-        setIsRecording(false);
-        setIsRecordingPermissionDenied(false);
-        
-        const duration = recordingStartTimeRef.current 
-          ? Math.floor((Date.now() - recordingStartTimeRef.current) / 1000)
-          : 0;
-        const durationText = duration >= 60 
-          ? `${Math.floor(duration / 60)}min ${duration % 60}s`
-          : `${duration}s`;
-        
-        showMessage(`Enregistrement arrêté (${durationText})`, 'info');
-      } catch (err) {
-        console.error('Erreur arrêt enregistrement:', err);
-        showMessage('Erreur lors de l\'arrêt de l\'enregistrement', 'error');
-      }
-      return;
-    }
-
-    // Démarrage de l'enregistrement
-    try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-        throw new Error('Screen Capture API non supportée par ce navigateur');
-      }
-
-      showMessage('Demande d\'autorisation pour enregistrer l\'écran...', 'info');
-
-      // 1. Capturer l'écran avec audio système
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          width: { ideal: 1920, max: 3840 },
-          height: { ideal: 1080, max: 2160 },
-          frameRate: { ideal: 30, max: 60 },
-          displaySurface: 'monitor'
-        },
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-          sampleRate: 48000,
-          channelCount: 2
-        },
-        systemAudio: 'include',
-        preferCurrentTab: true
-      });
-
-      const audioTracks = stream.getAudioTracks();
-      const hasSystemAudio = audioTracks.length > 0;
-      
-      if (hasSystemAudio) {
-        console.log('✅ Audio système capturé');
-      } else {
-        console.log('⚠️ Aucune piste audio système, ajout du micro...');
-        try {
-          const micStream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true
-            }
-          });
-          micStream.getAudioTracks().forEach(track => {
-            stream.addTrack(track);
-            console.log('✅ Micro ajouté');
-          });
-        } catch (micErr) {
-          console.warn('Impossible d\'ajouter le micro:', micErr);
-        }
-      }
-
-      // 2. Détection du codec supporté
-      const getSupportedMimeType = () => {
-        const codecs = [
-          'video/webm;codecs=vp9,opus',
-          'video/webm;codecs=vp8,opus',
-          'video/webm;codecs=h264,opus',
-          'video/webm'
-        ];
-        for (const mimeType of codecs) {
-          if (MediaRecorder.isTypeSupported(mimeType)) {
-            return mimeType;
-          }
-        }
-        return 'video/webm';
-      };
-
-      const mimeType = getSupportedMimeType();
-      console.log(`📹 Codec utilisé: ${mimeType}`);
-
-      // 3. Création du MediaRecorder
-      const recorder = new MediaRecorder(stream, {
-        mimeType: mimeType,
-        videoBitsPerSecond: 2500000,
-        audioBitsPerSecond: 128000
-      });
-      
-      recordedChunksRef.current = [];
-      recordingStartTimeRef.current = Date.now();
-
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          recordedChunksRef.current.push(event.data);
-          if (process.env.NODE_ENV === 'development') {
-            const totalSize = recordedChunksRef.current.reduce((sum, chunk) => sum + chunk.size, 0);
-            console.log(`📊 Enregistrement: ${(totalSize / 1024 / 1024).toFixed(2)} MB`);
-          }
-        }
-      };
-
-      recorder.onstop = () => {
-        try {
-          const blob = new Blob(recordedChunksRef.current, { type: mimeType });
-          const url = URL.createObjectURL(blob);
-          
-          const now = new Date();
-          const dateStr = now.toISOString().replace(/[:.]/g, '-').slice(0, 19);
-          const sessionTitle = selectedSession?.title?.replace(/[^a-z0-9]/gi, '_') || 'consultation';
-          const filename = `telemedecine_${sessionTitle}_${dateStr}.webm`;
-          
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = filename;
-          a.click();
-          
-          URL.revokeObjectURL(url);
-          
-          const sizeMB = (blob.size / 1024 / 1024).toFixed(2);
-          showMessage(`Enregistrement terminé (${sizeMB} MB)`, 'success');
-          recordedChunksRef.current = [];
-        } catch (err) {
-          console.error('Erreur sauvegarde:', err);
-          showMessage('Erreur lors de la sauvegarde', 'error');
-        }
-      };
-
-      recorder.onerror = (event) => {
-        console.error('MediaRecorder error:', event.error);
-        showMessage('Erreur pendant l\'enregistrement', 'error');
-        setIsRecording(false);
-        setScreenStream(null);
-      };
-
-      recorder.start(5000);
-      
-      mediaRecorderRef.current = recorder;
-      setScreenStream(stream);
-      setIsRecording(true);
-      
-      const audioInfo = hasSystemAudio ? ' (avec audio)' : ' (sans audio)';
-      showMessage(`Enregistrement démarré${audioInfo}`, 'success');
-      
-      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
-        if (isRecording && mediaRecorderRef.current?.state === 'recording') {
-          console.log('🛑 Capture fermée par l\'utilisateur');
-          mediaRecorderRef.current.stop();
-          setIsRecording(false);
-          setScreenStream(null);
-          showMessage('Enregistrement arrêté', 'info');
-        }
-      });
-      
-    } catch (err) {
-      console.error('Erreur démarrage enregistrement:', err);
-      
-      if (err.name === 'NotAllowedError') {
-        setIsRecordingPermissionDenied(true);
-        showMessage('Permission d\'enregistrement refusée', 'error');
-      } else if (err.name === 'NotSupportedError') {
-        showMessage('Navigateur non supporté. Utilisez Chrome, Edge ou Firefox.', 'error');
-      } else if (err.name === 'AbortError') {
-        showMessage('Sélection annulée', 'warning');
-      } else {
-        showMessage(`Erreur: ${err.message || 'Impossible de démarrer'}`, 'error');
-      }
-      
-      setIsRecording(false);
-      setScreenStream(null);
-    }
-  }, [isRecording, screenStream, selectedSession, showMessage]);
 
   // ── LiveKit hook ──────────────────────────────────────────────────────────
   const livekit = useLiveKitRoom({
@@ -644,7 +434,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     },
   });
 
-  // ── Réception des messages chat ───────────────────────────────────────────
+  // ── Réception des messages chat DataChannel ───────────────────────────────
   useEffect(() => {
     livekit.onDataRef.current = (data) => {
       if (data.type === 'chat') {
@@ -656,7 +446,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     };
   }, [livekit.onDataRef]);
 
-  // ── Sync temps-réel sessions ─────────────────────────────────────────────
+  // ── Sync temps-réel sessions (lobby) ─────────────────────────────────────
   useCommunicationSync({
     autoConnect: !isInRoom,
     debug: false,
@@ -726,6 +516,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
       const displayName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Participant';
 
+      console.log('🔑 Demande token LiveKit', { roomName, userId, displayName });
+
       const res = await axios.post(
         `${API_BASE_URL}/livekit/token`,
         { roomName, participantId: userId, participantName: displayName },
@@ -751,6 +543,18 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
   // ── Quitter la salle ──────────────────────────────────────────────────────
   const leaveRoom = useCallback(async () => {
+    // Arrêter l'enregistrement si actif
+    if (isRecording && mediaRecorderRef.current) {
+      if (mediaRecorderRef.current.state === 'recording') {
+        mediaRecorderRef.current.stop();
+      }
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+      }
+      setIsRecording(false);
+      setRecordingDuration(0);
+    }
+
     try {
       const authToken = localStorage.getItem('token');
       const session = currentSessionRef.current;
@@ -768,7 +572,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       currentSessionRef.current = null;
       setChatMessages([]);
     }
-  }, []);
+  }, [isRecording]);
 
   // ── Créer une session ─────────────────────────────────────────────────────
   const createSession = useCallback(async () => {
@@ -824,6 +628,188 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     setNewChatMessage('');
   }, [newChatMessage, user, livekit]);
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // ENREGISTREMENT (OPTION 2 - SCREEN CAPTURE)
+  // ══════════════════════════════════════════════════════════════════════════
+  
+  /**
+   * Formater la durée d'enregistrement (mm:ss ou HH:mm:ss)
+   */
+  const formatDuration = useCallback((seconds) => {
+    if (!seconds && seconds !== 0) return '00:00';
+    
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = seconds % 60;
+    
+    if (hours > 0) {
+      return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    }
+    return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  }, []);
+
+  /**
+   * Enregistrement de la session via Screen Capture API
+   * Capture TOUTE la session (tous participants, grille vidéo, chat)
+   */
+  const toggleRecording = useCallback(async () => {
+    // ── ARRÊT DE L'ENREGISTREMENT ─────────────────────────────────────────────
+    if (isRecording) {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+        mediaRecorderRef.current.stop();
+      }
+      
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
+      
+      setIsRecording(false);
+      setRecordingDuration(0);
+      showMessage('✅ Enregistrement arrêté', 'info');
+      
+      const systemMsg = {
+        id: `system-${Date.now()}`,
+        type: 'system',
+        message: `⏹️ L'enregistrement de la session est terminé`,
+        timestamp: new Date().toISOString(),
+      };
+      setChatMessages(prev => [...prev, systemMsg]);
+      livekit.sendData(systemMsg);
+      
+      return;
+    }
+    
+    // ── DÉMARRAGE DE L'ENREGISTREMENT ─────────────────────────────────────────
+    try {
+      showMessage('🎥 Préparation de l\'enregistrement...', 'info');
+      
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          displaySurface: 'browser',
+          logicalSurface: true,
+          cursor: 'always'
+        },
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          sampleRate: 48000,
+          channelCount: 2
+        },
+        preferCurrentTab: true
+      });
+      
+      if (stream.getTracks().length === 0) {
+        throw new Error('Aucun flux capturé');
+      }
+      
+      const getSupportedMimeType = () => {
+        const types = [
+          'video/webm;codecs=vp9',
+          'video/webm;codecs=vp8',
+          'video/webm',
+          'video/mp4'
+        ];
+        for (const type of types) {
+          if (MediaRecorder.isTypeSupported(type)) {
+            return type;
+          }
+        }
+        return 'video/webm';
+      };
+      
+      const mimeType = getSupportedMimeType();
+      console.log('📹 MIME type utilisé:', mimeType);
+      
+      const recorder = new MediaRecorder(stream, { mimeType });
+      recordedChunksRef.current = [];
+      
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          recordedChunksRef.current.push(event.data);
+          console.log(`📦 Chunk reçu: ${(event.data.size / 1024).toFixed(2)} KB`);
+        }
+      };
+      
+      recorder.onstop = () => {
+        if (recordedChunksRef.current.length === 0) {
+          console.warn('Aucune donnée enregistrée');
+          showMessage('Aucune donnée enregistrée', 'warning');
+          return;
+        }
+        
+        const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        
+        const sessionTitle = selectedSession?.title || 'session';
+        const sanitizedTitle = sessionTitle.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+        a.download = `telemed-${sanitizedTitle}-${timestamp}.webm`;
+        a.href = url;
+        a.click();
+        
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 1000);
+        
+        stream.getTracks().forEach(track => track.stop());
+        
+        console.log(`💾 Enregistrement sauvegardé: ${(blob.size / 1024 / 1024).toFixed(2)} MB`);
+        showMessage('📁 Enregistrement sauvegardé', 'success');
+      };
+      
+      recorder.onerror = (event) => {
+        console.error('❌ Erreur MediaRecorder:', event.error);
+        showMessage(`Erreur d'enregistrement: ${event.error?.message || 'inconnue'}`, 'error');
+        setIsRecording(false);
+        setRecordingDuration(0);
+        if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+      };
+      
+      recorder.start(1000);
+      mediaRecorderRef.current = recorder;
+      setIsRecording(true);
+      
+      let seconds = 0;
+      recordingTimerRef.current = setInterval(() => {
+        seconds++;
+        setRecordingDuration(seconds);
+      }, 1000);
+      
+      const systemMsg = {
+        id: `system-${Date.now()}`,
+        type: 'system',
+        message: `🔴 L'enregistrement de la session a commencé`,
+        timestamp: new Date().toISOString(),
+      };
+      setChatMessages(prev => [...prev, systemMsg]);
+      livekit.sendData(systemMsg);
+      
+      showMessage('📹 Enregistrement démarré - sélectionnez "Cet onglet"', 'success');
+      
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        if (isRecording) {
+          toggleRecording();
+        }
+      });
+      
+    } catch (error) {
+      console.error('❌ Erreur toggleRecording:', error);
+      
+      if (error.name === 'NotAllowedError') {
+        showMessage('Permission refusée. Impossible d\'enregistrer.', 'warning');
+      } else if (error.name === 'NotFoundError') {
+        showMessage('Aucune source d\'enregistrement trouvée', 'error');
+      } else {
+        showMessage(`Erreur: ${error.message}`, 'error');
+      }
+      
+      setIsRecording(false);
+      setRecordingDuration(0);
+    }
+  }, [isRecording, selectedSession, livekit, setChatMessages, showMessage]);
+
   // ── renderParticipant ─────────────────────────────────────────────────────
   const renderParticipant = useCallback((participant, style = {}) => (
     <LiveKitVideo
@@ -833,7 +819,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     />
   ), []);
 
-  // ── Participants ──────────────────────────────────────────────────────────
+  // ── Participants avec activeSpeaker synchronisé ───────────────────────────
   const participantsWithSpeaker = useMemo(() =>
     livekit.participants.map(p => ({
       ...p,
@@ -853,16 +839,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const participantCount = participantsWithSpeaker.length + (localParticipantWithSpeaker ? 1 : 0);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // CSS GLOBAL AVEC ANIMATIONS POUR L'ENREGISTREMENT
+  // CSS GLOBAL
   // ══════════════════════════════════════════════════════════════════════════
   const globalStyles = `
     @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
     @keyframes pulse  { 0%,100%{opacity:1} 50%{opacity:.6} }
     @keyframes spin   { to{transform:rotate(360deg)} }
-    @keyframes recordingPulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.6; transform: scale(1.2); }
-    }
 
     .btn-tertiary {
       background:rgba(255,255,255,.1);color:white;
@@ -884,18 +866,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       font-weight:600;cursor:pointer;font-size:.85rem;
       display:inline-flex;align-items:center;gap:4px;
     }
-    .btn-recording-active {
-      background: linear-gradient(135deg, #EF4444, #DC2626) !important;
-      border: none !important;
-      animation: recordingPulse 1.5s infinite !important;
-    }
-    .btn-recording-active:hover {
-      transform: scale(1.05) !important;
-      box-shadow: 0 4px 15px rgba(239, 68, 68, 0.4) !important;
-    }
     .fullscreen-mode{position:fixed!important;top:0;left:0;width:100vw;height:100vh;z-index:99999}
 
-    /* Lobby */
     .comm-container{max-width:1100px;margin:0 auto;padding:1.5rem}
     .comm-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:2rem;flex-wrap:wrap;gap:1rem}
     .comm-title{font-size:1.6rem;font-weight:800;color:#1F2937;margin:0}
@@ -1012,14 +984,13 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 {isRecording && (
                   <span style={{ color:'#FECACA' }}>
                     <i className="fas fa-circle" style={{ animation:'pulse 1s infinite',marginRight:4 }}></i>
-                    Enregistrement {recordingTimer}
+                    Enregistrement {formatDuration(recordingDuration)}
                   </span>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Boutons header avec bouton d'enregistrement amélioré */}
           <div style={{ display:'flex',gap:'.5rem',flexShrink:0 }}>
             {['grid','spotlight','sidebar'].map(l => (
               <button key={l} onClick={() => setCurrentLayout(l)} className="btn-tertiary"
@@ -1032,43 +1003,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 {!isMobile && <span style={{ marginLeft:4 }}>{l.charAt(0).toUpperCase()+l.slice(1)}</span>}
               </button>
             ))}
-
-            {/* BOUTON D'ENREGISTREMENT CORRIGÉ */}
-            <button 
-              onClick={toggleRecording}
-              disabled={isRecordingPermissionDenied}
-              className={isRecording ? 'btn-recording-active' : 'btn-tertiary'}
-              style={{
-                padding: '.5rem .75rem',
-                fontSize: '.75rem',
-                background: isRecording 
-                  ? 'linear-gradient(135deg, #EF4444, #DC2626)'
-                  : 'rgba(255,255,255,.1)',
-                border: isRecording ? 'none' : '1px solid rgba(255,255,255,.2)',
-                color: 'white',
-                position: 'relative',
-                animation: isRecording ? 'recordingPulse 1.5s infinite' : 'none'
-              }}
-              title={isRecording ? 'Arrêter l\'enregistrement' : 'Enregistrer la consultation'}>
-              <i className={`fas fa-${isRecording ? 'stop-circle' : 'circle'}`}></i>
-              {!isMobile && (
-                <span style={{ marginLeft: 4 }}>
-                  {isRecording ? `Arrêter (${recordingTimer})` : 'Enregistrer'}
-                </span>
-              )}
-              {isRecording && (
-                <span style={{
-                  position: 'absolute',
-                  top: -4,
-                  right: -4,
-                  width: 10,
-                  height: 10,
-                  borderRadius: '50%',
-                  background: '#EF4444',
-                  animation: 'pulse 1s infinite'
-                }} />
-              )}
-            </button>
 
             {userRole==='host' && waitingRoomUsers.length>0 && (
               <button onClick={() => setShowWaitingRoomModal(true)} className="btn-warning"
@@ -1212,12 +1146,14 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           )}
         </div>
 
-        {/* ── CONTRÔLES BAS DE PAGE ─────────────────────────────────── */}
+        {/* ── CONTRÔLES BAS DE PAGE ── */}
         <SessionControls
           isAudioEnabled={livekit.isAudioEnabled}
           isVideoEnabled={livekit.isVideoEnabled}
           isScreenSharing={livekit.isScreenSharing}
           isRecording={isRecording}
+          recordingDuration={recordingDuration}
+          formatDuration={formatDuration}
           isMutedAll={isMutedAll}
           isFullscreen={isFullscreen}
           isRaiseHand={isRaiseHand}
@@ -1245,7 +1181,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   // RENDU LOBBY (inchangé)
   // ══════════════════════════════════════════════════════════════════════════
 
-  // Modals
   const CreatorCodeModal = () => {
     if (!createdJoinCode) return null;
     const session = currentSessionRef.current;

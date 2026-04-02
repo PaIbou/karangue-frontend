@@ -1,11 +1,18 @@
-// communication/SessionControls.js - VERSION COMPLÈTE AVEC SALLE D'ATTENTE
+// communication/SessionControls.js - VERSION COMPLÈTE AVEC ENREGISTREMENT
 import React, { useState, useEffect } from 'react';
 
 const SessionControls = ({ 
   isAudioEnabled, 
   isVideoEnabled,
   isScreenSharing,
-  isRecording,
+  isRecording = false,
+  recordingDuration = 0,
+  formatDuration = (s) => {
+    if (!s && s !== 0) return '00:00';
+    const mins = Math.floor(s / 60);
+    const secs = s % 60;
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  },
   isMutedAll,
   isFullscreen,
   isRaiseHand,
@@ -29,7 +36,6 @@ const SessionControls = ({
   waitingRoomCount = 0,
   onOpenWaitingRoom = null
 }) => {
-  // Déterminer si on est sur mobile
   const [isMobile, setIsMobile] = useState(false);
   
   useEffect(() => {
@@ -45,55 +51,28 @@ const SessionControls = ({
     };
   }, []);
 
-  // Styles globaux
   const globalStyles = `
     @keyframes pulse {
-      0%, 100% {
-        opacity: 1;
-        transform: scale(1);
-      }
-      50% {
-        opacity: 0.7;
-        transform: scale(1.1);
-      }
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.7; transform: scale(1.1); }
     }
     
     @keyframes pulse-slow {
-      0%, 100% {
-        opacity: 1;
-      }
-      50% {
-        opacity: 0.5;
-      }
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
     }
     
     @keyframes raiseHand {
-      0% {
-        transform: translateY(0) rotate(0deg);
-      }
-      25% {
-        transform: translateY(-5px) rotate(-5deg);
-      }
-      50% {
-        transform: translateY(-10px) rotate(0deg);
-      }
-      75% {
-        transform: translateY(-5px) rotate(5deg);
-      }
-      100% {
-        transform: translateY(0) rotate(0deg);
-      }
+      0% { transform: translateY(0) rotate(0deg); }
+      25% { transform: translateY(-5px) rotate(-5deg); }
+      50% { transform: translateY(-10px) rotate(0deg); }
+      75% { transform: translateY(-5px) rotate(5deg); }
+      100% { transform: translateY(0) rotate(0deg); }
     }
     
     @keyframes waitingBadge {
-      0%, 100% {
-        transform: scale(1);
-        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
-      }
-      50% {
-        transform: scale(1.05);
-        box-shadow: 0 0 0 8px rgba(245, 158, 11, 0);
-      }
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7); }
+      50% { transform: scale(1.05); box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }
     }
   `;
 
@@ -292,50 +271,70 @@ const SessionControls = ({
           )}
         </button>
 
-        {/* Bouton Enregistrement (optionnel sur mobile) */}
-        {!isMobile && (
-          <button
-            onClick={onToggleRecording}
-            style={{
-              width: '60px',
-              height: '60px',
-              borderRadius: '50%',
-              background: isRecording 
-                ? 'linear-gradient(135deg, #EF4444 0%, #DC2626 100%)'
-                : 'linear-gradient(135deg, #4B5563 0%, #374151 100%)',
-              border: 'none',
-              color: 'white',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              transition: 'all 0.3s ease',
-              boxShadow: isRecording 
-                ? '0 4px 12px rgba(239, 68, 68, 0.4)' 
-                : '0 4px 12px rgba(75, 85, 99, 0.4)'
-            }}
-            title={isRecording ? 'Arrêter l\'enregistrement' : 'Démarrer l\'enregistrement'}
-            onMouseEnter={(e) => {
+        {/* Bouton Enregistrement AVEC TIMER */}
+        <button
+          onClick={onToggleRecording}
+          style={{
+            width: isMobile ? '50px' : '60px',
+            height: isMobile ? '50px' : '60px',
+            borderRadius: '50%',
+            background: isRecording 
+              ? 'linear-gradient(135deg, #EF4444 0%, #DC2626 100%)'
+              : 'linear-gradient(135deg, #4B5563 0%, #374151 100%)',
+            border: 'none',
+            color: 'white',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            transition: 'all 0.3s ease',
+            position: 'relative',
+            boxShadow: isRecording 
+              ? '0 4px 12px rgba(239, 68, 68, 0.4)' 
+              : '0 4px 12px rgba(75, 85, 99, 0.4)'
+          }}
+          title={isRecording ? `Arrêter l'enregistrement (${formatDuration(recordingDuration)})` : 'Enregistrer toute la session (tous participants)'}
+          onMouseEnter={(e) => {
+            if (!isMobile) {
               e.currentTarget.style.transform = 'scale(1.1)';
-              e.currentTarget.style.boxShadow = isRecording 
-                ? '0 6px 20px rgba(239, 68, 68, 0.6)' 
-                : '0 6px 20px rgba(75, 85, 99, 0.6)';
-            }}
-            onMouseLeave={(e) => {
+            }
+          }}
+          onMouseLeave={(e) => {
+            if (!isMobile) {
               e.currentTarget.style.transform = 'scale(1)';
-              e.currentTarget.style.boxShadow = isRecording 
-                ? '0 4px 12px rgba(239, 68, 68, 0.4)' 
-                : '0 4px 12px rgba(75, 85, 99, 0.4)';
-            }}
-          >
-            <i className={`fas fa-${isRecording ? 'stop-circle' : 'circle'}`} style={{ 
-              fontSize: '1.5rem',
-              animation: isRecording ? 'pulse-slow 1s infinite' : 'none'
-            }}></i>
-          </button>
-        )}
+            }
+          }}
+        >
+          <i className={`fas fa-${isRecording ? 'stop-circle' : 'circle'}`} style={{ 
+            fontSize: isMobile ? '1.25rem' : '1.5rem',
+            animation: isRecording ? 'pulse-slow 1s infinite' : 'none'
+          }}></i>
+          
+          {/* Timer overlay */}
+          {isRecording && (
+            <div style={{
+              position: 'absolute',
+              bottom: isMobile ? '-22px' : '-28px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: 'rgba(0,0,0,0.85)',
+              padding: isMobile ? '2px 6px' : '4px 10px',
+              borderRadius: '20px',
+              fontSize: isMobile ? '9px' : '11px',
+              fontWeight: 'bold',
+              color: '#EF4444',
+              whiteSpace: 'nowrap',
+              fontFamily: 'monospace',
+              letterSpacing: '0.5px',
+              border: '1px solid rgba(239, 68, 68, 0.3)',
+              backdropFilter: 'blur(4px)'
+            }}>
+              🔴 {formatDuration(recordingDuration)}
+            </div>
+          )}
+        </button>
 
-        {/* NOUVEAU : Bouton Main levée AMÉLIORÉ */}
+        {/* Bouton Main levée */}
         <button
           onClick={onToggleRaiseHand}
           style={{
@@ -385,7 +384,6 @@ const SessionControls = ({
             }}
           ></i>
           
-          {/* Effet visuel pour la main levée */}
           {isRaiseHand && (
             <>
               <div style={{
@@ -423,7 +421,7 @@ const SessionControls = ({
           )}
         </button>
 
-        {/* NOUVEAU : Bouton Salle d'attente (médecin seulement) */}
+        {/* Bouton Salle d'attente (médecin seulement) */}
         {userRole === 'host' && waitingRoomCount > 0 && onOpenWaitingRoom && !isMobile && (
           <button
             onClick={onOpenWaitingRoom}
@@ -476,43 +474,6 @@ const SessionControls = ({
               {waitingRoomCount}
             </div>
           </button>
-        )}
-
-        {/* Sélecteur qualité vidéo (masqué sur mobile) */}
-        {!isMobile && (
-          <div style={{
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem'
-          }}>
-            <select
-              value={videoQuality}
-              onChange={(e) => onVideoQualityChange && onVideoQualityChange(e.target.value)}
-              style={{
-                padding: '0.75rem 1rem',
-                background: 'rgba(255, 255, 255, 0.1)',
-                border: '1px solid rgba(255, 255, 255, 0.2)',
-                borderRadius: '8px',
-                color: 'white',
-                fontSize: '0.875rem',
-                cursor: 'pointer',
-                backdropFilter: 'blur(10px)',
-                appearance: 'none',
-                backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='white'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`,
-                backgroundRepeat: 'no-repeat',
-                backgroundPosition: 'right 0.75rem center',
-                backgroundSize: '1rem',
-                paddingRight: '2.5rem',
-                minWidth: '120px'
-              }}
-              title="Qualité vidéo"
-            >
-              <option value="high">🎥 Haute qualité</option>
-              <option value="medium">📹 Qualité moyenne</option>
-              <option value="low">📷 Basse qualité</option>
-            </select>
-          </div>
         )}
 
         {/* Séparateur visuel */}
@@ -568,7 +529,7 @@ const SessionControls = ({
           }}></i>
         </button>
 
-        {/* Boutons Mute/Unmute All (pour hôte, masqué sur mobile) */}
+        {/* Boutons Mute/Unmute All (pour hôte) */}
         {isInRoom && participantCount > 1 && !isMobile && userRole === 'host' && (
           <>
             {isMutedAll ? (
@@ -679,7 +640,7 @@ const SessionControls = ({
         </button>
       </div>
 
-      {/* Indicateur de statut et métriques (masqué sur mobile) */}
+      {/* Indicateur de statut desktop */}
       {!isMobile && (
         <div style={{
           marginTop: '1rem',
@@ -689,7 +650,6 @@ const SessionControls = ({
           gap: '1rem',
           flexWrap: 'wrap'
         }}>
-          {/* Indicateur de rôle */}
           <div style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -716,7 +676,6 @@ const SessionControls = ({
             </span>
           </div>
           
-          {/* Indicateur de connexion */}
           <div style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -753,7 +712,6 @@ const SessionControls = ({
             </span>
           </div>
           
-          {/* Nombre de participants */}
           <div style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -776,58 +734,6 @@ const SessionControls = ({
             </span>
           </div>
           
-          {/* Indicateur de présentateur */}
-          {presenterId && (
-            <div style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              background: 'rgba(245, 158, 11, 0.1)',
-              border: '1px solid rgba(245, 158, 11, 0.3)',
-              borderRadius: '20px',
-              padding: '0.5rem 1rem'
-            }}>
-              <i className="fas fa-desktop" style={{
-                fontSize: '0.75rem',
-                color: '#F59E0B'
-              }}></i>
-              <span style={{
-                color: '#F59E0B',
-                fontSize: '0.75rem',
-                fontWeight: '600'
-              }}>
-                Présentation active
-              </span>
-            </div>
-          )}
-          
-          {/* Indicateur de parole active */}
-          {activeSpeaker && (
-            <div style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              background: 'rgba(59, 130, 246, 0.1)',
-              border: '1px solid rgba(59, 130, 246, 0.3)',
-              borderRadius: '20px',
-              padding: '0.5rem 1rem',
-              animation: 'pulse-slow 2s infinite'
-            }}>
-              <i className="fas fa-volume-up" style={{
-                fontSize: '0.75rem',
-                color: '#3B82F6'
-              }}></i>
-              <span style={{
-                color: '#3B82F6',
-                fontSize: '0.75rem',
-                fontWeight: '600'
-              }}>
-                Quelqu'un parle
-              </span>
-            </div>
-          )}
-          
-          {/* Indicateur d'enregistrement */}
           {isRecording && (
             <div style={{
               display: 'inline-flex',
@@ -848,60 +754,7 @@ const SessionControls = ({
                 fontSize: '0.75rem',
                 fontWeight: '600'
               }}>
-                Enregistrement en cours
-              </span>
-            </div>
-          )}
-          
-          {/* Indicateur de main levée (pour le médecin) */}
-          {userRole === 'host' && (
-            <div style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              background: 'rgba(139, 92, 246, 0.1)',
-              border: '1px solid rgba(139, 92, 246, 0.3)',
-              borderRadius: '20px',
-              padding: '0.5rem 1rem'
-            }}>
-              <i className="fas fa-hand-paper" style={{
-                fontSize: '0.75rem',
-                color: '#8B5CF6'
-              }}></i>
-              <span style={{
-                color: '#8B5CF6',
-                fontSize: '0.75rem',
-                fontWeight: '600'
-              }}>
-                Main levée: {isRaiseHand ? 'Oui' : 'Non'}
-              </span>
-            </div>
-          )}
-          
-          {/* Indicateur de salle d'attente */}
-          {userRole === 'host' && waitingRoomCount > 0 && (
-            <div style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              background: 'rgba(245, 158, 11, 0.1)',
-              border: '1px solid rgba(245, 158, 11, 0.3)',
-              borderRadius: '20px',
-              padding: '0.5rem 1rem',
-              animation: waitingRoomCount > 0 ? 'pulse-slow 2s infinite' : 'none',
-              cursor: 'pointer',
-              onClick: onOpenWaitingRoom
-            }}>
-              <i className="fas fa-user-clock" style={{
-                fontSize: '0.75rem',
-                color: '#F59E0B'
-              }}></i>
-              <span style={{
-                color: '#F59E0B',
-                fontSize: '0.75rem',
-                fontWeight: '600'
-              }}>
-                {waitingRoomCount} en attente
+                Enregistrement {formatDuration(recordingDuration)}
               </span>
             </div>
           )}
@@ -918,7 +771,6 @@ const SessionControls = ({
           gap: '0.5rem',
           flexWrap: 'wrap'
         }}>
-          {/* Indicateur de statut mobile */}
           <div style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -944,44 +796,6 @@ const SessionControls = ({
             </span>
           </div>
           
-          {/* Indicateur de connexion mobile */}
-          <div style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.25rem',
-            background: connectionQuality === 'good' 
-              ? 'rgba(16, 185, 129, 0.1)' 
-              : connectionQuality === 'fair'
-              ? 'rgba(245, 158, 11, 0.1)'
-              : 'rgba(239, 68, 68, 0.1)',
-            border: connectionQuality === 'good'
-              ? '1px solid rgba(16, 185, 129, 0.3)'
-              : connectionQuality === 'fair'
-              ? '1px solid rgba(245, 158, 11, 0.3)'
-              : '1px solid rgba(239, 68, 68, 0.3)',
-            borderRadius: '12px',
-            padding: '0.25rem 0.5rem'
-          }}>
-            <i className={`fas ${
-              connectionQuality === 'good' ? 'fa-wifi' :
-              connectionQuality === 'fair' ? 'fa-signal' : 'fa-exclamation-triangle'
-            }`} style={{
-              fontSize: '0.5rem',
-              color: connectionQuality === 'good' ? '#10B981' :
-                     connectionQuality === 'fair' ? '#F59E0B' : '#EF4444'
-            }}></i>
-            <span style={{
-              color: connectionQuality === 'good' ? '#10B981' :
-                     connectionQuality === 'fair' ? '#F59E0B' : '#EF4444',
-              fontSize: '0.5rem',
-              fontWeight: '600'
-            }}>
-              {connectionQuality === 'good' ? 'Bonne' :
-               connectionQuality === 'fair' ? 'Moyenne' : 'Faible'}
-            </span>
-          </div>
-          
-          {/* Participants mobile */}
           <div style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -1004,7 +818,31 @@ const SessionControls = ({
             </span>
           </div>
           
-          {/* Indicateur de main levée mobile */}
+          {isRecording && (
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+              background: 'rgba(239, 68, 68, 0.1)',
+              border: '1px solid rgba(239, 68, 68, 0.3)',
+              borderRadius: '12px',
+              padding: '0.25rem 0.5rem',
+              animation: 'pulse-slow 1s infinite'
+            }}>
+              <i className="fas fa-circle" style={{
+                fontSize: '0.4rem',
+                color: '#EF4444'
+              }}></i>
+              <span style={{
+                color: '#EF4444',
+                fontSize: '0.5rem',
+                fontWeight: '600'
+              }}>
+                {formatDuration(recordingDuration)}
+              </span>
+            </div>
+          )}
+          
           {isRaiseHand && (
             <div style={{
               display: 'inline-flex',
@@ -1026,37 +864,6 @@ const SessionControls = ({
                 fontWeight: '600'
               }}>
                 Main levée
-              </span>
-            </div>
-          )}
-          
-          {/* Salle d'attente mobile (médecin seulement) */}
-          {userRole === 'host' && waitingRoomCount > 0 && onOpenWaitingRoom && (
-            <div 
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.25rem',
-                background: 'rgba(245, 158, 11, 0.1)',
-                border: '1px solid rgba(245, 158, 11, 0.3)',
-                borderRadius: '12px',
-                padding: '0.25rem 0.5rem',
-                animation: 'pulse-slow 2s infinite',
-                cursor: 'pointer'
-              }}
-              onClick={onOpenWaitingRoom}
-              title={`${waitingRoomCount} patient(s) en attente`}
-            >
-              <i className="fas fa-user-clock" style={{
-                fontSize: '0.5rem',
-                color: '#F59E0B'
-              }}></i>
-              <span style={{
-                color: '#F59E0B',
-                fontSize: '0.5rem',
-                fontWeight: '600'
-              }}>
-                {waitingRoomCount}
               </span>
             </div>
           )}

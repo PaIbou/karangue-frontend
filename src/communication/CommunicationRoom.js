@@ -1,7 +1,7 @@
 // communication/CommunicationRoom.js
 // ════════════════════════════════════════════════════════════════════════════
 // VERSION UNIFIÉE — LIVEKIT SFU POUR TOUS LES TYPES DE SESSION
-// AVEC ENREGISTREMENT SCREEN CAPTURE ET NOTIFICATIONS PUBLIQUES
+// AVEC SYNCHRONISATION DES BADGES VISUELS (MICRO COUPÉ, MAIN LEVÉE)
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -33,7 +33,7 @@ const ROOM_OPTIONS = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// COMPOSANT VIDEO LIVEKIT (AVEC TOUTES LES PROPS NÉCESSAIRES)
+// COMPOSANT VIDEO LIVEKIT
 // ─────────────────────────────────────────────────────────────────────────────
 const LiveKitVideo = ({ participant, style = {} }) => (
   <ParticipantVideo
@@ -332,6 +332,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const [isRaiseHand,          setIsRaiseHand]          = useState(false);
   const [currentLayout,        setCurrentLayout]        = useState('grid');
 
+  // ── État pour les informations des participants (SYNCHRONISATION DES BADGES)
+  const [participantsInfo, setParticipantsInfo] = useState({});
+
   // ── États pour l'enregistrement ───────────────────────────────────────────
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
@@ -438,12 +441,13 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setSelectedSession(null);
       currentSessionRef.current = null;
       setChatMessages([]);
+      setParticipantsInfo({}); // Nettoyer les infos participants
       showMessage('Déconnecté de la session', 'info');
     },
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  // NOTIFICATIONS SYSTEME (TOUTES PUBLIQUES)
+  // NOTIFICATIONS SYSTEME AVEC SYNCHRONISATION DES BADGES VISUELS
   // ══════════════════════════════════════════════════════════════════════════
 
   const currentUserId = user?._id?.toString() || user?.id?.toString();
@@ -451,7 +455,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   /**
    * Envoyer une notification système (PUBLIQUE par défaut)
    */
-  const sendSystemNotification = useCallback((message, type = 'info') => {
+  const sendSystemNotification = useCallback((message, type = 'info', metadata = {}) => {
     const systemMsg = {
       id: `system-${Date.now()}-${Math.random()}`,
       type: 'system',
@@ -461,6 +465,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       isPrivate: false,
       targetUserId: null,
       senderId: currentUserId,
+      ...metadata
     };
     
     setChatMessages(prev => [...prev, systemMsg]);
@@ -468,11 +473,32 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [livekit, currentUserId]);
 
   /**
-   * Notifier une levée de main - PUBLIC
+   * Notifier une levée de main - PUBLIC + SYNCHRONISATION BADGE
    */
-  const notifyHandRaised = useCallback((userName) => {
-    sendSystemNotification(`✋ ${userName} a levé la main`, 'info');
+  const notifyHandRaised = useCallback((userId, userName) => {
+    // Message système
+    const systemMsg = {
+      id: `system-${Date.now()}-${Math.random()}`,
+      type: 'system',
+      message: `✋ ${userName} a levé la main`,
+      timestamp: new Date().toISOString(),
+      notificationType: 'hand_raised',
+      targetUserId: userId,
+      isPrivate: false,
+      senderId: currentUserId,
+      isHandRaised: true
+    };
     
+    setChatMessages(prev => [...prev, systemMsg]);
+    livekit.sendData(systemMsg);
+    
+    // ✅ Mise à jour locale immédiate du badge main levée
+    setParticipantsInfo(prev => ({
+      ...prev,
+      [userId]: { ...prev[userId], isHandRaised: true }
+    }));
+    
+    // Son pour l'hôte
     if (userRole === 'host') {
       try {
         const audio = new Audio('/sounds/hand-raise.mp3');
@@ -480,24 +506,63 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         audio.play().catch(() => {});
       } catch(e) {}
     }
-  }, [sendSystemNotification, userRole]);
+  }, [livekit, currentUserId, userRole]);
 
   /**
-   * Notifier une main baissée - PUBLIC
+   * Notifier une main baissée - PUBLIC + SYNCHRONISATION BADGE
    */
-  const notifyHandLowered = useCallback((userName) => {
-    sendSystemNotification(`✋ ${userName} a baissé la main`, 'info');
-  }, [sendSystemNotification]);
+  const notifyHandLowered = useCallback((userId, userName) => {
+    const systemMsg = {
+      id: `system-${Date.now()}-${Math.random()}`,
+      type: 'system',
+      message: `✋ ${userName} a baissé la main`,
+      timestamp: new Date().toISOString(),
+      notificationType: 'hand_lowered',
+      targetUserId: userId,
+      isPrivate: false,
+      senderId: currentUserId,
+      isHandRaised: false
+    };
+    
+    setChatMessages(prev => [...prev, systemMsg]);
+    livekit.sendData(systemMsg);
+    
+    // ✅ Mise à jour locale immédiate
+    setParticipantsInfo(prev => ({
+      ...prev,
+      [userId]: { ...prev[userId], isHandRaised: false }
+    }));
+  }, [livekit, currentUserId]);
 
   /**
-   * Notifier un micro désactivé/activé - PUBLIC
+   * Notifier un micro désactivé/activé - PUBLIC + SYNCHRONISATION BADGE
    */
-  const notifyMicrophoneToggled = useCallback((userName, isEnabled) => {
+  const notifyMicrophoneToggled = useCallback((userId, userName, isEnabled) => {
     const message = isEnabled 
       ? `🎤 ${userName} a activé son micro` 
       : `🔇 ${userName} a désactivé son micro`;
-    sendSystemNotification(message, 'info');
-  }, [sendSystemNotification]);
+    
+    const systemMsg = {
+      id: `system-${Date.now()}-${Math.random()}`,
+      type: 'system',
+      message: message,
+      timestamp: new Date().toISOString(),
+      notificationType: 'microphone_toggled',
+      targetUserId: userId,
+      isEnabled: isEnabled,
+      isPrivate: false,
+      senderId: currentUserId,
+    };
+    
+    setChatMessages(prev => [...prev, systemMsg]);
+    livekit.sendData(systemMsg);
+    
+    // ✅ Mise à jour locale immédiate du badge micro
+    setParticipantsInfo(prev => ({
+      ...prev,
+      [userId]: { ...prev[userId], isAudioEnabled: isEnabled }
+    }));
+  }, [livekit, currentUserId]);
 
   /**
    * Notifier le démarrage de l'enregistrement - PUBLIC
@@ -526,18 +591,39 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   /**
    * Notifier un participant qui rejoint - PUBLIC
    */
-  const notifyParticipantJoined = useCallback((userName) => {
+  const notifyParticipantJoined = useCallback((userId, userName) => {
+    // Initialiser les infos du participant
+    setParticipantsInfo(prev => ({
+      ...prev,
+      [userId]: { 
+        userName: userName,
+        isHandRaised: false,
+        isAudioEnabled: true,
+        isVideoEnabled: true,
+        isScreenSharing: false,
+        connectionQuality: 'good',
+        role: 'participant'
+      }
+    }));
+    
     sendSystemNotification(`👤 ${userName} a rejoint la session`, 'success');
   }, [sendSystemNotification]);
 
   /**
    * Notifier un participant qui quitte - PUBLIC
    */
-  const notifyParticipantLeft = useCallback((userName) => {
+  const notifyParticipantLeft = useCallback((userId, userName) => {
+    // Supprimer les infos du participant
+    setParticipantsInfo(prev => {
+      const newInfo = { ...prev };
+      delete newInfo[userId];
+      return newInfo;
+    });
+    
     sendSystemNotification(`👋 ${userName} a quitté la session`, 'info');
   }, [sendSystemNotification]);
 
-  // ── Surveillance des arrivées/départs de participants ─────────────────────
+  // ── Surveillance des arrivées/départs de participants avec synchronisation ──
   useEffect(() => {
     if (!isInRoom) return;
     
@@ -547,14 +633,28 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       livekit.participants.forEach(participant => {
         if (!notifiedParticipantsRef.current.has(participant.id) && !participant.isLocal) {
           notifiedParticipantsRef.current.add(participant.id);
-          notifyParticipantJoined(participant.name);
+          notifyParticipantJoined(participant.id, participant.name);
+          
+          // Récupérer l'état existant depuis participantsInfo
+          const existingInfo = participantsInfo[participant.id];
+          if (existingInfo) {
+            // Si on a déjà des infos (ex: main levée reçue avant l'arrivée), les appliquer
+            setParticipantsInfo(prev => ({
+              ...prev,
+              [participant.id]: {
+                ...prev[participant.id],
+                isHandRaised: existingInfo.isHandRaised || false,
+                isAudioEnabled: existingInfo.isAudioEnabled ?? true
+              }
+            }));
+          }
         }
       });
       
       previousParticipantsRef.current.forEach(participantId => {
         const participant = livekit.participants.find(p => p.id === participantId);
         if (!currentIds.has(participantId) && participant && !participant.isLocal) {
-          notifyParticipantLeft(participant.name);
+          notifyParticipantLeft(participantId, participant.name);
           notifiedParticipantsRef.current.delete(participantId);
         }
       });
@@ -565,11 +665,14 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     
     const interval = setInterval(checkParticipants, 2000);
     return () => clearInterval(interval);
-  }, [isInRoom, livekit.participants, notifyParticipantJoined, notifyParticipantLeft]);
+  }, [isInRoom, livekit.participants, participantsInfo, notifyParticipantJoined, notifyParticipantLeft]);
 
-  // ── Réception des messages DataChannel (PUBLIC) ───────────────────────────
+  // ══════════════════════════════════════════════════════════════════════════
+  // RÉCEPTION DES MESSAGES DATACHANNEL AVEC SYNCHRONISATION DES BADGES
+  // ══════════════════════════════════════════════════════════════════════════
   useEffect(() => {
     livekit.onDataRef.current = (data) => {
+      // Message chat classique
       if (data.type === 'chat') {
         setChatMessages(prev => {
           if (prev.some(m => m.id === data.id)) return prev;
@@ -577,14 +680,47 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         });
       }
       
+      // Notification système
       if (data.type === 'system') {
         setChatMessages(prev => {
           if (prev.some(m => m.id === data.id)) return prev;
-          if (data.senderId === currentUserId) {
-            return prev;
-          }
+          if (data.senderId === currentUserId) return prev;
           return [...prev, data];
         });
+        
+        // ✅ SYNCHRONISATION DES BADGES VISUELS
+        // Synchronisation main levée
+        if (data.notificationType === 'hand_raised' && data.targetUserId) {
+          setParticipantsInfo(prev => ({
+            ...prev,
+            [data.targetUserId]: { 
+              ...prev[data.targetUserId], 
+              isHandRaised: true 
+            }
+          }));
+        }
+        
+        // Synchronisation main baissée
+        if (data.notificationType === 'hand_lowered' && data.targetUserId) {
+          setParticipantsInfo(prev => ({
+            ...prev,
+            [data.targetUserId]: { 
+              ...prev[data.targetUserId], 
+              isHandRaised: false 
+            }
+          }));
+        }
+        
+        // Synchronisation micro (activé/désactivé)
+        if (data.notificationType === 'microphone_toggled' && data.targetUserId) {
+          setParticipantsInfo(prev => ({
+            ...prev,
+            [data.targetUserId]: { 
+              ...prev[data.targetUserId], 
+              isAudioEnabled: data.isEnabled 
+            }
+          }));
+        }
       }
     };
   }, [livekit.onDataRef, currentUserId]);
@@ -672,6 +808,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       currentSessionRef.current = session;
       setSelectedSession(session);
       setChatMessages([]);
+      setParticipantsInfo({}); // Reset participants info
       setLivekitToken(res.data.token);
       setIsInRoom(true);
       
@@ -717,6 +854,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setSelectedSession(null);
       currentSessionRef.current = null;
       setChatMessages([]);
+      setParticipantsInfo({});
     }
   }, [isRecording]);
 
@@ -906,16 +1044,16 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [isRecording, selectedSession, user, notifyRecordingStart, notifyRecordingStop, showMessage]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // WRAPPERS DES CONTROLES AVEC NOTIFICATIONS PUBLIQUES
+  // WRAPPERS DES CONTROLES AVEC SYNCHRONISATION DES BADGES
   // ══════════════════════════════════════════════════════════════════════════
 
   const handleToggleAudio = useCallback(async () => {
     const newState = await livekit.toggleAudio();
+    const userId = user?._id?.toString() || user?.id?.toString();
     const userName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Un participant';
-    notifyMicrophoneToggled(userName, newState);
+    notifyMicrophoneToggled(userId, userName, newState);
   }, [livekit.toggleAudio, user, notifyMicrophoneToggled]);
 
-  // Pas de notification pour la caméra (factuel)
   const handleToggleVideo = useCallback(async () => {
     await livekit.toggleVideo();
   }, [livekit.toggleVideo]);
@@ -923,11 +1061,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const handleToggleRaiseHand = useCallback(() => {
     const newState = !isRaiseHand;
     setIsRaiseHand(newState);
+    const userId = user?._id?.toString() || user?.id?.toString();
     const userName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Un participant';
     if (newState) {
-      notifyHandRaised(userName);
+      notifyHandRaised(userId, userName);
     } else {
-      notifyHandLowered(userName);
+      notifyHandLowered(userId, userName);
     }
   }, [isRaiseHand, user, notifyHandRaised, notifyHandLowered]);
 
@@ -943,22 +1082,36 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     showMessage('Tous les micros ont été réactivés', 'info');
   }, [sendSystemNotification, showMessage]);
 
-  // ── renderParticipant ─────────────────────────────────────────────────────
-  const renderParticipant = useCallback((participant, style = {}) => (
-    <LiveKitVideo
-      key={participant.id}
-      participant={participant}
-      style={style}
-    />
-  ), []);
+  // ── renderParticipant avec les badges synchronisés ────────────────────────
+  const renderParticipant = useCallback((participant, style = {}) => {
+    // Fusionner les informations du participant avec participantsInfo
+    const syncedInfo = participantsInfo[participant.id] || {};
+    
+    const enrichedParticipant = {
+      ...participant,
+      isHandRaised: syncedInfo.isHandRaised ?? participant.isHandRaised ?? false,
+      isAudioEnabled: syncedInfo.isAudioEnabled ?? participant.isAudioEnabled ?? true,
+    };
+    
+    return (
+      <LiveKitVideo
+        key={enrichedParticipant.id}
+        participant={enrichedParticipant}
+        style={style}
+      />
+    );
+  }, [participantsInfo]);
 
   // ── Participants avec activeSpeaker synchronisé ───────────────────────────
   const participantsWithSpeaker = useMemo(() =>
     livekit.participants.map(p => ({
       ...p,
       isSpeaking: p.id === livekit.activeSpeaker,
+      // Fusion avec participantsInfo pour les badges
+      isHandRaised: participantsInfo[p.id]?.isHandRaised ?? p.isHandRaised ?? false,
+      isAudioEnabled: participantsInfo[p.id]?.isAudioEnabled ?? p.isAudioEnabled ?? true,
     }))
-  , [livekit.participants, livekit.activeSpeaker]);
+  , [livekit.participants, livekit.activeSpeaker, participantsInfo]);
 
   const localParticipantWithSpeaker = useMemo(() => {
     if (!livekit.localParticipant) return null;
@@ -966,8 +1119,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       ...livekit.localParticipant,
       isHandRaised: isRaiseHand,
       isSpeaking: livekit.activeSpeaker === livekit.localParticipant?.id,
+      // Pour le local, on utilise l'état local
+      isAudioEnabled: livekit.isAudioEnabled,
     };
-  }, [livekit.localParticipant, livekit.activeSpeaker, isRaiseHand]);
+  }, [livekit.localParticipant, livekit.activeSpeaker, isRaiseHand, livekit.isAudioEnabled]);
 
   const participantCount = participantsWithSpeaker.length + (localParticipantWithSpeaker ? 1 : 0);
 

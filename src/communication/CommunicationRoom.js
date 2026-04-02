@@ -1,7 +1,7 @@
 // communication/CommunicationRoom.js
 // ════════════════════════════════════════════════════════════════════════════
 // VERSION UNIFIÉE — LIVEKIT SFU POUR TOUS LES TYPES DE SESSION
-// AVEC SYNCHRONISATION DES BADGES VISUELS (MICRO COUPÉ, MAIN LEVÉE)
+// AVEC SYNCHRONISATION DES BADGES VISUELS + GESTION MULTI-MÉDECINS
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -47,6 +47,7 @@ const LiveKitVideo = ({ participant, style = {} }) => (
     isSpeaking={participant.isSpeaking}
     isHandRaised={participant.isHandRaised}
     connectionQuality={participant.connectionQuality}
+    role={participant.role}
     style={style}
   />
 );
@@ -54,7 +55,7 @@ const LiveKitVideo = ({ participant, style = {} }) => (
 // ─────────────────────────────────────────────────────────────────────────────
 // HOOK useLiveKitRoom
 // ─────────────────────────────────────────────────────────────────────────────
-const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage }) => {
+const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage, onRoomRef }) => {
   const roomRef          = useRef(null);
   const [participants,   setParticipants]   = useState([]);
   const [localParticipant, setLocalParticipant] = useState(null);
@@ -63,6 +64,13 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
   const [isVideoEnabled, setIsVideoEnabled] = useState(true);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [connectionQuality, setConnectionQuality] = useState('good');
+
+  // Exposer roomRef au parent
+  useEffect(() => {
+    if (onRoomRef) {
+      onRoomRef(roomRef);
+    }
+  }, [onRoomRef]);
 
   const buildRemoteParticipant = useCallback((p) => {
     let videoTrack = null;
@@ -90,6 +98,7 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
       connectionQuality: p.connectionQuality || 'good',
       isSpeaking:       false,
       isHandRaised:     false,
+      role:             'participant',
       _livekitRef:      p,
     };
   }, []);
@@ -125,6 +134,7 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
       connectionQuality: lp.connectionQuality || 'good',
       isSpeaking:       false,
       isHandRaised:     false,
+      role:             'host',
     });
   }, []);
 
@@ -287,6 +297,7 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
     toggleScreenShare,
     sendData,
     onDataRef,
+    roomRef,
   };
 };
 
@@ -334,6 +345,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
   // ── État pour les informations des participants (SYNCHRONISATION DES BADGES)
   const [participantsInfo, setParticipantsInfo] = useState({});
+  
+  // ── État pour suivre les médecins présents (gestion multi-médecins)
+  const [doctorsInRoom, setDoctorsInRoom] = useState(new Set());
+
+  // ── Référence à la room LiveKit
+  const livekitRoomRef = useRef(null);
 
   // ── États pour l'enregistrement ───────────────────────────────────────────
   const [isRecording, setIsRecording] = useState(false);
@@ -435,13 +452,15 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     serverUrl: LIVEKIT_URL,
     enabled:   isInRoom && !!livekitToken,
     showMessage,
+    onRoomRef: (ref) => { livekitRoomRef.current = ref?.current; },
     onDisconnected: () => {
       setLivekitToken(null);
       setIsInRoom(false);
       setSelectedSession(null);
       currentSessionRef.current = null;
       setChatMessages([]);
-      setParticipantsInfo({}); // Nettoyer les infos participants
+      setParticipantsInfo({});
+      setDoctorsInRoom(new Set());
       showMessage('Déconnecté de la session', 'info');
     },
   });
@@ -451,6 +470,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   // ══════════════════════════════════════════════════════════════════════════
 
   const currentUserId = user?._id?.toString() || user?.id?.toString();
+  const currentUserType = user?.userType;
 
   /**
    * Envoyer une notification système (PUBLIQUE par défaut)
@@ -476,7 +496,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
    * Notifier une levée de main - PUBLIC + SYNCHRONISATION BADGE
    */
   const notifyHandRaised = useCallback((userId, userName) => {
-    // Message système
     const systemMsg = {
       id: `system-${Date.now()}-${Math.random()}`,
       type: 'system',
@@ -492,13 +511,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     setChatMessages(prev => [...prev, systemMsg]);
     livekit.sendData(systemMsg);
     
-    // ✅ Mise à jour locale immédiate du badge main levée
     setParticipantsInfo(prev => ({
       ...prev,
       [userId]: { ...prev[userId], isHandRaised: true }
     }));
     
-    // Son pour l'hôte
     if (userRole === 'host') {
       try {
         const audio = new Audio('/sounds/hand-raise.mp3');
@@ -527,7 +544,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     setChatMessages(prev => [...prev, systemMsg]);
     livekit.sendData(systemMsg);
     
-    // ✅ Mise à jour locale immédiate
     setParticipantsInfo(prev => ({
       ...prev,
       [userId]: { ...prev[userId], isHandRaised: false }
@@ -557,7 +573,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     setChatMessages(prev => [...prev, systemMsg]);
     livekit.sendData(systemMsg);
     
-    // ✅ Mise à jour locale immédiate du badge micro
     setParticipantsInfo(prev => ({
       ...prev,
       [userId]: { ...prev[userId], isAudioEnabled: isEnabled }
@@ -591,8 +606,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   /**
    * Notifier un participant qui rejoint - PUBLIC
    */
-  const notifyParticipantJoined = useCallback((userId, userName) => {
-    // Initialiser les infos du participant
+  const notifyParticipantJoined = useCallback((userId, userName, userTypeParticipant = 'patient') => {
     setParticipantsInfo(prev => ({
       ...prev,
       [userId]: { 
@@ -602,7 +616,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         isVideoEnabled: true,
         isScreenSharing: false,
         connectionQuality: 'good',
-        role: 'participant'
+        role: userTypeParticipant === 'medecin' ? 'host' : 'participant',
+        userType: userTypeParticipant
       }
     }));
     
@@ -613,7 +628,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
    * Notifier un participant qui quitte - PUBLIC
    */
   const notifyParticipantLeft = useCallback((userId, userName) => {
-    // Supprimer les infos du participant
     setParticipantsInfo(prev => {
       const newInfo = { ...prev };
       delete newInfo[userId];
@@ -623,7 +637,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     sendSystemNotification(`👋 ${userName} a quitté la session`, 'info');
   }, [sendSystemNotification]);
 
-  // ── Surveillance des arrivées/départs de participants avec synchronisation ──
+  // ── Surveillance des arrivées/départs de participants ─────────────────────
   useEffect(() => {
     if (!isInRoom) return;
     
@@ -633,21 +647,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       livekit.participants.forEach(participant => {
         if (!notifiedParticipantsRef.current.has(participant.id) && !participant.isLocal) {
           notifiedParticipantsRef.current.add(participant.id);
-          notifyParticipantJoined(participant.id, participant.name);
-          
-          // Récupérer l'état existant depuis participantsInfo
-          const existingInfo = participantsInfo[participant.id];
-          if (existingInfo) {
-            // Si on a déjà des infos (ex: main levée reçue avant l'arrivée), les appliquer
-            setParticipantsInfo(prev => ({
-              ...prev,
-              [participant.id]: {
-                ...prev[participant.id],
-                isHandRaised: existingInfo.isHandRaised || false,
-                isAudioEnabled: existingInfo.isAudioEnabled ?? true
-              }
-            }));
-          }
+          // Par défaut, on considère que c'est un patient, sauf si le nom indique médecin
+          const userTypeDetected = participant.name?.toLowerCase().includes('medecin') || 
+                                   participant.name?.toLowerCase().includes('doctor') ? 'medecin' : 'patient';
+          notifyParticipantJoined(participant.id, participant.name, userTypeDetected);
         }
       });
       
@@ -665,10 +668,205 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     
     const interval = setInterval(checkParticipants, 2000);
     return () => clearInterval(interval);
-  }, [isInRoom, livekit.participants, participantsInfo, notifyParticipantJoined, notifyParticipantLeft]);
+  }, [isInRoom, livekit.participants, notifyParticipantJoined, notifyParticipantLeft]);
+
+  // ── Mise à jour de la liste des médecins présents ─────────────────────────
+  useEffect(() => {
+    const doctors = new Set();
+    Object.entries(participantsInfo).forEach(([id, info]) => {
+      if (info.userType === 'medecin' || info.role === 'host') {
+        doctors.add(id);
+      }
+    });
+    setDoctorsInRoom(doctors);
+  }, [participantsInfo]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RÉCEPTION DES MESSAGES DATACHANNEL AVEC SYNCHRONISATION DES BADGES
+  // GESTION DES COMMANDES DE MUTE DISTANT (MULTI-MÉDECINS)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Vérifier si l'utilisateur actuel peut muter un participant
+   * Règles:
+   * - Un médecin ne peut pas muter un autre médecin
+   * - Le médecin qui a créé la session a la priorité
+   * - Sinon, le premier médecin arrivé a la priorité
+   */
+  const canMuteParticipant = useCallback((targetParticipantId) => {
+    // Si la cible est "all", vérifier si on peut muter globalement
+    if (targetParticipantId === 'all') {
+      const sessionCreatorId = selectedSession?.creator?._id?.toString() || selectedSession?.creatorId;
+      const currentUserIdStr = currentUserId;
+      
+      // Le créateur de la session a toujours la priorité pour mute all
+      if (sessionCreatorId === currentUserIdStr) {
+        return true;
+      }
+      
+      // Si le créateur n'est pas présent, le premier médecin présent a la priorité
+      const doctorsArray = Array.from(doctorsInRoom);
+      if (doctorsArray.length > 0 && doctorsArray[0] === currentUserIdStr) {
+        return true;
+      }
+      
+      return false;
+    }
+    
+    // Un médecin ne mute pas un autre médecin
+    const targetInfo = participantsInfo[targetParticipantId];
+    if (targetInfo?.userType === 'medecin' || targetInfo?.role === 'host') {
+      return false;
+    }
+    
+    // Si l'utilisateur actuel n'est pas médecin, il ne peut pas muter
+    if (currentUserType !== 'medecin') {
+      return false;
+    }
+    
+    return true;
+  }, [participantsInfo, selectedSession, currentUserId, currentUserType, doctorsInRoom]);
+
+  /**
+   * Muter le micro d'un participant distant
+   */
+  const muteRemoteParticipant = useCallback(async (participantId, shouldMute = true) => {
+    if (!canMuteParticipant(participantId)) {
+      showMessage('Vous n\'avez pas les droits pour muter ce participant', 'warning');
+      return false;
+    }
+    
+    const muteCommand = {
+      type: 'system',
+      notificationType: 'remote_mute_command',
+      targetUserId: participantId,
+      shouldMute: shouldMute,
+      senderId: currentUserId,
+      senderRole: currentUserType,
+      timestamp: Date.now(),
+      commandId: `mute-${Date.now()}-${Math.random()}`
+    };
+    
+    livekit.sendData(muteCommand);
+    
+    setParticipantsInfo(prev => ({
+      ...prev,
+      [participantId]: { 
+        ...prev[participantId], 
+        isAudioEnabled: !shouldMute 
+      }
+    }));
+    
+    showMessage(shouldMute ? `Micro coupé pour le participant` : `Micro réactivé pour le participant`, 'info');
+    return true;
+  }, [livekit, currentUserId, currentUserType, canMuteParticipant, showMessage]);
+
+  /**
+   * Muter TOUS les participants (sauf les médecins)
+   */
+  const muteAllRemoteParticipants = useCallback(async () => {
+    if (!canMuteParticipant('all')) {
+      showMessage('Seul le médecin principal peut couper tous les micros', 'warning');
+      return;
+    }
+    
+    const participantsToMute = livekit.participants.filter(p => {
+      const participantInfo = participantsInfo[p.id];
+      // Ne pas muter les médecins
+      if (participantInfo?.userType === 'medecin' || participantInfo?.role === 'host') {
+        return false;
+      }
+      // Ne pas muter si déjà muté
+      if (participantInfo?.isAudioEnabled === false) {
+        return false;
+      }
+      return true;
+    });
+    
+    if (participantsToMute.length === 0) {
+      showMessage('Aucun participant à muter', 'info');
+      return;
+    }
+    
+    // Envoyer des commandes de mute à chaque participant
+    participantsToMute.forEach(p => {
+      const muteCommand = {
+        type: 'system',
+        notificationType: 'remote_mute_command',
+        targetUserId: p.id,
+        shouldMute: true,
+        senderId: currentUserId,
+        senderRole: currentUserType,
+        timestamp: Date.now(),
+        commandId: `mute-all-${Date.now()}-${p.id}`
+      };
+      livekit.sendData(muteCommand);
+    });
+    
+    // Mettre à jour localement
+    setParticipantsInfo(prev => {
+      const newInfo = { ...prev };
+      participantsToMute.forEach(p => {
+        newInfo[p.id] = { ...newInfo[p.id], isAudioEnabled: false };
+      });
+      return newInfo;
+    });
+    
+    setIsMutedAll(true);
+    sendSystemNotification(`🔇 ${user?.firstname || 'Le médecin'} a coupé tous les micros`, 'warning');
+    showMessage(`${participantsToMute.length} participant(s) ont été coupés`, 'success');
+  }, [livekit.participants, participantsInfo, currentUserId, currentUserType, user, canMuteParticipant, sendSystemNotification, showMessage]);
+
+  /**
+   * Démuter TOUS les participants
+   */
+  const unmuteAllRemoteParticipants = useCallback(async () => {
+    if (!canMuteParticipant('all')) {
+      showMessage('Seul le médecin principal peut réactiver tous les micros', 'warning');
+      return;
+    }
+    
+    const participantsToUnmute = livekit.participants.filter(p => {
+      const participantInfo = participantsInfo[p.id];
+      if (participantInfo?.isAudioEnabled === false && participantInfo?.userType !== 'medecin') {
+        return true;
+      }
+      return false;
+    });
+    
+    if (participantsToUnmute.length === 0) {
+      showMessage('Aucun participant à démuter', 'info');
+      return;
+    }
+    
+    participantsToUnmute.forEach(p => {
+      const muteCommand = {
+        type: 'system',
+        notificationType: 'remote_mute_command',
+        targetUserId: p.id,
+        shouldMute: false,
+        senderId: currentUserId,
+        senderRole: currentUserType,
+        timestamp: Date.now(),
+        commandId: `unmute-all-${Date.now()}-${p.id}`
+      };
+      livekit.sendData(muteCommand);
+    });
+    
+    setParticipantsInfo(prev => {
+      const newInfo = { ...prev };
+      participantsToUnmute.forEach(p => {
+        newInfo[p.id] = { ...newInfo[p.id], isAudioEnabled: true };
+      });
+      return newInfo;
+    });
+    
+    setIsMutedAll(false);
+    sendSystemNotification(`🎤 ${user?.firstname || 'Le médecin'} a réactivé tous les micros`, 'info');
+    showMessage(`${participantsToUnmute.length} participant(s) ont été réactivés`, 'success');
+  }, [livekit.participants, participantsInfo, currentUserId, currentUserType, user, canMuteParticipant, sendSystemNotification, showMessage]);
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // RÉCEPTION DES MESSAGES DATACHANNEL
   // ══════════════════════════════════════════════════════════════════════════
   useEffect(() => {
     livekit.onDataRef.current = (data) => {
@@ -688,42 +886,51 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           return [...prev, data];
         });
         
-        // ✅ SYNCHRONISATION DES BADGES VISUELS
-        // Synchronisation main levée
+        // Synchronisation des badges visuels
         if (data.notificationType === 'hand_raised' && data.targetUserId) {
           setParticipantsInfo(prev => ({
             ...prev,
-            [data.targetUserId]: { 
-              ...prev[data.targetUserId], 
-              isHandRaised: true 
-            }
+            [data.targetUserId]: { ...prev[data.targetUserId], isHandRaised: true }
           }));
         }
         
-        // Synchronisation main baissée
         if (data.notificationType === 'hand_lowered' && data.targetUserId) {
           setParticipantsInfo(prev => ({
             ...prev,
-            [data.targetUserId]: { 
-              ...prev[data.targetUserId], 
-              isHandRaised: false 
-            }
+            [data.targetUserId]: { ...prev[data.targetUserId], isHandRaised: false }
           }));
         }
         
-        // Synchronisation micro (activé/désactivé)
         if (data.notificationType === 'microphone_toggled' && data.targetUserId) {
           setParticipantsInfo(prev => ({
             ...prev,
-            [data.targetUserId]: { 
-              ...prev[data.targetUserId], 
-              isAudioEnabled: data.isEnabled 
-            }
+            [data.targetUserId]: { ...prev[data.targetUserId], isAudioEnabled: data.isEnabled }
           }));
+        }
+        
+        // ✅ COMMANDE DE MUTE DISTANT - Exécution par le participant ciblé
+        if (data.notificationType === 'remote_mute_command' && data.targetUserId === currentUserId) {
+          // Seul le participant ciblé exécute la commande
+          if (currentUserType !== 'medecin') { // Les médecins ne peuvent pas être mutés
+            const executeMute = async () => {
+              if (data.shouldMute) {
+                if (livekit.isAudioEnabled) {
+                  await livekit.toggleAudio();
+                  showMessage(`Le médecin a coupé votre micro`, 'warning');
+                }
+              } else {
+                if (!livekit.isAudioEnabled) {
+                  await livekit.toggleAudio();
+                  showMessage(`Le médecin a réactivé votre micro`, 'info');
+                }
+              }
+            };
+            executeMute();
+          }
         }
       }
     };
-  }, [livekit.onDataRef, currentUserId]);
+  }, [livekit.onDataRef, currentUserId, currentUserType, livekit.isAudioEnabled, livekit.toggleAudio, showMessage]);
 
   // ── Sync temps-réel sessions (lobby) ─────────────────────────────────────
   useCommunicationSync({
@@ -808,7 +1015,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       currentSessionRef.current = session;
       setSelectedSession(session);
       setChatMessages([]);
-      setParticipantsInfo({}); // Reset participants info
+      setParticipantsInfo({});
       setLivekitToken(res.data.token);
       setIsInRoom(true);
       
@@ -855,6 +1062,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       currentSessionRef.current = null;
       setChatMessages([]);
       setParticipantsInfo({});
+      setDoctorsInRoom(new Set());
     }
   }, [isRecording]);
 
@@ -913,7 +1121,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [newChatMessage, user, livekit]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // ENREGISTREMENT (OPTION 2 - SCREEN CAPTURE)
+  // ENREGISTREMENT
   // ══════════════════════════════════════════════════════════════════════════
   
   const formatDuration = useCallback((seconds) => {
@@ -1044,7 +1252,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [isRecording, selectedSession, user, notifyRecordingStart, notifyRecordingStop, showMessage]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // WRAPPERS DES CONTROLES AVEC SYNCHRONISATION DES BADGES
+  // WRAPPERS DES CONTROLES
   // ══════════════════════════════════════════════════════════════════════════
 
   const handleToggleAudio = useCallback(async () => {
@@ -1071,26 +1279,22 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [isRaiseHand, user, notifyHandRaised, notifyHandLowered]);
 
   const handleMuteAll = useCallback(() => {
-    setIsMutedAll(true);
-    sendSystemNotification(`🔇 Le médecin a coupé tous les micros`, 'warning');
-    showMessage('Tous les micros ont été coupés', 'info');
-  }, [sendSystemNotification, showMessage]);
+    muteAllRemoteParticipants();
+  }, [muteAllRemoteParticipants]);
 
   const handleUnmuteAll = useCallback(() => {
-    setIsMutedAll(false);
-    sendSystemNotification(`🎤 Le médecin a réactivé tous les micros`, 'info');
-    showMessage('Tous les micros ont été réactivés', 'info');
-  }, [sendSystemNotification, showMessage]);
+    unmuteAllRemoteParticipants();
+  }, [unmuteAllRemoteParticipants]);
 
   // ── renderParticipant avec les badges synchronisés ────────────────────────
   const renderParticipant = useCallback((participant, style = {}) => {
-    // Fusionner les informations du participant avec participantsInfo
     const syncedInfo = participantsInfo[participant.id] || {};
     
     const enrichedParticipant = {
       ...participant,
       isHandRaised: syncedInfo.isHandRaised ?? participant.isHandRaised ?? false,
       isAudioEnabled: syncedInfo.isAudioEnabled ?? participant.isAudioEnabled ?? true,
+      role: syncedInfo.role === 'host' || participant.role === 'host' ? 'host' : 'participant',
     };
     
     return (
@@ -1107,9 +1311,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     livekit.participants.map(p => ({
       ...p,
       isSpeaking: p.id === livekit.activeSpeaker,
-      // Fusion avec participantsInfo pour les badges
       isHandRaised: participantsInfo[p.id]?.isHandRaised ?? p.isHandRaised ?? false,
       isAudioEnabled: participantsInfo[p.id]?.isAudioEnabled ?? p.isAudioEnabled ?? true,
+      role: participantsInfo[p.id]?.role === 'host' ? 'host' : 'participant',
     }))
   , [livekit.participants, livekit.activeSpeaker, participantsInfo]);
 
@@ -1119,8 +1323,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       ...livekit.localParticipant,
       isHandRaised: isRaiseHand,
       isSpeaking: livekit.activeSpeaker === livekit.localParticipant?.id,
-      // Pour le local, on utilise l'état local
       isAudioEnabled: livekit.isAudioEnabled,
+      role: 'host',
     };
   }, [livekit.localParticipant, livekit.activeSpeaker, isRaiseHand, livekit.isAudioEnabled]);
 
@@ -1291,11 +1495,16 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               }}>
                 {selectedSession?.title || 'Session en cours'}
               </h2>
-              <div style={{ display:'flex',gap:'1rem',marginTop:2,color:'rgba(255,255,255,.85)',fontSize:'.8rem' }}>
+              <div style={{ display:'flex',gap:'1rem',marginTop:2,color:'rgba(255,255,255,.85)',fontSize:'.8rem',flexWrap:'wrap' }}>
                 <span><i className="fas fa-users" style={{ marginRight:4 }}></i>{participantCount} participant(s)</span>
                 <span style={{ background:'#10B981',borderRadius:10,padding:'0 8px',fontSize:'.7rem',fontWeight:700 }}>
                   🔴 EN DIRECT
                 </span>
+                {doctorsInRoom.size > 1 && (
+                  <span style={{ background:'#8B5CF6',borderRadius:10,padding:'0 8px',fontSize:'.7rem',fontWeight:700 }}>
+                    👨‍⚕️ {doctorsInRoom.size} médecins présents
+                  </span>
+                )}
                 {isRecording && (
                   <span style={{ color:'#FECACA' }}>
                     <i className="fas fa-circle" style={{ animation:'pulse 1s infinite',marginRight:4 }}></i>

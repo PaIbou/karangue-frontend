@@ -33,7 +33,7 @@ const ROOM_OPTIONS = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// COMPOSANT VIDEO LIVEKIT
+// COMPOSANT VIDEO LIVEKIT (AVEC TOUTES LES PROPS NÉCESSAIRES)
 // ─────────────────────────────────────────────────────────────────────────────
 const LiveKitVideo = ({ participant, style = {} }) => (
   <ParticipantVideo
@@ -458,7 +458,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       message: message,
       timestamp: new Date().toISOString(),
       notificationType: type,
-      isPrivate: false, // Tous les messages sont publics
+      isPrivate: false,
       targetUserId: null,
       senderId: currentUserId,
     };
@@ -580,9 +580,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       if (data.type === 'system') {
         setChatMessages(prev => {
           if (prev.some(m => m.id === data.id)) return prev;
-          // Tous les messages système sont publics, pas de filtrage
           if (data.senderId === currentUserId) {
-            return prev; // Éviter les doublons pour l'expéditeur
+            return prev;
           }
           return [...prev, data];
         });

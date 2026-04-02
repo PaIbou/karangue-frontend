@@ -42,28 +42,21 @@ const ParticipantVideo = ({
   const audioRef         = useRef(null);
 
   // ── Résolution de la ref vidéo selon le mode ─────────────────────────────
-  // Mode P2P local  → utilise la ref externe fournie par le parent
-  // Tous les autres → utilise la ref interne
   const effectiveVideoRef = (isLocal && videoRef) ? videoRef : internalVideoRef;
 
   // ══════════════════════════════════════════════════════════════════════════
   // EFFET MODE P2P — attache le MediaStream sur <video>
-  // Identique à l'ancienne logique → aucune régression
   // ══════════════════════════════════════════════════════════════════════════
   useEffect(() => {
     if (!stream) return;
     const el = effectiveVideoRef.current;
     if (!el) return;
     el.srcObject = stream;
-    el.play().catch(() => {}); // autoplay policy silencieux
+    el.play().catch(() => {});
   }, [stream, effectiveVideoRef]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // EFFET MODE LIVEKIT — attache les tracks LiveKit
-  //
-  // LiveKit expose deux méthodes sur un Track :
-  //   track.attach(element)   → branche le track sur l'élément HTML
-  //   track.detach(element)   → débranche proprement au cleanup
   // ══════════════════════════════════════════════════════════════════════════
   useEffect(() => {
     if (!videoTrack) return;
@@ -94,7 +87,7 @@ const ParticipantVideo = ({
   }[connectionQuality] || { color: '#10B981', label: 'Connexion excellente', opacities: [1, 1, 1], animation: 'none' };
 
   // ─────────────────────────────────────────────────────────────────────────
-  // RENDU — identique à l'original, aucune régression visuelle
+  // RENDU
   // ─────────────────────────────────────────────────────────────────────────
   return (
     <div style={{
@@ -157,7 +150,54 @@ const ParticipantVideo = ({
         </div>
       </div>
 
-      {/* ── Badge partage d'écran ────────────────────────────────────────── */}
+      {/* ── BADGE MAIN LEVÉE (visible par TOUS) ───────────────────────────── */}
+      {isHandRaised && (
+        <div style={{
+          position: 'absolute', top: '1rem', right: '1rem',
+          background: 'linear-gradient(135deg, #8B5CF6, #7C3AED)',
+          color: 'white',
+          padding: '0.5rem 1rem',
+          borderRadius: '8px',
+          fontSize: '0.75rem',
+          fontWeight: 'bold',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.5rem',
+          zIndex: 10,
+          boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+          backdropFilter: 'blur(10px)',
+          border: '1px solid rgba(255,255,255,0.2)',
+          animation: 'raiseHand 1s infinite',
+        }}>
+          <i className="fas fa-hand-paper" /> Main levée
+        </div>
+      )}
+
+      {/* ── BADGE MICRO DÉSACTIVÉ (visible par TOUS) ─────────────────────── */}
+      {!isAudioEnabled && !isScreenSharing && (
+        <div style={{
+          position: 'absolute',
+          top: isHandRaised ? '4rem' : '1rem',
+          right: '1rem',
+          background: 'rgba(239, 68, 68, 0.95)',
+          color: 'white',
+          padding: '0.5rem 1rem',
+          borderRadius: '8px',
+          fontSize: '0.75rem',
+          fontWeight: 'bold',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.5rem',
+          zIndex: 10,
+          boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+          backdropFilter: 'blur(10px)',
+          border: '1px solid rgba(255,255,255,0.2)',
+        }}>
+          <i className="fas fa-microphone-slash" /> Micro coupé
+        </div>
+      )}
+
+      {/* ── BADGE PARTAGE D'ÉCRAN ────────────────────────────────────────── */}
       {isScreenSharing && (
         <div style={{
           position: 'absolute', top: '1rem', right: '1rem',
@@ -171,7 +211,7 @@ const ParticipantVideo = ({
         </div>
       )}
 
-      {/* ── Badge présentateur ───────────────────────────────────────────── */}
+      {/* ── BADGE PRÉSENTATEUR ───────────────────────────────────────────── */}
       {isPresenter && !isScreenSharing && (
         <div style={{
           position: 'absolute', top: '1rem', right: '1rem',
@@ -185,27 +225,11 @@ const ParticipantVideo = ({
         </div>
       )}
 
-      {/* ── Badge main levée ─────────────────────────────────────────────── */}
-      {isHandRaised && (
-        <div style={{
-          position: 'absolute', top: '1rem',
-          right: isScreenSharing || isPresenter ? '6rem' : '1rem',
-          background: 'rgba(139,92,246,0.95)', color: 'white',
-          padding: '0.5rem 1rem', borderRadius: '8px', fontSize: '0.75rem',
-          fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.5rem',
-          zIndex: 10, boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
-          backdropFilter: 'blur(10px)', border: '1px solid rgba(255,255,255,0.2)',
-          animation: 'raiseHand 1s infinite',
-        }}>
-          <i className="fas fa-hand-paper" /> Main levée
-        </div>
-      )}
-
-      {/* ── Badge rôle hôte ──────────────────────────────────────────────── */}
+      {/* ── BADGE RÔLE HÔTE ──────────────────────────────────────────────── */}
       {role === 'host' && !isCompact && (
         <div style={{
           position: 'absolute',
-          top: isScreenSharing || isPresenter || isHandRaised ? '3rem' : '1rem',
+          top: (isScreenSharing || isPresenter || isHandRaised || !isAudioEnabled) ? '4rem' : '1rem',
           right: '1rem',
           background: 'rgba(59,130,246,0.95)', color: 'white',
           padding: '0.5rem 1rem', borderRadius: '8px', fontSize: '0.75rem',
@@ -227,13 +251,12 @@ const ParticipantVideo = ({
           width: '100%',
           height: '100%',
           objectFit: 'cover',
-          objectPosition: 'center',  // ✅ AJOUTÉ : centrage parfait du visage (style TikTok)
+          objectPosition: 'center',
           transform: isLocal && !isScreenSharing ? 'scaleX(-1)' : 'none',
         }}
       />
 
       {/* ── Élément audio LiveKit (séparé de la vidéo) ───────────────────── */}
-      {/* Utilisé uniquement en mode LiveKit pour les participants distants  */}
       {audioTrack && !isLocal && (
         <audio ref={audioRef} autoPlay playsInline style={{ display: 'none' }} />
       )}
@@ -281,29 +304,46 @@ const ParticipantVideo = ({
             fontWeight: '600', margin: 0, textShadow: '0 2px 4px rgba(0,0,0,0.5)',
           }}>
             {isCompact ? (name.length > 12 ? `${name.substring(0, 10)}…` : name) : name}
+            {/* Indicateur micro désactivé dans le nom (compact) */}
+            {!isAudioEnabled && isCompact && (
+              <span style={{ marginLeft: '4px', color: '#EF4444' }}>
+                <i className="fas fa-microphone-slash"></i>
+              </span>
+            )}
           </p>
         </div>
 
-        {/* Indicateurs audio / vidéo */}
+        {/* Indicateurs audio / vidéo (icônes en bas à droite) */}
         <div style={{ display: 'flex', gap: '0.5rem' }}>
-          {[
-            { enabled: isAudioEnabled, iconOn: 'microphone',   iconOff: 'microphone-slash' },
-            { enabled: isVideoEnabled, iconOn: 'video',        iconOff: 'video-slash'      },
-          ].map(({ enabled, iconOn, iconOff }, idx) => (
-            <div key={idx} style={{
-              width: isCompact ? '22px' : '28px', height: isCompact ? '22px' : '28px',
-              borderRadius: '50%',
-              background: enabled ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)',
-              border: `2px solid ${enabled ? '#10B981' : '#EF4444'}`,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              backdropFilter: 'blur(10px)',
-            }}>
-              <i className={`fas fa-${enabled ? iconOn : iconOff}`} style={{
-                fontSize: isCompact ? '0.65rem' : '0.75rem',
-                color: enabled ? '#10B981' : '#EF4444',
-              }} />
-            </div>
-          ))}
+          {/* Indicateur MICRO */}
+          <div style={{
+            width: isCompact ? '22px' : '28px', height: isCompact ? '22px' : '28px',
+            borderRadius: '50%',
+            background: isAudioEnabled ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)',
+            border: `2px solid ${isAudioEnabled ? '#10B981' : '#EF4444'}`,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            backdropFilter: 'blur(10px)',
+          }}>
+            <i className={`fas fa-${isAudioEnabled ? 'microphone' : 'microphone-slash'}`} style={{
+              fontSize: isCompact ? '0.65rem' : '0.75rem',
+              color: isAudioEnabled ? '#10B981' : '#EF4444',
+            }} />
+          </div>
+
+          {/* Indicateur VIDEO */}
+          <div style={{
+            width: isCompact ? '22px' : '28px', height: isCompact ? '22px' : '28px',
+            borderRadius: '50%',
+            background: isVideoEnabled ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)',
+            border: `2px solid ${isVideoEnabled ? '#10B981' : '#EF4444'}`,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            backdropFilter: 'blur(10px)',
+          }}>
+            <i className={`fas fa-${isVideoEnabled ? 'video' : 'video-slash'}`} style={{
+              fontSize: isCompact ? '0.65rem' : '0.75rem',
+              color: isVideoEnabled ? '#10B981' : '#EF4444',
+            }} />
+          </div>
         </div>
       </div>
 

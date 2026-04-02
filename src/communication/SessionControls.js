@@ -1,4 +1,4 @@
-// communication/SessionControls.js - VERSION COMPLÈTE AVEC ENREGISTREMENT ET NOTIFICATIONS
+// communication/SessionControls.js - VERSION COMPLÈTE AVEC ENREGISTREMENT ET TIMER
 import React, { useState, useEffect } from 'react';
 
 const SessionControls = ({ 
@@ -755,6 +755,31 @@ const SessionControls = ({
                 fontWeight: '600'
               }}>
                 Enregistrement {formatDuration(recordingDuration)}
+              </span>
+            </div>
+          )}
+          
+          {isRaiseHand && userRole === 'host' && (
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              background: 'rgba(139, 92, 246, 0.1)',
+              border: '1px solid rgba(139, 92, 246, 0.3)',
+              borderRadius: '20px',
+              padding: '0.5rem 1rem',
+              animation: 'pulse-slow 1s infinite'
+            }}>
+              <i className="fas fa-hand-paper" style={{
+                fontSize: '0.75rem',
+                color: '#8B5CF6'
+              }}></i>
+              <span style={{
+                color: '#8B5CF6',
+                fontSize: '0.75rem',
+                fontWeight: '600'
+              }}>
+                Main levée
               </span>
             </div>
           )}

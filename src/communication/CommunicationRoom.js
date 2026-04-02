@@ -1,7 +1,7 @@
 // communication/CommunicationRoom.js
 // ════════════════════════════════════════════════════════════════════════════
 // VERSION UNIFIÉE — LIVEKIT SFU POUR TOUS LES TYPES DE SESSION
-// AVEC ENREGISTREMENT SCREEN CAPTURE (OPTION 2) ET NOTIFICATIONS LEGALES
+// AVEC ENREGISTREMENT SCREEN CAPTURE ET NOTIFICATIONS CORRIGÉES
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -443,33 +443,43 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  // NOTIFICATIONS SYSTEME (OBLIGATIONS LEGALES)
+  // NOTIFICATIONS SYSTEME (CORRIGÉES - VISIBILITÉ PRIVÉE/PUBLIQUE)
   // ══════════════════════════════════════════════════════════════════════════
 
+  const currentUserId = user?._id?.toString() || user?.id?.toString();
+
   /**
-   * Envoyer une notification système dans le chat
+   * Envoyer une notification système
+   * @param {string} message - Le message à afficher
+   * @param {string} type - Type de notification ('info', 'warning', 'success', 'error')
+   * @param {string} targetUserId - Optionnel : ID de l'utilisateur cible (si message privé)
    */
-  const sendSystemNotification = useCallback((message, type = 'info') => {
+  const sendSystemNotification = useCallback((message, type = 'info', targetUserId = null) => {
     const systemMsg = {
       id: `system-${Date.now()}-${Math.random()}`,
       type: 'system',
       message: message,
       timestamp: new Date().toISOString(),
       notificationType: type,
+      isPrivate: targetUserId !== null && targetUserId !== currentUserId,
+      targetUserId: targetUserId,
+      senderId: currentUserId,
     };
     
+    // Ajouter localement (toujours visible pour l'expéditeur)
     setChatMessages(prev => [...prev, systemMsg]);
+    
+    // Envoyer à tous via DataChannel
     livekit.sendData(systemMsg);
-  }, [livekit]);
+  }, [livekit, currentUserId]);
 
   /**
-   * Notifier le démarrage de l'enregistrement (obligation légale RGPD)
+   * Notifier le démarrage de l'enregistrement (obligation légale RGPD) - PUBLIC
    */
   const notifyRecordingStart = useCallback(() => {
     const consentMessage = `🔴 L'ENREGISTREMENT de cette session commence. En restant dans la session, vous consentez à être enregistré. Conformément au RGPD, vous pouvez demander la suppression de cet enregistrement.`;
-    sendSystemNotification(consentMessage, 'warning');
+    sendSystemNotification(consentMessage, 'warning', null);
     
-    // Jouer un son de notification
     try {
       const audio = new Audio('/sounds/recording-start.mp3');
       audio.volume = 0.3;
@@ -478,11 +488,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [sendSystemNotification]);
 
   /**
-   * Notifier l'arrêt de l'enregistrement
+   * Notifier l'arrêt de l'enregistrement - PUBLIC
    */
   const notifyRecordingStop = useCallback(() => {
     const message = `⏹️ L'enregistrement de la session est terminé. La vidéo sera disponible sur demande.`;
-    sendSystemNotification(message, 'info');
+    sendSystemNotification(message, 'info', null);
     
     try {
       const audio = new Audio('/sounds/recording-stop.mp3');
@@ -492,13 +502,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [sendSystemNotification]);
 
   /**
-   * Notifier une levée de main
+   * Notifier une levée de main - PUBLIC (tout le monde voit)
    */
-  const notifyHandRaised = useCallback((userName) => {
+  const notifyHandRaised = useCallback((userName, userId) => {
     const message = `✋ ${userName} a levé la main`;
-    sendSystemNotification(message, 'info');
+    sendSystemNotification(message, 'info', null);
     
-    // Son d'alerte pour le médecin
     if (userRole === 'host') {
       try {
         const audio = new Audio('/sounds/hand-raise.mp3');
@@ -509,53 +518,65 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [sendSystemNotification, userRole]);
 
   /**
-   * Notifier un micro désactivé/activé
+   * Notifier une main baissée - PUBLIC (tout le monde voit)
    */
-  const notifyMicrophoneToggled = useCallback((userName, isEnabled, isSelf = false) => {
+  const notifyHandLowered = useCallback((userName, userId) => {
+    const message = `✋ ${userName} a baissé la main`;
+    sendSystemNotification(message, 'info', null);
+  }, [sendSystemNotification]);
+
+  /**
+   * Notifier un micro désactivé/activé
+   * - PRIVÉ pour la personne qui fait l'action
+   * - PUBLIC pour les autres
+   */
+  const notifyMicrophoneToggled = useCallback((userName, isEnabled, userId, isSelf = false) => {
     if (isSelf) {
       const message = isEnabled 
         ? `🎤 Vous avez activé votre micro` 
         : `🔇 Vous avez désactivé votre micro`;
-      sendSystemNotification(message, 'info');
+      sendSystemNotification(message, 'info', userId);
     } else {
       const message = isEnabled 
         ? `🎤 ${userName} a activé son micro` 
         : `🔇 ${userName} a désactivé son micro`;
-      sendSystemNotification(message, 'info');
+      sendSystemNotification(message, 'info', null);
     }
   }, [sendSystemNotification]);
 
   /**
    * Notifier une vidéo désactivée/activée
+   * - PRIVÉ pour la personne qui fait l'action
+   * - PUBLIC pour les autres
    */
-  const notifyVideoToggled = useCallback((userName, isEnabled, isSelf = false) => {
+  const notifyVideoToggled = useCallback((userName, isEnabled, userId, isSelf = false) => {
     if (isSelf) {
       const message = isEnabled 
         ? `📹 Vous avez activé votre caméra` 
         : `🚫 Vous avez désactivé votre caméra`;
-      sendSystemNotification(message, 'info');
+      sendSystemNotification(message, 'info', userId);
     } else {
       const message = isEnabled 
         ? `📹 ${userName} a activé sa caméra` 
         : `🚫 ${userName} a désactivé sa caméra`;
-      sendSystemNotification(message, 'info');
+      sendSystemNotification(message, 'info', null);
     }
   }, [sendSystemNotification]);
 
   /**
-   * Notifier un participant qui rejoint
+   * Notifier un participant qui rejoint - PUBLIC
    */
   const notifyParticipantJoined = useCallback((userName) => {
     const message = `👤 ${userName} a rejoint la session`;
-    sendSystemNotification(message, 'success');
+    sendSystemNotification(message, 'success', null);
   }, [sendSystemNotification]);
 
   /**
-   * Notifier un participant qui quitte
+   * Notifier un participant qui quitte - PUBLIC
    */
   const notifyParticipantLeft = useCallback((userName) => {
     const message = `👋 ${userName} a quitté la session`;
-    sendSystemNotification(message, 'info');
+    sendSystemNotification(message, 'info', null);
   }, [sendSystemNotification]);
 
   // ── Surveillance des arrivées/départs de participants ─────────────────────
@@ -565,7 +586,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     const checkParticipants = () => {
       const currentIds = new Set(livekit.participants.map(p => p.id));
       
-      // Nouveaux participants
       livekit.participants.forEach(participant => {
         if (!notifiedParticipantsRef.current.has(participant.id) && !participant.isLocal) {
           notifiedParticipantsRef.current.add(participant.id);
@@ -573,7 +593,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         }
       });
       
-      // Participants qui ont quitté
       previousParticipantsRef.current.forEach(participantId => {
         const participant = livekit.participants.find(p => p.id === participantId);
         if (!currentIds.has(participantId) && participant && !participant.isLocal) {
@@ -582,7 +601,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         }
       });
       
-      // Mettre à jour la liste précédente
       previousParticipantsRef.current.clear();
       livekit.participants.forEach(p => previousParticipantsRef.current.add(p.id));
     };
@@ -591,7 +609,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     return () => clearInterval(interval);
   }, [isInRoom, livekit.participants, notifyParticipantJoined, notifyParticipantLeft]);
 
-  // ── Réception des messages chat DataChannel ───────────────────────────────
+  // ── Réception des messages DataChannel avec filtrage des messages privés ───
   useEffect(() => {
     livekit.onDataRef.current = (data) => {
       if (data.type === 'chat') {
@@ -600,14 +618,27 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           return [...prev, { ...data, isOwn: false }];
         });
       }
+      
       if (data.type === 'system') {
         setChatMessages(prev => {
           if (prev.some(m => m.id === data.id)) return prev;
+          
+          // NE PAS afficher les messages privés qui ne sont pas pour nous
+          if (data.isPrivate && data.targetUserId !== currentUserId) {
+            console.log('Message privé ignoré (pas pour moi):', data.message);
+            return prev;
+          }
+          
+          // Pour l'expéditeur, le message est déjà affiché localement
+          if (data.senderId === currentUserId) {
+            return prev;
+          }
+          
           return [...prev, data];
         });
       }
     };
-  }, [livekit.onDataRef]);
+  }, [livekit.onDataRef, currentUserId]);
 
   // ── Sync temps-réel sessions (lobby) ─────────────────────────────────────
   useCommunicationSync({
@@ -695,7 +726,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setLivekitToken(res.data.token);
       setIsInRoom(true);
       
-      // Réinitialiser les sets de notification
       notifiedParticipantsRef.current.clear();
       previousParticipantsRef.current.clear();
       
@@ -711,7 +741,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
   // ── Quitter la salle ──────────────────────────────────────────────────────
   const leaveRoom = useCallback(async () => {
-    // Arrêter l'enregistrement si actif
     if (isRecording && mediaRecorderRef.current) {
       if (mediaRecorderRef.current.state === 'recording') {
         mediaRecorderRef.current.stop();
@@ -797,7 +826,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [newChatMessage, user, livekit]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // ENREGISTREMENT (OPTION 2 - SCREEN CAPTURE) AVEC NOTIFICATIONS LEGALES
+  // ENREGISTREMENT (OPTION 2 - SCREEN CAPTURE)
   // ══════════════════════════════════════════════════════════════════════════
   
   const formatDuration = useCallback((seconds) => {
@@ -926,43 +955,46 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [isRecording, selectedSession, notifyRecordingStart, notifyRecordingStop, showMessage]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // WRAPPERS DES CONTROLES AVEC NOTIFICATIONS
+  // WRAPPERS DES CONTROLES AVEC NOTIFICATIONS CORRIGÉES
   // ══════════════════════════════════════════════════════════════════════════
 
   const handleToggleAudio = useCallback(async () => {
     const wasEnabled = livekit.isAudioEnabled;
     const newState = await livekit.toggleAudio();
+    const userId = user?._id?.toString() || user?.id?.toString();
     const userName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Vous';
-    notifyMicrophoneToggled(userName, newState, true);
+    notifyMicrophoneToggled(userName, newState, userId, true);
   }, [livekit.isAudioEnabled, livekit.toggleAudio, user, notifyMicrophoneToggled]);
 
   const handleToggleVideo = useCallback(async () => {
     const wasEnabled = livekit.isVideoEnabled;
     const newState = await livekit.toggleVideo();
+    const userId = user?._id?.toString() || user?.id?.toString();
     const userName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Vous';
-    notifyVideoToggled(userName, newState, true);
+    notifyVideoToggled(userName, newState, userId, true);
   }, [livekit.isVideoEnabled, livekit.toggleVideo, user, notifyVideoToggled]);
 
   const handleToggleRaiseHand = useCallback(() => {
     const newState = !isRaiseHand;
     setIsRaiseHand(newState);
+    const userId = user?._id?.toString() || user?.id?.toString();
     const userName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Un participant';
     if (newState) {
-      notifyHandRaised(userName);
+      notifyHandRaised(userName, userId);
     } else {
-      sendSystemNotification(`👋 Vous avez baissé la main`, 'info');
+      notifyHandLowered(userName, userId);
     }
-  }, [isRaiseHand, user, notifyHandRaised, sendSystemNotification]);
+  }, [isRaiseHand, user, notifyHandRaised, notifyHandLowered]);
 
   const handleMuteAll = useCallback(() => {
     setIsMutedAll(true);
-    sendSystemNotification(`🔇 Le médecin a coupé tous les micros`, 'warning');
+    sendSystemNotification(`🔇 Le médecin a coupé tous les micros`, 'warning', null);
     showMessage('Tous les micros ont été coupés', 'info');
   }, [sendSystemNotification, showMessage]);
 
   const handleUnmuteAll = useCallback(() => {
     setIsMutedAll(false);
-    sendSystemNotification(`🎤 Le médecin a réactivé tous les micros`, 'info');
+    sendSystemNotification(`🎤 Le médecin a réactivé tous les micros`, 'info', null);
     showMessage('Tous les micros ont été réactivés', 'info');
   }, [sendSystemNotification, showMessage]);
 
@@ -1085,7 +1117,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     .comm-info-link   {background:rgba(59,130,246,.08);color:#1D4ED8}
     .comm-info-private{background:rgba(239,68,68,.08);color:#DC2626}
     
-    /* Notifications système */
     .comm-system-notification {
       background: rgba(59, 130, 246, 0.15);
       border-left: 3px solid #3B82F6;
@@ -1278,12 +1309,15 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                   </div>
                 ) : chatMessages.map((msg, i) => {
                   const isSystem = msg.type === 'system';
+                  const isPrivate = msg.isPrivate === true;
                   const notificationClass = isSystem ? `comm-system-notification comm-system-notification-${msg.notificationType || 'info'}` : '';
+                  const privateIndicator = isPrivate && isSystem ? ' (message privé)' : '';
+                  
                   return (
                     <div key={msg.id||i} style={{ display:'flex',flexDirection:'column',alignItems:msg.isOwn?'flex-end':'flex-start', width:'100%' }}>
                       {isSystem ? (
                         <div className={notificationClass} style={{ width:'100%' }}>
-                          {msg.message}
+                          {msg.message}{privateIndicator}
                         </div>
                       ) : (
                         <>
@@ -1334,7 +1368,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           )}
         </div>
 
-        {/* ── CONTRÔLES BAS DE PAGE AVEC NOTIFICATIONS ── */}
+        {/* ── CONTRÔLES BAS DE PAGE ── */}
         <SessionControls
           isAudioEnabled={livekit.isAudioEnabled}
           isVideoEnabled={livekit.isVideoEnabled}
@@ -1366,7 +1400,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RENDU LOBBY (inchangé)
+  // RENDU LOBBY
   // ══════════════════════════════════════════════════════════════════════════
 
   const CreatorCodeModal = () => {

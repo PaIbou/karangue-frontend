@@ -1,6 +1,6 @@
 // communication/CommunicationRoom.js
 // ════════════════════════════════════════════════════════════════════════════
-// VERSION COMPLÈTE AVEC ActiveSpeakerDetector INTÉGRÉ
+// VERSION COMPLÈTE AVEC NOUVEAUX LAYOUTS (CONSULTATION, SPEAKER VIEW, PRESENTER)
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -13,7 +13,6 @@ import TikTokVideoGrid    from './TikTokVideoGrid';
 import ParticipantVideo   from './ParticipantVideo';
 import SessionControls    from './SessionControls';
 import useCommunicationSync from './useCommunicationSync';
-import ActiveSpeakerDetector from './ActiveSpeakerDetector';
 import { API_BASE_URL, LIVEKIT_URL } from '../config';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -64,7 +63,7 @@ const LiveKitVideo = ({ participant, style = {} }) => (
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// HOOK useLiveKitRoom (version améliorée avec exposé des streams)
+// HOOK useLiveKitRoom
 // ─────────────────────────────────────────────────────────────────────────────
 const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage, onRoomRef }) => {
   const roomRef          = useRef(null);
@@ -75,7 +74,6 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
   const [isVideoEnabled, setIsVideoEnabled] = useState(true);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [connectionQuality, setConnectionQuality] = useState('good');
-  const [localAudioStream, setLocalAudioStream] = useState(null);
 
   // Exposer roomRef au parent
   useEffect(() => {
@@ -87,7 +85,6 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
   const buildRemoteParticipant = useCallback((p) => {
     let videoTrack = null;
     let audioTrack = null;
-    let mediaStream = null;
 
     p.trackPublications.forEach(pub => {
       if (!pub.track) return;
@@ -96,10 +93,6 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
       }
       if (pub.source === Track.Source.Microphone) {
         audioTrack = pub.track;
-        // Récupérer le MediaStream depuis le track si disponible
-        if (pub.track.mediaStream) {
-          mediaStream = pub.track.mediaStream;
-        }
       }
     });
 
@@ -109,7 +102,6 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
       isLocal:          false,
       videoTrack,
       audioTrack,
-      stream:           mediaStream, // Exposé pour ActiveSpeakerDetector
       isVideoEnabled:   p.isCameraEnabled,
       isAudioEnabled:   p.isMicrophoneEnabled,
       isScreenSharing:  p.isScreenShareEnabled,
@@ -156,29 +148,6 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
     });
   }, []);
 
-  // Capturer le stream audio local pour ActiveSpeakerDetector
-  useEffect(() => {
-    if (!enabled) return;
-
-    const getLocalStream = async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        setLocalAudioStream(stream);
-        console.log('🎤 Stream audio local capturé pour détection');
-      } catch (error) {
-        console.warn('⚠️ Impossible de capturer le stream audio local:', error);
-      }
-    };
-
-    getLocalStream();
-
-    return () => {
-      if (localAudioStream) {
-        localAudioStream.getTracks().forEach(track => track.stop());
-      }
-    };
-  }, [enabled]);
-
   // Connexion à la room
   useEffect(() => {
     if (!enabled || !token || !serverUrl) return;
@@ -201,11 +170,14 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
       refreshParticipants();
     };
 
-    // Garder l'activeSpeaker natif comme fallback
     const onActiveSpeakersChanged = (speakers) => {
       const top = speakers[0];
       const id  = top ? top.identity : null;
       setActiveSpeaker(id);
+
+      setParticipants(prev =>
+        prev.map(p => ({ ...p, isSpeaking: p.id === id }))
+      );
     };
 
     const onConnectionQualityChanged = (quality, participant) => {
@@ -332,7 +304,6 @@ const useLiveKitRoom = ({ token, serverUrl, enabled, onDisconnected, showMessage
     participants,
     localParticipant,
     activeSpeaker,
-    localAudioStream,
     isAudioEnabled,
     isVideoEnabled,
     isScreenSharing,
@@ -401,10 +372,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
   // ── Référence à la room LiveKit
   const livekitRoomRef = useRef(null);
-
-  // ── Référence et état pour ActiveSpeakerDetector
-  const activeSpeakerDetectorRef = useRef(null);
-  const [volumetricActiveSpeaker, setVolumetricActiveSpeaker] = useState(null);
 
   // ── États pour l'enregistrement
   const [isRecording, setIsRecording] = useState(false);
@@ -504,129 +471,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     else document.exitFullscreen?.();
   }, []);
 
-  // ══════════════════════════════════════════════════════════════════════════
-  // ACTIVE SPEAKER DETECTOR - INITIALISATION
-  // ══════════════════════════════════════════════════════════════════════════
-  
-  useEffect(() => {
-    if (!isInRoom) return;
-
-    console.log('🎤 Initialisation ActiveSpeakerDetector...');
-
-    activeSpeakerDetectorRef.current = new ActiveSpeakerDetector({
-      volumeThreshold: 0.05,
-      analysisInterval: 100,
-      speakerChangeCooldown: 500,
-      minSpeakingTime: 300,
-      maxSilenceTime: 1000,
-      debug: debug,
-      
-      onActiveSpeakerChange: (newSpeakerId, previousSpeakerId) => {
-        if (debug) {
-          console.log(`🎤 NOUVEL ORATEUR: ${newSpeakerId} (était: ${previousSpeakerId})`);
-        }
-        setVolumetricActiveSpeaker(newSpeakerId);
-        
-        // Mettre à jour les participants pour afficher qui parle
-        setParticipantsInfo(prev => {
-          const updated = { ...prev };
-          if (previousSpeakerId) {
-            updated[previousSpeakerId] = { ...updated[previousSpeakerId], isSpeaking: false };
-          }
-          if (newSpeakerId) {
-            updated[newSpeakerId] = { ...updated[newSpeakerId], isSpeaking: true };
-          }
-          return updated;
-        });
-      },
-      
-      onSpeakingStatusChange: (peerId, isSpeaking, volume) => {
-        if (debug && isSpeaking) {
-          console.log(`🗣️ ${peerId} parle (volume: ${volume.toFixed(3)})`);
-        }
-        
-        setParticipantsInfo(prev => ({
-          ...prev,
-          [peerId]: { ...prev[peerId], isSpeaking, speakingVolume: volume }
-        }));
-      }
-    });
-
-    return () => {
-      if (activeSpeakerDetectorRef.current) {
-        activeSpeakerDetectorRef.current.destroy();
-        activeSpeakerDetectorRef.current = null;
-      }
-    };
-  }, [isInRoom, debug]);
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // ENREGISTREMENT DES PARTICIPANTS DANS ActiveSpeakerDetector
-  // ══════════════════════════════════════════════════════════════════════════
-
-  // Enregistrer les participants distants
-  useEffect(() => {
-    if (!activeSpeakerDetectorRef.current || !isInRoom) return;
-
-    console.log(`📝 Enregistrement des ${livekit.participants.length} participants dans ActiveSpeakerDetector...`);
-
-    livekit.participants.forEach(participant => {
-      // Vérifier si déjà enregistré
-      const existingPeers = activeSpeakerDetectorRef.current?.getAllPeers() || [];
-      const alreadyRegistered = existingPeers.some(p => p.peerId === participant.id);
-      
-      if (!alreadyRegistered && participant.stream) {
-        activeSpeakerDetectorRef.current?.registerPeer(
-          participant.id,
-          null,
-          participant.stream
-        );
-        console.log(`✅ Participant ${participant.id} (${participant.name}) enregistré`);
-      } else if (!alreadyRegistered && participant.audioTrack?.mediaStream) {
-        activeSpeakerDetectorRef.current?.registerPeer(
-          participant.id,
-          null,
-          participant.audioTrack.mediaStream
-        );
-        console.log(`✅ Participant ${participant.id} (${participant.name}) enregistré via audioTrack`);
-      }
-    });
-  }, [livekit.participants, isInRoom]);
-
-  // Enregistrer le participant local
-  useEffect(() => {
-    if (!activeSpeakerDetectorRef.current || !isInRoom) return;
-    if (!livekit.localAudioStream) return;
-
-    const existingPeers = activeSpeakerDetectorRef.current?.getAllPeers() || [];
-    const alreadyRegistered = existingPeers.some(p => p.peerId === 'local');
-
-    if (!alreadyRegistered) {
-      activeSpeakerDetectorRef.current?.registerPeer('local', null, livekit.localAudioStream);
-      console.log('✅ Participant local enregistré dans ActiveSpeakerDetector');
-    }
-  }, [livekit.localAudioStream, isInRoom]);
-
-  // Désenregistrer les participants qui partent
-  useEffect(() => {
-    if (!activeSpeakerDetectorRef.current) return;
-
-    const currentPeerIds = new Set(livekit.participants.map(p => p.id));
-    currentPeerIds.add('local');
-
-    const registeredPeers = activeSpeakerDetectorRef.current?.getAllPeers() || [];
-    registeredPeers.forEach(peer => {
-      if (!currentPeerIds.has(peer.peerId) && peer.peerId !== 'local') {
-        activeSpeakerDetectorRef.current?.unregisterPeer(peer.peerId);
-        console.log(`🗑️ Participant ${peer.peerId} désenregistré`);
-      }
-    });
-  }, [livekit.participants]);
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // LiveKit hook
-  // ══════════════════════════════════════════════════════════════════════════
-  
+  // ── LiveKit hook
   const livekit = useLiveKitRoom({
     token:     livekitToken,
     serverUrl: LIVEKIT_URL,
@@ -641,15 +486,16 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setChatMessages([]);
       setParticipantsInfo({});
       setDoctorsInRoom(new Set());
-      setVolumetricActiveSpeaker(null);
       showMessage('Déconnecté de la session', 'info');
     },
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  // DÉTECTION AUTOMATIQUE DES LAYOUTS
+  // DÉTECTION AUTOMATIQUE DES LAYOUTS (SIMPLIFIÉE)
   // ══════════════════════════════════════════════════════════════════════════
 
+  // ✅ SEULE DÉTECTION GARDÉE : partage d'écran pour mode présentateur
+  // Les layouts consultation et speaker view sont maintenant gérés par TikTokVideoGrid
   useEffect(() => {
     if (!isInRoom) return;
 
@@ -799,7 +645,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         isAudioEnabled: true,
         isVideoEnabled: true,
         isScreenSharing: false,
-        isSpeaking: false,
         connectionQuality: 'good',
         role: userTypeParticipant === 'medecin' ? 'host' : 'participant',
         userType: userTypeParticipant
@@ -832,11 +677,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           const userTypeDetected = participant.name?.toLowerCase().includes('medecin') || 
                                    participant.name?.toLowerCase().includes('doctor') ? 'medecin' : 'patient';
           notifyParticipantJoined(participant.id, participant.name, userTypeDetected);
-          
-          // Enregistrer dans ActiveSpeakerDetector
-          if (activeSpeakerDetectorRef.current && participant.stream) {
-            activeSpeakerDetectorRef.current.registerPeer(participant.id, null, participant.stream);
-          }
         }
       });
       
@@ -845,11 +685,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         if (!currentIds.has(participantId) && participant && !participant.isLocal) {
           notifyParticipantLeft(participantId, participant.name);
           notifiedParticipantsRef.current.delete(participantId);
-          
-          // Désenregistrer de ActiveSpeakerDetector
-          if (activeSpeakerDetectorRef.current) {
-            activeSpeakerDetectorRef.current.unregisterPeer(participantId);
-          }
         }
       });
       
@@ -1146,7 +981,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setSelectedSession(session);
       setChatMessages([]);
       setParticipantsInfo({});
-      setVolumetricActiveSpeaker(null);
       setLivekitToken(res.data.token);
       setIsInRoom(true);
       
@@ -1176,12 +1010,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setRecordingDuration(0);
     }
 
-    // Nettoyer ActiveSpeakerDetector
-    if (activeSpeakerDetectorRef.current) {
-      activeSpeakerDetectorRef.current.destroy();
-      activeSpeakerDetectorRef.current = null;
-    }
-
     try {
       const authToken = localStorage.getItem('token');
       const session = currentSessionRef.current;
@@ -1200,7 +1028,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setChatMessages([]);
       setParticipantsInfo({});
       setDoctorsInRoom(new Set());
-      setVolumetricActiveSpeaker(null);
     }
   }, [isRecording]);
 
@@ -1424,7 +1251,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       ...participant,
       isHandRaised: syncedInfo.isHandRaised ?? participant.isHandRaised ?? false,
       isAudioEnabled: syncedInfo.isAudioEnabled ?? participant.isAudioEnabled ?? true,
-      isSpeaking: syncedInfo.isSpeaking ?? participant.isSpeaking ?? false,
       role: syncedInfo.role === 'host' || participant.role === 'host' 
         ? 'host' 
         : (user?.userType === 'medecin' && participant.isLocal ? 'host' : 'participant'),
@@ -1439,29 +1265,29 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     );
   }, [participantsInfo, user]);
 
-  // ── Participants avec activeSpeaker synchronisé (utilise volumetricActiveSpeaker)
+  // ── Participants avec activeSpeaker synchronisé
   const participantsWithSpeaker = useMemo(() =>
     livekit.participants.map(p => ({
       ...p,
-      isSpeaking: p.id === (volumetricActiveSpeaker || livekit.activeSpeaker),
+      isSpeaking: p.id === livekit.activeSpeaker,
       isHandRaised: participantsInfo[p.id]?.isHandRaised ?? p.isHandRaised ?? false,
       isAudioEnabled: participantsInfo[p.id]?.isAudioEnabled ?? p.isAudioEnabled ?? true,
       role: participantsInfo[p.id]?.role === 'host' 
         ? 'host' 
         : (p.role === 'host' ? 'host' : 'participant'),
     }))
-  , [livekit.participants, volumetricActiveSpeaker, livekit.activeSpeaker, participantsInfo]);
+  , [livekit.participants, livekit.activeSpeaker, participantsInfo]);
 
   const localParticipantWithSpeaker = useMemo(() => {
     if (!livekit.localParticipant) return null;
     return {
       ...livekit.localParticipant,
       isHandRaised: isRaiseHand,
-      isSpeaking: (volumetricActiveSpeaker || livekit.activeSpeaker) === livekit.localParticipant?.id,
+      isSpeaking: livekit.activeSpeaker === livekit.localParticipant?.id,
       isAudioEnabled: livekit.isAudioEnabled,
       role: user?.userType === 'medecin' ? 'host' : 'participant',
     };
-  }, [livekit.localParticipant, volumetricActiveSpeaker, livekit.activeSpeaker, isRaiseHand, livekit.isAudioEnabled, user]);
+  }, [livekit.localParticipant, livekit.activeSpeaker, isRaiseHand, livekit.isAudioEnabled, user]);
 
   const participantCount = participantsWithSpeaker.length + (localParticipantWithSpeaker ? 1 : 0);
 
@@ -1650,7 +1476,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             </div>
           </div>
 
-          {/* Boutons de changement de layout */}
+          {/* ✅ BOUTONS DE CHANGEMENT DE LAYOUT */}
           <div style={{ display: 'flex', gap: '.5rem', marginRight: '0.5rem' }}>
             <button 
               onClick={() => setCurrentLayout(LAYOUT_TYPES.GRID)} 
@@ -1736,7 +1562,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           flexDirection: isMobile ? 'column' : 'row',
           overflow: 'hidden', background: '#1E293B',
         }}>
-          {/* Zone vidéo */}
+          {/* ✅ ZONE VIDÉO - PLUS DE calc() ! */}
           <div style={{
             flex: 1,
             minHeight: 0,
@@ -1747,7 +1573,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             <TikTokVideoGrid
               participants={participantsWithSpeaker}
               localParticipant={localParticipantWithSpeaker}
-              activeSpeaker={volumetricActiveSpeaker || livekit.activeSpeaker}
+              activeSpeaker={livekit.activeSpeaker}
               isFullscreen={isFullscreen}
               renderParticipant={renderParticipant}
               showDebug={process.env.NODE_ENV !== 'production'}
@@ -1756,6 +1582,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 setCurrentLayout(newLayout);
                 if (debug) console.log(`🎨 Layout changé manuellement: ${newLayout}`);
               }}
+              // ✅ AJOUT : passage du rôle utilisateur pour le layout consultation
               userRole={userRole}
             />
           </div>

@@ -491,10 +491,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  // DÉTECTION AUTOMATIQUE DES LAYOUTS
+  // DÉTECTION AUTOMATIQUE DES LAYOUTS (SIMPLIFIÉE)
   // ══════════════════════════════════════════════════════════════════════════
 
-  // 1️⃣ Détection du partage d'écran pour passer automatiquement en mode présentateur
+  // ✅ SEULE DÉTECTION GARDÉE : partage d'écran pour mode présentateur
+  // Les layouts consultation et speaker view sont maintenant gérés par TikTokVideoGrid
   useEffect(() => {
     if (!isInRoom) return;
 
@@ -524,41 +525,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     const interval = setInterval(checkScreenSharing, 2000);
     return () => clearInterval(interval);
   }, [isInRoom, livekit.participants, livekit.localParticipant, isPresenterMode, currentLayout, previousLayout]);
-
-  // 2️⃣ Détection automatique du layout consultation (2 participants médecin + patient)
-  useEffect(() => {
-    if (!isInRoom || isPresenterMode) return;
-    
-    const totalParticipants = livekit.participants.length + (livekit.localParticipant ? 1 : 0);
-    const isUserDoctor = user?.userType === 'medecin';
-    const hasDoctor = livekit.participants.some(p => p.role === 'host') || isUserDoctor;
-    const hasPatient = livekit.participants.some(p => p.role !== 'host') || !isUserDoctor;
-    
-    if (totalParticipants === 2 && hasDoctor && hasPatient && currentLayout !== LAYOUT_TYPES.CONSULTATION) {
-      setCurrentLayout(LAYOUT_TYPES.CONSULTATION);
-      if (debug) console.log('🎨 Passage en mode Consultation (médecin + patient)');
-    } 
-    else if (totalParticipants !== 2 && currentLayout === LAYOUT_TYPES.CONSULTATION && !isPresenterMode) {
-      setCurrentLayout(LAYOUT_TYPES.GRID);
-      if (debug) console.log('🎨 Retour au mode Grid');
-    }
-  }, [isInRoom, livekit.participants, livekit.localParticipant, isPresenterMode, currentLayout, user, debug]);
-
-  // 3️⃣ Détection automatique pour 5+ participants (speaker view)
-  useEffect(() => {
-    if (!isInRoom || isPresenterMode) return;
-    
-    const totalParticipants = livekit.participants.length + (livekit.localParticipant ? 1 : 0);
-    
-    if (totalParticipants >= 5 && currentLayout !== LAYOUT_TYPES.SPEAKER_VIEW && currentLayout !== LAYOUT_TYPES.CONSULTATION) {
-      setCurrentLayout(LAYOUT_TYPES.SPEAKER_VIEW);
-      if (debug) console.log('🎨 Passage en mode Speaker View (5+ participants)');
-    }
-    else if (totalParticipants < 5 && totalParticipants !== 2 && currentLayout === LAYOUT_TYPES.SPEAKER_VIEW && !isPresenterMode) {
-      setCurrentLayout(LAYOUT_TYPES.GRID);
-      if (debug) console.log('🎨 Retour au mode Grid');
-    }
-  }, [isInRoom, livekit.participants, livekit.localParticipant, isPresenterMode, currentLayout, debug]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // NOTIFICATIONS SYSTEME
@@ -1596,10 +1562,13 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           flexDirection: isMobile ? 'column' : 'row',
           overflow: 'hidden', background: '#1E293B',
         }}>
+          {/* ✅ ZONE VIDÉO - PLUS DE calc() ! */}
           <div style={{
-            flex: 1, minHeight: 0, position: 'relative',
-            overflow: 'hidden', background: '#000',
-            height: isMobile ? `calc(100vh - 180px)` : '100%',
+            flex: 1,
+            minHeight: 0,
+            position: 'relative',
+            overflow: 'hidden',
+            background: '#000',
           }}>
             <TikTokVideoGrid
               participants={participantsWithSpeaker}
@@ -1613,6 +1582,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 setCurrentLayout(newLayout);
                 if (debug) console.log(`🎨 Layout changé manuellement: ${newLayout}`);
               }}
+              // ✅ AJOUT : passage du rôle utilisateur pour le layout consultation
+              userRole={userRole}
             />
           </div>
 

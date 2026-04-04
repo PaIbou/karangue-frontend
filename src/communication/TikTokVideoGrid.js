@@ -1,4 +1,4 @@
-// communication/TikTokVideoGrid.js - VERSION FINALE AVEC PRÉSENTATEUR DYNAMIQUE
+// communication/TikTokVideoGrid.js - VERSION FINALE (fusion des deux corrections)
 
 import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 
@@ -14,7 +14,7 @@ const getIsTablet = () => {
 };
 
 // ─── Calcul du layout avec fallback pour les valeurs initiales ─────────────────
-const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, isTablet, hasScreenShare = false) => {
+const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, isTablet) => {
   const safeWidth = containerWidth > 0 
     ? containerWidth 
     : (typeof window !== 'undefined' ? window.innerWidth : 768);
@@ -24,17 +24,6 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
   
   const effectiveIsMobile = isMobile || safeWidth < 768;
   const effectiveIsTablet = isTablet || (safeWidth >= 768 && safeWidth < 1024);
-  
-  // ✅ NOUVEAU : Si quelqu'un partage son écran ET qu'il y a au moins 2 participants
-  if (hasScreenShare && count >= 2) {
-    return {
-      type: 'presenter-overlay',
-      aspectRatio: '16/9',
-      overlayPosition: 'bottom-right',
-      maxOverlayParticipants: 4
-    };
-  }
-  
   const MIN_HEIGHT_FOR_2_COLUMNS = 400;
   const canFit2Columns = safeHeight >= MIN_HEIGHT_FOR_2_COLUMNS;
   
@@ -109,7 +98,7 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
   return result;
 };
 
-// ─── Styles CSS complets ────────────────────────────────────────────
+// ─── Styles CSS complets (corrigés) ────────────────────────────────────────────
 const GRID_STYLES = `
   .tktk-grid-root {
     position: absolute;
@@ -136,6 +125,7 @@ const GRID_STYLES = `
   .tktk-grid-remainder .tktk-remainder-row .tktk-cell { flex: 0 0 auto; }
   .tktk-mobile-stack { display: grid; width: 100%; height: 100%; gap: 2px; }
   
+  /* TikTok Live Layout pour 3 participants sur mobile - CORRIGÉ */
   .tktk-tiktok-live {
     display: flex;
     flex-direction: column;
@@ -159,6 +149,7 @@ const GRID_STYLES = `
     background: #0F172A;
     min-height: 0;
   }
+  /* ✅ CORRECTION BUG MOBILE: flex:1 au lieu de width:33.33% fixe */
   .tktk-tiktok-live-secondary-item {
     flex: 1 1 0;
     min-width: 0;
@@ -168,6 +159,7 @@ const GRID_STYLES = `
     background: #000;
   }
   
+  /* Speaker View pour 5+ participants */
   .tktk-speaker-view {
     display: flex;
     flex-direction: column;
@@ -206,6 +198,7 @@ const GRID_STYLES = `
     border-radius: 8px;
   }
   
+  /* Consultation view pour 2 participants (desktop) */
   .tktk-consultation {
     display: flex;
     width: 100%;
@@ -245,32 +238,6 @@ const GRID_STYLES = `
   .tktk-cell-landscape { aspect-ratio: 16 / 9; }
   .tktk-video-element { width: 100%; height: 100%; object-fit: cover; object-position: center; }
   
-  /* Animations pour l'overlay */
-  .participants-overlay {
-    animation: slideUp 0.3s ease-out;
-  }
-  
-  @keyframes slideUp {
-    from {
-      opacity: 0;
-      transform: translateY(20px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-  
-  .participant-overlay-item {
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
-  }
-  
-  .participant-overlay-item:hover {
-    transform: scale(1.05);
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-    z-index: 25;
-  }
-  
   @media (max-width: 768px) {
     .tktk-speaker-secondary-item { width: 100px; }
   }
@@ -309,7 +276,7 @@ const DebugOverlay = ({
       background: 'rgba(0,0,0,0.85)',
       backdropFilter: 'blur(10px)',
       borderRadius: '12px',
-      borderLeft: `4px solid ${layout?.type === 'presenter-overlay' ? '#10B981' : '#3B82F6'}`,
+      borderLeft: `4px solid ${count === 3 && layout?.type === 'tiktok-live-3' ? '#10B981' : '#3B82F6'}`,
       fontFamily: 'monospace',
       fontSize: '11px',
       pointerEvents: 'auto',
@@ -334,8 +301,8 @@ const DebugOverlay = ({
             width: '10px', 
             height: '10px', 
             borderRadius: '50%',
-            background: layout?.type === 'presenter-overlay' ? '#10B981' : '#EF4444',
-            boxShadow: layout?.type === 'presenter-overlay' ? '0 0 5px #10B981' : 'none'
+            background: count === 3 ? '#10B981' : '#EF4444',
+            boxShadow: count === 3 ? '0 0 5px #10B981' : 'none'
           }}></span>
           <span style={{ fontWeight: 'bold', color: '#fff' }}>🎥 DEBUG</span>
         </div>
@@ -347,7 +314,7 @@ const DebugOverlay = ({
           <div style={{ marginBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '6px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: '#60A5FA' }}>👥 Participants:</span>
-              <span style={{ fontWeight: 'bold', color: '#FCD34D' }}>{count}</span>
+              <span style={{ fontWeight: 'bold', color: count === 3 ? '#10B981' : '#F59E0B' }}>{count}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
               <span style={{ color: '#60A5FA' }}>📡 Peers reçus:</span>
@@ -360,10 +327,10 @@ const DebugOverlay = ({
               <span style={{ color: '#60A5FA' }}>🎨 Layout type:</span>
               <span style={{ fontWeight: 'bold', color: '#FCD34D' }}>{layout?.type || '?'}</span>
             </div>
-            {layout?.type === 'presenter-overlay' && (
+            {layout?.type === 'tiktok-live-3' && (
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
-                <span style={{ color: '#60A5FA' }}>✅ Mode Présentateur:</span>
-                <span style={{ fontWeight: 'bold', color: '#10B981' }}>Écran partagé + overlay</span>
+                <span style={{ color: '#60A5FA' }}>✅ Layout 3P:</span>
+                <span style={{ fontWeight: 'bold', color: '#10B981' }}>1 grand + 2 petits</span>
               </div>
             )}
           </div>
@@ -382,7 +349,7 @@ const DebugOverlay = ({
           </div>
           
           <div style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px solid rgba(255,255,255,0.1)', fontSize: '9px', color: '#6B7280', textAlign: 'center' }}>
-            Appuyez pour réduire | {layout?.type === 'presenter-overlay' ? '✅ Mode Présentateur actif' : 'Layout standard'}
+            Appuyez pour réduire | {count === 3 ? '✅ Layout 3P actif' : '⚠️ Layout standard'}
           </div>
         </div>
       )}
@@ -399,18 +366,12 @@ const TikTokVideoGrid = ({
   renderParticipant,
   onLayoutCalculated = null,
   showDebug = true,
-  currentLayout: externalLayout = null,
-  onLayoutChange = null,
-  userRole = 'participant',
-  pinnedParticipantId = null,
-  onPinParticipant = null,
 }) => {
   injectStyles();
 
   const [isMobile, setIsMobile] = useState(getIsMobile);
   const [isTablet, setIsTablet] = useState(getIsTablet);
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
-  const [overlayVisible, setOverlayVisible] = useState(true);
   const containerRef = useRef(null);
   
   const renderCountRef = useRef(0);
@@ -461,29 +422,15 @@ const TikTokVideoGrid = ({
   const count = allParticipants.length;
   const peersCount = participants.length;
 
-  // Calcul du layout avec prise en compte du partage d'écran
-  const computedLayout = useMemo(
-    () => {
-      const hasScreenShare = allParticipants.some(p => p.isScreenSharing === true);
-      return computeTikTokLayout(
-        count, 
-        containerSize.height, 
-        containerSize.width, 
-        isMobile, 
-        isTablet,
-        hasScreenShare
-      );
-    },
-    [count, containerSize.height, containerSize.width, isMobile, isTablet, allParticipants]
+  const layout = useMemo(
+    () => computeTikTokLayout(count, containerSize.height, containerSize.width, isMobile, isTablet),
+    [count, containerSize.height, containerSize.width, isMobile, isTablet]
   );
-
-  // Utiliser le layout externe s'il est fourni, sinon le layout calculé
-  const layout = externalLayout ? { type: externalLayout, aspectRatio: '16/9' } : computedLayout;
 
   useEffect(() => {
     if (count === 3 && process.env.NODE_ENV !== 'production') {
       console.log('═══════════════════════════════════════════════');
-      console.log('🔍 DEBUG LAYOUT');
+      console.log('🔍 DEBUG 3 PARTICIPANTS');
       console.log(`📊 Count: ${count}`);
       console.log(`📦 Container: ${containerSize.width}x${containerSize.height}`);
       console.log(`📱 Mobile: ${isMobile}`);
@@ -502,7 +449,7 @@ const TikTokVideoGrid = ({
     (participant, extraStyle = {}, key) => {
       if (!participant) return null;
       
-      const skipAspectRatio = layout.type === 'tiktok-live-3' || layout.type === 'presenter-overlay';
+      const skipAspectRatio = layout.type === 'tiktok-live-3';
       const aspectClass = skipAspectRatio
         ? ''
         : layout.aspectRatio === '9/16'
@@ -522,213 +469,15 @@ const TikTokVideoGrid = ({
     [layout.aspectRatio, layout.type, renderParticipant]
   );
 
-  // Fonction améliorée pour le layout featured+stack avec gestion de l'orateur actif et de l'épinglage
+  // Layout featured+stack : toujours premier participant en avant, ordre fixe
   const getFeaturedAndStack = useCallback(() => {
-    if (layout.type !== 'featured-plus-stack' && layout.type !== 'speaker-view') {
-      return { featured: null, stack: [] };
-    }
-    
-    // ✅ Si un participant est épinglé, on le met en avant
-    if (pinnedParticipantId) {
-      const pinned = allParticipants.find(p => p.id === pinnedParticipantId);
-      if (pinned) {
-        const stack = allParticipants.filter(p => p.id !== pinnedParticipantId);
-        return { featured: pinned, stack };
-      }
-    }
-    
-    // ✅ Trouver l'orateur actif
-    // 1. Chercher la personne qui parle (activeSpeaker)
-    let featuredParticipant = allParticipants.find(p => p.id === activeSpeaker && !p.isLocal);
-    
-    // 2. Si personne ne parle, prendre le partage d'écran
-    if (!featuredParticipant) {
-      featuredParticipant = allParticipants.find(p => p.isScreenSharing === true);
-    }
-    
-    // 3. Sinon, prendre le premier participant non-local
-    if (!featuredParticipant) {
-      featuredParticipant = allParticipants.find(p => !p.isLocal);
-    }
-    
-    // 4. En dernier recours, prendre le local
-    if (!featuredParticipant) {
-      featuredParticipant = allParticipants[0];
-    }
-    
-    // Les autres (stack) sont tous les autres participants
-    const stack = allParticipants.filter(p => p.id !== featuredParticipant.id);
-    
-    return { featured: featuredParticipant, stack };
-  }, [layout, allParticipants, activeSpeaker, pinnedParticipantId]);
+    if (layout.type !== 'featured-plus-stack') return { featured: null, stack: [] };
+    return { featured: allParticipants[0], stack: allParticipants.slice(1, 3) };
+  }, [layout, allParticipants]);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // RENDU DES DIFFÉRENTS LAYOUTS
   // ═══════════════════════════════════════════════════════════════════════════
-
-  // ✅ NOUVEAU LAYOUT : PRESENTER OVERLAY (comme Google Meet/Zoom)
-  if (layout.type === 'presenter-overlay') {
-    // Trouver la personne qui partage son écran
-    const screenSharer = allParticipants.find(p => p.isScreenSharing === true);
-    // Les autres participants
-    const otherParticipants = allParticipants.filter(p => p.id !== screenSharer?.id);
-    
-    // Si pour une raison X, on n'a pas de screenSharer, on utilise le premier participant
-    const mainParticipant = screenSharer || allParticipants[0];
-    const overlayParticipants = otherParticipants;
-    const maxOverlay = 4;
-    
-    return (
-      <div ref={containerRef} className="tktk-grid-root" style={{ position: 'relative' }}>
-        {/* Flux principal : l'écran partagé ou la personne qui parle */}
-        <div className="presenter-main" style={{ 
-          width: '100%', 
-          height: '100%', 
-          position: 'relative',
-          background: '#000'
-        }}>
-          {renderCell(mainParticipant, { width: '100%', height: '100%' })}
-          
-          {/* Badge "Partage d'écran" */}
-          {screenSharer && (
-            <div style={{
-              position: 'absolute',
-              top: '16px',
-              left: '16px',
-              background: 'rgba(0,0,0,0.7)',
-              backdropFilter: 'blur(8px)',
-              padding: '6px 12px',
-              borderRadius: '20px',
-              color: '#F59E0B',
-              fontSize: '12px',
-              fontWeight: '600',
-              zIndex: 20,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}>
-              <i className="fas fa-desktop"></i>
-              <span>Partage d'écran • {screenSharer.name}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Overlay des participants (comme Google Meet) */}
-        {overlayVisible && overlayParticipants.length > 0 && (
-          <div className="participants-overlay" style={{
-            position: 'absolute',
-            bottom: '20px',
-            right: '20px',
-            display: 'flex',
-            gap: '8px',
-            background: 'rgba(0,0,0,0.6)',
-            backdropFilter: 'blur(12px)',
-            padding: '12px',
-            borderRadius: '16px',
-            zIndex: 20,
-            border: '1px solid rgba(255,255,255,0.2)',
-            transition: 'all 0.3s ease'
-          }}>
-            {overlayParticipants.slice(0, maxOverlay).map((p) => (
-              <div 
-                key={p.id} 
-                className="participant-overlay-item"
-                style={{
-                  width: isMobile ? '80px' : '140px',
-                  height: isMobile ? '45px' : '79px',
-                  borderRadius: '8px',
-                  overflow: 'hidden',
-                  position: 'relative',
-                  cursor: 'pointer',
-                  border: p.isSpeaking ? '2px solid #22C55E' : 'none',
-                  transition: 'all 0.2s ease'
-                }}
-                onClick={() => {
-                  if (onPinParticipant) {
-                    onPinParticipant(pinnedParticipantId === p.id ? null : p.id);
-                  }
-                }}
-              >
-                {renderCell(p, { width: '100%', height: '100%' })}
-                
-                {/* Nom du participant en overlay */}
-                <div style={{
-                  position: 'absolute',
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  background: 'linear-gradient(to top, rgba(0,0,0,0.8), transparent)',
-                  padding: '4px 6px',
-                  fontSize: '10px',
-                  color: 'white',
-                  textAlign: 'center',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis'
-                }}>
-                  {p.name}
-                  {!p.isAudioEnabled && <i className="fas fa-microphone-slash" style={{ marginLeft: '4px', fontSize: '8px', color: '#EF4444' }}></i>}
-                </div>
-              </div>
-            ))}
-            
-            {/* Indicateur "plus de participants" */}
-            {overlayParticipants.length > maxOverlay && (
-              <div style={{
-                width: isMobile ? '80px' : '140px',
-                height: isMobile ? '45px' : '79px',
-                borderRadius: '8px',
-                background: 'rgba(255,255,255,0.1)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '14px',
-                fontWeight: 'bold',
-                color: 'white',
-                cursor: 'pointer'
-              }}>
-                +{overlayParticipants.length - maxOverlay}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Bouton pour masquer/afficher l'overlay */}
-        {overlayParticipants.length > 0 && (
-          <button
-            onClick={() => setOverlayVisible(!overlayVisible)}
-            style={{
-              position: 'absolute',
-              bottom: '20px',
-              right: overlayParticipants.length > 0 ? 'calc(20px + ' + (isMobile ? '80px' : '140px') + ' * ' + Math.min(overlayParticipants.length, maxOverlay) + ' + 20px)' : '20px',
-              background: 'rgba(0,0,0,0.6)',
-              border: 'none',
-              borderRadius: '20px',
-              padding: '6px 10px',
-              color: 'white',
-              cursor: 'pointer',
-              fontSize: '12px',
-              zIndex: 21
-            }}
-            title={overlayVisible ? "Masquer les participants" : "Afficher les participants"}
-          >
-            <i className={`fas fa-${overlayVisible ? 'eye-slash' : 'eye'}`}></i>
-          </button>
-        )}
-        
-        {showDebug && (
-          <DebugOverlay 
-            count={count}
-            layout={layout}
-            containerSize={containerSize}
-            isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
-            peersCount={peersCount}
-          />
-        )}
-      </div>
-    );
-  }
 
   // Layout TikTok Live pour 3 participants (mobile)
   if (layout.type === 'tiktok-live-3') {
@@ -744,6 +493,7 @@ const TikTokVideoGrid = ({
           <div className="tktk-tiktok-live-secondary">
             {secondaryParticipants.map((p) => (
               <div key={p.id} className="tktk-tiktok-live-secondary-item">
+                {/* ✅ FIX: passer aspectRatio:'unset' pour éviter le conflit */}
                 {renderCell(p, { width: '100%', height: '100%', aspectRatio: 'unset' })}
               </div>
             ))}
@@ -755,7 +505,12 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+            participantsList={allParticipants.map(p => ({ 
+              id: p.id, 
+              name: p.name, 
+              isLocal: p.isLocal,
+              hasStream: !!(p.stream || p.videoTrack) 
+            }))}
             peersCount={peersCount}
           />
         )}
@@ -765,16 +520,17 @@ const TikTokVideoGrid = ({
 
   // Layout Speaker View pour 5+ participants
   if (layout.type === 'speaker-view') {
-    const { featured, stack } = getFeaturedAndStack();
+    const mainParticipant = allParticipants[0];
+    const secondaryParticipants = allParticipants.slice(1);
     
     return (
       <div ref={containerRef} className="tktk-grid-root">
         <div className="tktk-speaker-view">
           <div className="tktk-speaker-main">
-            {featured && renderCell(featured, { width: '100%', height: '100%' })}
+            {renderCell(mainParticipant, { width: '100%', height: '100%' })}
           </div>
           <div className="tktk-speaker-secondary">
-            {stack.map((p) => (
+            {secondaryParticipants.map((p) => (
               <div key={p.id} className="tktk-speaker-secondary-item">
                 {renderCell(p, { width: '100%', height: '100%' })}
               </div>
@@ -787,7 +543,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -818,7 +574,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -839,7 +595,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -878,7 +634,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -910,7 +666,7 @@ const TikTokVideoGrid = ({
               layout={layout}
               containerSize={containerSize}
               isMobile={isMobile}
-              participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+              participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
               peersCount={peersCount}
             />
           )}
@@ -935,7 +691,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -943,7 +699,7 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // Layout Featured + Stack avec mise en avant de l'orateur actif
+  // ✅ CORRECTION: Layout Featured + Stack avec mise en avant de l'orateur actif
   if (layout.type === 'featured-plus-stack') {
     const { featured, stack } = getFeaturedAndStack();
     if (!featured) return null;
@@ -968,7 +724,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -996,7 +752,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -1053,7 +809,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -1083,7 +839,7 @@ const TikTokVideoGrid = ({
             layout={layout}
             containerSize={containerSize}
             isMobile={isMobile}
-            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+            participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
             peersCount={peersCount}
           />
         )}
@@ -1100,7 +856,7 @@ const TikTokVideoGrid = ({
           layout={layout}
           containerSize={containerSize}
           isMobile={isMobile}
-          participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal }))}
+          participantsList={allParticipants.map(p => ({ id: p.id, name: p.name, isLocal: p.isLocal, hasStream: !!(p.stream || p.videoTrack) }))}
           peersCount={peersCount}
         />
       )}

@@ -83,7 +83,8 @@ const SessionControls = ({
       padding: isMobile ? '1rem' : '1.5rem',
       backdropFilter: 'blur(10px)',
       position: 'relative',
-      zIndex: 100
+      zIndex: 100,
+      flexShrink: 0,
     }}>
       <style>{globalStyles}</style>
       

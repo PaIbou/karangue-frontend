@@ -1691,17 +1691,19 @@ const DoctorDashboard = () => {
         .conference-active .doctor-header   { display: none !important; }
         .conference-active .welcome-section { display: none !important; }
         .conference-active .tabs-header     { display: none !important; }
-        .conference-active .doctor-main     { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; }
-        .conference-active .tabs-container  { margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; height: 100vh !important; overflow: hidden !important; }
-        .conference-active .tab-content     { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; }
+        .conference-active .doctor-main     { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+        .conference-active .tabs-container  { margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+        .conference-active .tab-content     { padding: 0 !important; margin: 0 !important; flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+        .conference-active .tab-content > div { flex: 1 !important; min-height: 0 !important; height: 100% !important; }
 
         @media (max-width: 768px) {
           .conference-active .doctor-header   { display: none !important; }
           .conference-active .welcome-section { display: none !important; }
           .conference-active .tabs-header     { display: none !important; }
-          .conference-active .doctor-main     { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; }
-          .conference-active .tabs-container  { margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; height: 100vh !important; overflow: hidden !important; }
-          .conference-active .tab-content     { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; }
+          .conference-active .doctor-main     { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+          .conference-active .tabs-container  { margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+          .conference-active .tab-content     { padding: 0 !important; margin: 0 !important; flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+          .conference-active .tab-content > div { flex: 1 !important; min-height: 0 !important; height: 100% !important; }
         }
 
         .doctor-dashboard {

@@ -1384,10 +1384,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{
-          height: '100vh', maxHeight: '100vh',
+          height: '100%', width: '100%',
           backgroundColor: '#0F172A',
           overflow: 'hidden', display: 'flex', flexDirection: 'column',
-          position: 'relative', width: '100%',
+          position: 'relative',
         }}
       >
         <style>{globalStyles}</style>

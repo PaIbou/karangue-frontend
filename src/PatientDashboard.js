@@ -1342,20 +1342,21 @@ const PatientDashboard = () => {
           .call-active .tab-navigation     { display: none !important; }
           .call-active .dashboard-main     { padding: 0 !important; margin: 0 !important; }
           
-          /* ✅ MODIFICATION 6: Masquer header et onglets pendant la conférence UNIQUEMENT quand on est DANS une salle */
           .conference-active .dashboard-header { display: none !important; }
           .conference-active .tab-navigation { display: none !important; }
-          .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; }
-          .conference-active .dashboard-main > div:first-child { height: 100% !important; min-height: 100vh !important; }
-          .conference-active .tab-content { padding: 0 !important; margin: 0 !important; height: 100vh !important; border-radius: 0 !important; box-shadow: none !important; }
+          .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+          .conference-active .dashboard-main > div:first-child { flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+          .conference-active .tab-content { padding: 0 !important; margin: 0 !important; flex: 1 !important; min-height: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+          .conference-active .tab-content > div { flex: 1 !important; min-height: 0 !important; height: 100% !important; }
         }
         
         /* Version desktop aussi */
         .conference-active .dashboard-header { display: none !important; }
         .conference-active .tab-navigation { display: none !important; }
-        .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; }
-        .conference-active .dashboard-main > div:first-child { height: 100% !important; min-height: 100vh !important; }
-        .conference-active .tab-content { padding: 0 !important; margin: 0 !important; height: 100vh !important; border-radius: 0 !important; box-shadow: none !important; }
+        .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+        .conference-active .dashboard-main > div:first-child { flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+        .conference-active .tab-content { padding: 0 !important; margin: 0 !important; flex: 1 !important; min-height: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
+        .conference-active .tab-content > div { flex: 1 !important; min-height: 0 !important; height: 100% !important; }
         
         .header-content { max-width: 1200px; margin: 0 auto; padding: 0 1rem; display: flex; justify-content: space-between; align-items: center; }
         .logo { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; font-weight: 700; }

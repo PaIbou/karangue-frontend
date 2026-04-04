@@ -7,7 +7,8 @@
 // ✅ Détection de rôle sécurisée → via participant.metadata (plus via le nom)
 // ✅ notifiedParticipantsRef / previousParticipantsRef supprimés
 // ✅ Mode plein écran corrigé → plus d'espace blanc à droite
-// ✅ Chat avec position absolute → parfaitement collé au bord droit
+// ✅ userRole initial corrigé → basé sur user.userType
+// ✅ Mode présentateur supporté → props passées à TikTokVideoGrid
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -406,7 +407,7 @@ const globalStyles = `
     display:inline-flex;align-items:center;gap:4px;
   }
   
-  /* ✅ CORRECTION PLEIN ÉCRAN */
+  /* ✅ CORRECTION PLEIN ÉCRAN - PAS D'ESPACE BLANC */
   .fullscreen-mode {
     position: fixed !important;
     top: 0 !important;
@@ -423,12 +424,7 @@ const globalStyles = `
     overflow: hidden !important;
   }
   
-  .fullscreen-mode * {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-  }
-  
+  /* Empêcher le scroll du body en fullscreen */
   body:has(.fullscreen-mode) {
     overflow: hidden !important;
     margin: 0 !important;
@@ -563,7 +559,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const [chatMessages,         setChatMessages]         = useState([]);
   const [newChatMessage,       setNewChatMessage]       = useState('');
   const [unreadMessagesCount,  setUnreadMessagesCount]  = useState(0);
-  const [userRole,             setUserRole]             = useState('participant');
+  // ✅ CORRECTION : userRole initial basé sur user.userType
+  const [userRole,             setUserRole]             = useState(() => 
+    user?.userType === 'medecin' ? 'host' : 'participant'
+  );
   const [waitingRoomUsers,     setWaitingRoomUsers]     = useState([]);
   const [showWaitingRoomModal, setShowWaitingRoomModal] = useState(false);
   const [isMutedAll,           setIsMutedAll]           = useState(false);
@@ -610,6 +609,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     else          onLeaveRoom?.();
   }, [isInRoom, onEnterRoom, onLeaveRoom]);
 
+  // ✅ Mise à jour userRole quand user change
   useEffect(() => {
     setUserRole(user?.userType === 'medecin' ? 'host' : 'participant');
   }, [user]);
@@ -709,20 +709,19 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }, []),
 
     onScreenShareStarted: useCallback(({ participantId, participantName }) => {
-      setPreviousLayout(prev => prev);
+      setPreviousLayout(currentLayout);
       setCurrentLayout(LAYOUT_TYPES.PRESENTER);
       setIsPresenterMode(true);
       setScreenSharerId(participantId);
       sendSystemNotificationRef.current?.(`📺 ${participantName} partage son écran`, 'info');
-    }, []),
+    }, [currentLayout]),
 
     onScreenShareStopped: useCallback(() => {
-      setPreviousLayout(prev => prev);
-      setCurrentLayout(prev => prev === LAYOUT_TYPES.PRESENTER ? LAYOUT_TYPES.GRID : prev);
+      setCurrentLayout(previousLayout === LAYOUT_TYPES.PRESENTER ? LAYOUT_TYPES.GRID : previousLayout);
       setIsPresenterMode(false);
       setScreenSharerId(null);
       sendSystemNotificationRef.current?.(`📺 Partage d'écran arrêté`, 'info');
-    }, []),
+    }, [previousLayout]),
   });
 
   const sendSystemNotificationRef = useRef(null);
@@ -1348,6 +1347,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       role: syncedInfo.role === 'host' || participant.role === 'host'
         ? 'host'
         : (user?.userType === 'medecin' && participant.isLocal ? 'host' : 'participant'),
+      isScreenSharing: participant.isScreenSharing || false,
     };
     return (
       <LiveKitVideo
@@ -1365,6 +1365,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       isHandRaised:   participantsInfo[p.id]?.isHandRaised   ?? p.isHandRaised   ?? false,
       isAudioEnabled: participantsInfo[p.id]?.isAudioEnabled ?? p.isAudioEnabled ?? true,
       role: participantsInfo[p.id]?.role === 'host' ? 'host' : (p.role === 'host' ? 'host' : 'participant'),
+      isScreenSharing: participantsInfo[p.id]?.isScreenSharing ?? p.isScreenSharing ?? false,
     }))
   , [livekit.participants, participantsInfo]);
 
@@ -1375,17 +1376,16 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       isHandRaised:   isRaiseHand,
       isAudioEnabled: livekit.isAudioEnabled,
       role:           user?.userType === 'medecin' ? 'host' : 'participant',
+      isScreenSharing: livekit.isScreenSharing,
     };
-  }, [livekit.localParticipant, isRaiseHand, livekit.isAudioEnabled, user]);
+  }, [livekit.localParticipant, isRaiseHand, livekit.isAudioEnabled, livekit.isScreenSharing, user]);
 
   const participantCount = participantsWithSpeaker.length + (localParticipantWithSpeaker ? 1 : 0);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RENDU MODE SALLE - AVEC POSITION ABSOLUTE POUR LE CHAT
+  // RENDU MODE SALLE
   // ══════════════════════════════════════════════════════════════════════════
   if (isInRoom && selectedSession) {
-    const chatWidth = isMobile ? '100%' : '340px';
-    
     return (
       <div
         ref={fullscreenRef}
@@ -1447,11 +1447,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             </div>
           </div>
 
-          {/* Boutons de layout */}
+          {/* Boutons de layout - AJOUT DU BOUTON PRÉSENTATEUR */}
           <div style={{ display: 'flex', gap: '.5rem', marginRight: '0.5rem' }}>
             {[
               { key: LAYOUT_TYPES.GRID,         icon: 'fa-th',          label: 'Grille',   title: 'Vue grille' },
               { key: LAYOUT_TYPES.SPOTLIGHT,     icon: 'fa-star-of-life',label: 'Spotlight',title: 'Vue spotlight' },
+              { key: LAYOUT_TYPES.PRESENTER,     icon: 'fa-chalkboard-teacher', label: 'Présentateur', title: 'Mode présentateur' },
               { key: LAYOUT_TYPES.SPEAKER_VIEW,  icon: 'fa-user-circle', label: 'Speaker',  title: 'Vue présentateur' },
             ].map(({ key, icon, label, title }) => (
               <button
@@ -1505,25 +1506,23 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </div>
         </div>
 
-        {/* ── ZONE PRINCIPALE : vidéos + chat AVEC POSITION ABSOLUTE ── */}
+        {/* ── ZONE PRINCIPALE : vidéos + chat ── */}
         <div style={{
           flex: 1,
           minHeight: 0,
-          position: 'relative',
+          display: 'flex',
+          flexDirection: isMobile ? 'column' : 'row',
           overflow: 'hidden',
           background: '#1E293B',
           width: '100%',
         }}>
-          {/* Zone vidéo - prend tout l'espace disponible */}
           <div style={{ 
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: isChatOpen ? (isMobile ? 0 : `340px`) : 0,
-            bottom: 0,
+            flex: 1,
+            minHeight: 0,
+            position: 'relative',
             overflow: 'hidden',
             background: '#000',
-            transition: 'right 0.3s ease-in-out',
+            width: '100%',
           }}>
             <TikTokVideoGrid
               participants={participantsWithSpeaker}
@@ -1537,32 +1536,26 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 if (debug) console.log(`🎨 Layout changé: ${newLayout}`);
               }}
               userRole={userRole}
+              activeSpeaker={livekit.activeSpeaker}
             />
           </div>
 
-          {/* Chat - collé au bord droit avec position absolute */}
           {isChatOpen && (
             <div style={{
-              position: 'absolute',
-              top: 0,
-              right: 0,
-              bottom: 0,
-              width: isMobile ? '100%' : '340px',
-              background: 'rgba(15,23,42,.98)',
-              borderLeft: '1px solid rgba(255,255,255,.1)',
-              display: 'flex',
-              flexDirection: 'column',
-              backdropFilter: 'blur(10px)',
-              zIndex: 10,
-              boxShadow: '-4px 0 20px rgba(0,0,0,0.3)',
+              background:'rgba(15,23,42,.95)',
+              borderLeft: !isMobile?'1px solid rgba(255,255,255,.1)':'none',
+              borderTop:   isMobile?'1px solid rgba(255,255,255,.1)':'none',
+              display:'flex',flexDirection:'column',
+              backdropFilter:'blur(10px)',
+              width: isMobile?'100%':'340px',
+              height: isMobile?'40vh':'auto',
+              position: isMobile?'absolute':'relative',
+              bottom: isMobile?'80px':'auto',
+              zIndex:1000,
             }}>
               <div style={{
-                padding:'1rem 1.25rem',
-                borderBottom:'1px solid rgba(255,255,255,.1)',
-                display:'flex',
-                justifyContent:'space-between',
-                alignItems:'center',
-                flexShrink: 0,
+                padding:'1rem 1.25rem',borderBottom:'1px solid rgba(255,255,255,.1)',
+                display:'flex',justifyContent:'space-between',alignItems:'center',
               }}>
                 <h3 style={{ color:'white',margin:0,fontSize:'.95rem',fontWeight:'700' }}>
                   <i className="fas fa-comments" style={{ marginRight:8,color:'#60A5FA' }}></i>
@@ -1615,7 +1608,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 })}
               </div>
 
-              <div style={{ padding:'.75rem',borderTop:'1px solid rgba(255,255,255,.1)',display:'flex',gap:'.5rem',flexShrink: 0 }}>
+              <div style={{ padding:'.75rem',borderTop:'1px solid rgba(255,255,255,.1)',display:'flex',gap:'.5rem' }}>
                 <input
                   type="text" value={newChatMessage}
                   onChange={e => setNewChatMessage(e.target.value)}
@@ -1671,7 +1664,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RENDU LOBBY (inchangé)
+  // RENDU LOBBY (reste identique)
   // ══════════════════════════════════════════════════════════════════════════
 
   const CreatorCodeModal = () => {

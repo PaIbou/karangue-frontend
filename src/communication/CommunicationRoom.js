@@ -10,7 +10,7 @@
 // ✅ Mode présentateur supporté → props passées à TikTokVideoGrid
 // ✅ Bouton "Couper tous" corrigé → avec politique de droits et logs intégrés
 // ✅ Logs de débogage → panneau visible pour diagnostiquer les problèmes
-// ✅ Transfert automatique des droits → au premier médecin qui rejoint (CORRIGÉ)
+// ✅ CORRECTION MAJEURE: Mise à jour immédiate de doctorsInRoom
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -97,7 +97,7 @@ const LiveKitVideo = ({ participant, style = {} }) => (
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// HOOK useLiveKitRoom
+// HOOK useLiveKitRoom (VERSION CORRIGÉE)
 // ─────────────────────────────────────────────────────────────────────────────
 const useLiveKitRoom = ({
   token,
@@ -586,10 +586,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const [muteLogs, setMuteLogs] = useState([]);
   const [showMuteLogs, setShowMuteLogs] = useState(false);
 
-  // 🔥 TRANSFERT AUTOMATIQUE DES DROITS
-  const [effectiveAdminId, setEffectiveAdminId] = useState(null);
-  const [rightsTransferred, setRightsTransferred] = useState(false);
-
   // États layouts
   const [currentLayout,   setCurrentLayout]   = useState(LAYOUT_TYPES.GRID);
   const [previousLayout,  setPreviousLayout]  = useState(LAYOUT_TYPES.GRID);
@@ -625,11 +621,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     const log = {
       id: Date.now(),
       time: new Date().toLocaleTimeString(),
-      level,
+      level, // 'info', 'warning', 'error', 'success', 'debug'
       message,
       data
     };
     setMuteLogs(prev => [log, ...prev].slice(0, 50));
+    // Affiche aussi dans la console
     const prefix = `[MUTE-DEBUG] ${log.time} [${level.toUpperCase()}]`;
     if (data) {
       console.log(prefix, message, data);
@@ -637,6 +634,20 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       console.log(prefix, message);
     }
   }, []);
+
+  // 🔥 DEBUG: Surveiller l'état des médecins
+  useEffect(() => {
+    addMuteLog('debug', '📊 État doctorsInRoom mis à jour', {
+      doctorsCount: doctorsInRoom.size,
+      doctorsList: Array.from(doctorsInRoom),
+      participantsCount: Object.keys(participantsInfo).length,
+      participantsList: Object.entries(participantsInfo).map(([id, info]) => ({
+        id,
+        name: info.userName,
+        type: info.userType
+      }))
+    });
+  }, [doctorsInRoom, participantsInfo, addMuteLog]);
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth < 768);
@@ -702,7 +713,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     else document.exitFullscreen?.();
   }, []);
 
-  // ── LiveKit hook
+  // ── LiveKit hook (VERSION AVEC CALLBACKS CORRIGÉS)
   const livekit = useLiveKitRoom({
     token:     livekitToken,
     serverUrl: LIVEKIT_URL,
@@ -718,8 +729,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setChatMessages([]);
       setParticipantsInfo({});
       setDoctorsInRoom(new Set());
-      setEffectiveAdminId(null);
-      setRightsTransferred(false);
       showMessage('Déconnecté de la session', 'info');
     },
 
@@ -743,10 +752,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         setDoctorsInRoom(prev => {
           const newSet = new Set(prev);
           newSet.add(participantId);
-          addMuteLog('info', `👨‍⚕️ Médecin ajouté: ${participantName}`, { 
+          addMuteLog('info', `👨‍⚕️ Médecin détecté: ${participantName}`, { 
             participantId, 
-            totalDoctors: newSet.size,
-            doctorsList: Array.from(newSet)
+            totalDoctors: newSet.size 
           });
           return newSet;
         });
@@ -762,13 +770,13 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         return newInfo;
       });
       
-      // 🔥 Retirer le médecin de la liste
+      // 🔥 CRITICAL: Retirer le médecin de la liste
       setDoctorsInRoom(prev => {
         const newSet = new Set(prev);
         const wasDoctor = newSet.has(participantId);
         newSet.delete(participantId);
         if (wasDoctor) {
-          addMuteLog('info', `👨‍⚕️ Médecin retiré: ${participantName}`, { 
+          addMuteLog('info', `👨‍⚕️ Médecin parti: ${participantName}`, { 
             participantId, 
             remainingDoctors: newSet.size 
           });
@@ -819,70 +827,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   useEffect(() => {
     sendSystemNotificationRef.current = sendSystemNotification;
   }, [sendSystemNotification]);
-
-  // Effet pour synchroniser doctorsInRoom avec participantsInfo (fallback)
-  useEffect(() => {
-    const doctors = new Set();
-    Object.entries(participantsInfo).forEach(([id, info]) => {
-      if (info.userType === 'medecin' || info.role === 'host') {
-        doctors.add(id);
-      }
-    });
-    
-    if (doctors.size !== doctorsInRoom.size) {
-      addMuteLog('debug', '🔄 Synchronisation doctorsInRoom', {
-        oldDoctors: Array.from(doctorsInRoom),
-        newDoctors: Array.from(doctors)
-      });
-      setDoctorsInRoom(doctors);
-    }
-  }, [participantsInfo, doctorsInRoom, addMuteLog]);
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // TRANSFERT AUTOMATIQUE DES DROITS AU PREMIER MÉDECIN QUI REJOINT
-  // ══════════════════════════════════════════════════════════════════════════
-  useEffect(() => {
-    if (!selectedSession || !isInRoom) return;
-    
-    const creatorType = selectedSession?.creator?.userType || selectedSession?.creatorType;
-    const isCreatorPatient = creatorType === 'patient' || selectedSession?.createdByPatient === true;
-    const hasDoctorInRoom = doctorsInRoom.size > 0;
-    
-    addMuteLog('debug', '🔍 Vérification transfert droits', {
-      isCreatorPatient,
-      hasDoctorInRoom,
-      doctorsInRoom: Array.from(doctorsInRoom),
-      rightsTransferred,
-      effectiveAdminId,
-      selectedSessionId: selectedSession?.id
-    });
-    
-    if (isCreatorPatient && hasDoctorInRoom && !rightsTransferred) {
-      const firstDoctorId = Array.from(doctorsInRoom)[0];
-      const firstDoctorName = participantsInfo[firstDoctorId]?.userName || 'Le médecin';
-      
-      addMuteLog('info', `🔄 TRANSFERT DES DROITS à ${firstDoctorName}`, { 
-        firstDoctorId,
-        doctorsList: Array.from(doctorsInRoom)
-      });
-      
-      setEffectiveAdminId(firstDoctorId);
-      setRightsTransferred(true);
-      
-      sendSystemNotification(`🔄 Les droits d'administration ont été transférés à ${firstDoctorName}`, 'warning');
-      
-      if (currentUserId === firstDoctorId) {
-        showMessage(`✅ Vous êtes maintenant l'administrateur de cette session. Vous pouvez couper les micros.`, 'success');
-      }
-    }
-    
-    if (!isCreatorPatient && !effectiveAdminId) {
-      const creatorId = selectedSession?.creator?._id?.toString();
-      setEffectiveAdminId(creatorId);
-      addMuteLog('debug', '👨‍⚕️ Créateur médecin - Garde les droits', { creatorId });
-    }
-    
-  }, [selectedSession, isInRoom, doctorsInRoom, participantsInfo, rightsTransferred, currentUserId, sendSystemNotification, showMessage, addMuteLog, effectiveAdminId]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // NOTIFICATIONS SYSTÈME
@@ -967,83 +911,63 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [sendSystemNotification]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // GESTION DES COMMANDES DE MUTE - AVEC TRANSFERT DE DROITS
+  // GESTION DES COMMANDES DE MUTE - VERSION AVEC LOGS INTÉGRÉS
   // ══════════════════════════════════════════════════════════════════════════
 
-  const canMuteAll = useCallback((userId, originalCreatorId, doctorsInRoomList, userType) => {
+  /**
+   * Détermine si un utilisateur a le droit de couper les micros
+   */
+  const canMuteAll = useCallback((userId, sessionCreatorId, doctorsInRoomList, userType) => {
     if (userType === 'admin') return true;
-    
-    const actualAdminId = effectiveAdminId || originalCreatorId;
-    
-    if (userId === originalCreatorId) return true;
-    if (userId === actualAdminId) return true;
-    
+    if (userId === sessionCreatorId) return true;
     if (userType === 'medecin') {
       const doctorsArray = Array.from(doctorsInRoomList);
-      const mainDoctorId = effectiveAdminId || (doctorsArray.length > 0 ? doctorsArray[0] : null);
-      if (mainDoctorId && userId === mainDoctorId) return true;
+      if (doctorsArray.length > 0 && doctorsArray[0] === userId) return true;
     }
-    
     return false;
-  }, [effectiveAdminId]);
+  }, []);
 
+  /**
+   * Coupe tous les micros des participants - AVEC LOGS
+   */
   const handleMuteAll = useCallback(() => {
     addMuteLog('info', '🚀 Début - Couper tous les micros');
     
-    const originalCreatorId = selectedSession?.creator?._id?.toString() 
+    const sessionCreatorId = selectedSession?.creator?._id?.toString() 
       || selectedSession?.creatorId
       || selectedSession?.creator?.id?.toString();
-    
-    const actualAdminId = effectiveAdminId || originalCreatorId;
     
     addMuteLog('debug', 'État actuel', {
       currentUserId,
       currentUserType,
       doctorsInRoom: Array.from(doctorsInRoom),
-      originalCreatorId,
-      effectiveAdminId,
-      actualAdminId,
-      rightsTransferred,
       mutePolicy,
       participantsCount: livekit.participants.length,
+      participantsInfoKeys: Object.keys(participantsInfo),
+      sessionCreatorId
     });
     
+    // Vérifier les droits
     const doctorsArray = Array.from(doctorsInRoom);
-    const isAdmin = currentUserType === 'admin';
-    const isOriginalCreator = currentUserId === originalCreatorId;
-    const isEffectiveAdmin = currentUserId === actualAdminId;
+    const isCreator = currentUserId === sessionCreatorId;
     const isMainDoctor = doctorsArray.length > 0 && doctorsArray[0] === currentUserId;
-    
-    const hasRight = isAdmin || isOriginalCreator || isEffectiveAdmin || isMainDoctor;
+    const isAdmin = currentUserType === 'admin';
+    const hasRight = isAdmin || isCreator || isMainDoctor;
     
     addMuteLog('debug', 'Vérification droits', {
       isAdmin,
-      isOriginalCreator,
-      isEffectiveAdmin,
+      isCreator,
       isMainDoctor,
+      mainDoctorId: doctorsArray[0],
       hasRight,
       currentUserId,
-      actualAdminId
+      sessionCreatorId
     });
     
     if (!hasRight) {
-      let errorMsg = '❌ Vous n\'avez pas les droits pour couper tous les micros';
-      
-      if (currentUserType === 'medecin') {
-        if (doctorsArray.length === 0) {
-          errorMsg = '❌ Aucun médecin n\'a encore reçu les droits d\'administration';
-        } else if (actualAdminId && currentUserId !== actualAdminId) {
-          errorMsg = `❌ Seul le médecin principal peut couper tous les micros`;
-        }
-      } else if (currentUserType === 'patient') {
-        const hasDoctor = doctorsArray.length > 0;
-        if (hasDoctor) {
-          errorMsg = '❌ Seul un médecin peut couper les micros';
-        } else {
-          errorMsg = '❌ En attente d\'un médecin... Les droits seront automatiquement transférés quand un médecin rejoindra';
-        }
-      }
-      
+      const errorMsg = currentUserType === 'medecin' 
+        ? '❌ Seul le médecin principal peut couper tous les micros'
+        : '❌ Vous n\'avez pas les droits pour couper tous les micros';
       addMuteLog('error', errorMsg);
       showMessage(errorMsg, 'warning');
       return;
@@ -1051,6 +975,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     
     addMuteLog('success', '✅ Droits OK - Analyse des participants...');
     
+    // Analyser chaque participant
     const participantsDetail = livekit.participants.map(p => {
       const info = participantsInfo[p.id] || {};
       return {
@@ -1059,12 +984,13 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         userType: info.userType || 'patient',
         isAudioEnabled: info.isAudioEnabled,
         isMyself: p.id === currentUserId,
-        isCreator: p.id === originalCreatorId
+        isCreator: p.id === sessionCreatorId
       };
     });
     
     addMuteLog('debug', 'Liste des participants', participantsDetail);
     
+    // Filtrer les participants à muter
     const participantsToMute = livekit.participants.filter(p => {
       const info = participantsInfo[p.id] || {};
       const participantUserType = info.userType || 'patient';
@@ -1074,7 +1000,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       if (mutePolicy.KEEP_SELF_UNMUTED && p.id === currentUserId) {
         shouldMute = false;
         reason = 'keep_self_unmuted';
-      } else if (mutePolicy.KEEP_CREATOR_UNMUTED && p.id === originalCreatorId) {
+      } else if (mutePolicy.KEEP_CREATOR_UNMUTED && p.id === sessionCreatorId) {
         shouldMute = false;
         reason = 'keep_creator_unmuted';
       } else if (!mutePolicy.MUTE_ADMINS && participantUserType === 'admin') {
@@ -1163,25 +1089,25 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     sendSystemNotification(`🔇 ${senderName} a coupé les micros`, 'warning');
     showMessage(summary, 'success');
     
-  }, [livekit, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, selectedSession, effectiveAdminId, rightsTransferred, sendSystemNotification, showMessage, mutePolicy, addMuteLog]);
+  }, [livekit, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, selectedSession, sendSystemNotification, showMessage, mutePolicy, addMuteLog]);
 
+  /**
+   * Réactive tous les micros - AVEC LOGS
+   */
   const handleUnmuteAll = useCallback(() => {
     addMuteLog('info', '🚀 Début - Réactiver tous les micros');
     
-    const originalCreatorId = selectedSession?.creator?._id?.toString() 
+    const sessionCreatorId = selectedSession?.creator?._id?.toString() 
       || selectedSession?.creatorId
       || selectedSession?.creator?.id?.toString();
     
-    const actualAdminId = effectiveAdminId || originalCreatorId;
     const doctorsArray = Array.from(doctorsInRoom);
-    const isAdmin = currentUserType === 'admin';
-    const isOriginalCreator = currentUserId === originalCreatorId;
-    const isEffectiveAdmin = currentUserId === actualAdminId;
+    const isCreator = currentUserId === sessionCreatorId;
     const isMainDoctor = doctorsArray.length > 0 && doctorsArray[0] === currentUserId;
+    const isAdmin = currentUserType === 'admin';
+    const hasRight = isAdmin || isCreator || isMainDoctor;
     
-    const hasRight = isAdmin || isOriginalCreator || isEffectiveAdmin || isMainDoctor;
-    
-    addMuteLog('debug', 'Vérification droits unmute', { hasRight, isAdmin, isOriginalCreator, isEffectiveAdmin, isMainDoctor });
+    addMuteLog('debug', 'Vérification droits unmute', { hasRight, isAdmin, isCreator, isMainDoctor });
     
     if (!hasRight) {
       const errorMsg = currentUserType === 'medecin' 
@@ -1248,7 +1174,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     sendSystemNotification(`🎤 ${senderName} a réactivé tous les micros`, 'info');
     showMessage(`✅ ${successCount} micro(s) réactivé(s)`, 'success');
     
-  }, [livekit, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, selectedSession, effectiveAdminId, sendSystemNotification, showMessage, addMuteLog]);
+  }, [livekit, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, selectedSession, sendSystemNotification, showMessage, addMuteLog]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // RÉCEPTION DES MESSAGES DATACHANNEL
@@ -1401,10 +1327,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setSelectedSession(session);
       setChatMessages([]);
       setParticipantsInfo({});
+      setDoctorsInRoom(new Set()); // Reset doctors set
       setLivekitToken(res.data.token);
       setIsInRoom(true);
-      setEffectiveAdminId(null);
-      setRightsTransferred(false);
 
     } catch (error) {
       console.error('Erreur joinRoom:', error);
@@ -1445,8 +1370,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setChatMessages([]);
       setParticipantsInfo({});
       setDoctorsInRoom(new Set());
-      setEffectiveAdminId(null);
-      setRightsTransferred(false);
     }
   }, [isRecording]);
 
@@ -1463,7 +1386,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           sessionType: newSessionType,
           description: newSessionDescription.trim(),
           accessType:  newSessionAccessType,
-          createdByPatient: user?.userType === 'patient',
         },
         { headers: { Authorization: `Bearer ${authToken}` } }
       );
@@ -1476,9 +1398,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       if (newSessionAccessType === 'link_only' && created?.joinCode) {
         currentSessionRef.current = created;
         setCreatedJoinCode(created.joinCode);
-        if (user?.userType === 'patient') {
-          showMessage('✅ Session créée ! Les droits seront transférés au premier médecin qui rejoint.', 'info');
-        }
         return;
       }
       showMessage('Session créée avec succès', 'success');
@@ -1489,7 +1408,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     } finally {
       setIsCreating(false);
     }
-  }, [newSessionTitle, newSessionType, newSessionDescription, newSessionAccessType, fetchSessions, showMessage, user]);
+  }, [newSessionTitle, newSessionType, newSessionDescription, newSessionAccessType, fetchSessions, showMessage]);
 
   // ── Chat
   const sendChatMessage = useCallback(() => {
@@ -1712,11 +1631,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   // RENDU MODE SALLE
   // ══════════════════════════════════════════════════════════════════════════
   if (isInRoom && selectedSession) {
-    const originalCreatorId = selectedSession?.creator?._id?.toString();
-    const isCreatorPatient = selectedSession?.creator?.userType === 'patient' || selectedSession?.createdByPatient === true;
-    const actualAdminId = effectiveAdminId || originalCreatorId;
-    const isUserAdmin = actualAdminId === currentUserId;
-    
     return (
       <div
         ref={fullscreenRef}
@@ -1774,22 +1688,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                     Enregistrement {formatDuration(recordingDuration)}
                   </span>
                 )}
-                {/* Indicateur de transfert de droits */}
-                {isCreatorPatient && rightsTransferred && !isUserAdmin && (
-                  <span style={{ background: '#F59E0B', borderRadius: 10, padding: '0 8px', fontSize: '.7rem', fontWeight: 700 }}>
-                    👨‍⚕️ Admin: Médecin
-                  </span>
-                )}
-                {isCreatorPatient && rightsTransferred && isUserAdmin && (
-                  <span style={{ background: '#10B981', borderRadius: 10, padding: '0 8px', fontSize: '.7rem', fontWeight: 700, animation: 'pulse 1s infinite' }}>
-                    👑 Admin (vous)
-                  </span>
-                )}
-                {isCreatorPatient && !rightsTransferred && doctorsInRoom.size === 0 && (
-                  <span style={{ background: '#F59E0B', borderRadius: 10, padding: '0 8px', fontSize: '.7rem', fontWeight: 700, animation: 'pulse 1s infinite' }}>
-                    ⏳ En attente d'un médecin...
-                  </span>
-                )}
               </div>
             </div>
           </div>
@@ -1820,8 +1718,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </div>
 
           <div style={{ display: 'flex', gap: '.5rem', flexShrink: 0 }}>
-            {/* Bouton configuration mute (admin seulement) */}
-            {(isUserAdmin || currentUserType === 'admin') && (
+            {/* 🔥 Bouton configuration mute */}
+            {(userRole === 'host' || currentUserType === 'admin') && (
               <button 
                 onClick={() => setShowMuteConfig(!showMuteConfig)} 
                 className="btn-tertiary"
@@ -1833,7 +1731,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               </button>
             )}
 
-            {/* Bouton logs de debug */}
+            {/* 🔥 Bouton logs de debug */}
             {debug && (
               <button 
                 onClick={() => setShowMuteLogs(!showMuteLogs)} 
@@ -1899,7 +1797,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         </div>
 
         {/* Modal de configuration mute */}
-        {showMuteConfig && (isUserAdmin || currentUserType === 'admin') && (
+        {showMuteConfig && (userRole === 'host' || currentUserType === 'admin') && (
           <div style={{
             position: 'fixed', top: '80px', right: '20px', zIndex: 10000,
             background: '#1E293B', borderRadius: '12px', padding: '1rem',
@@ -1932,7 +1830,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </div>
         )}
 
-        {/* Panneau de logs Mute */}
+        {/* 🔥 Panneau de logs Mute */}
         {showMuteLogs && (
           <div style={{
             position: 'fixed',
@@ -2206,11 +2104,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           <div style={{ fontSize:'3.5rem',marginBottom:'.75rem' }}>🔑</div>
           <h3 style={{ color:'white',fontSize:'1.3rem',margin:'0 0 .5rem' }}>Code d'accès généré</h3>
           <p style={{ color:'#9CA3AF',fontSize:'.85rem',marginBottom:'1.5rem' }}>Partagez ce code aux participants.</p>
-          {user?.userType === 'patient' && (
-            <p style={{ color:'#F59E0B',fontSize:'.75rem',marginBottom:'1rem' }}>
-              ℹ️ Les droits d'administration seront automatiquement transférés au premier médecin qui rejoint.
-            </p>
-          )}
           <div style={{ background:'#111827',borderRadius:14,padding:'1.5rem',marginBottom:'1.5rem',border:'2px dashed rgba(102,126,234,.5)' }}>
             <div style={{ fontSize:'3rem',fontWeight:900,letterSpacing:'.6em',color:'#667eea',fontFamily:'monospace',textIndent:'.6em' }}>
               {createdJoinCode}

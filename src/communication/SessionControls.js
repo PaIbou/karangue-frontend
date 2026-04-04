@@ -1,4 +1,5 @@
-// communication/SessionControls.js - VERSION COMPLÈTE AVEC ENREGISTREMENT ET TIMER
+// communication/SessionControls.js - VERSION COMPLÈTE AVEC CONTRÔLES DE LAYOUT
+
 import React, { useState, useEffect } from 'react';
 
 const SessionControls = ({ 
@@ -34,7 +35,13 @@ const SessionControls = ({
   participantCount = 0,
   userRole = 'participant',
   waitingRoomCount = 0,
-  onOpenWaitingRoom = null
+  onOpenWaitingRoom = null,
+  // ✅ NOUVEAUX PROPS POUR LES CONTRÔLES DE LAYOUT
+  currentLayout = 'grid',
+  onLayoutChange = null,
+  onAutoLayout = null,
+  onPinParticipant = null,
+  pinnedParticipantId = null
 }) => {
   const [isMobile, setIsMobile] = useState(false);
   
@@ -74,6 +81,11 @@ const SessionControls = ({
       0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7); }
       50% { transform: scale(1.05); box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }
     }
+    
+    .btn-tertiary.active {
+      background: rgba(59,130,246,0.4) !important;
+      border: 1px solid rgba(59,130,246,0.6) !important;
+    }
   `;
 
   return (
@@ -97,6 +109,10 @@ const SessionControls = ({
         gap: isMobile ? '0.5rem' : '1rem',
         flexWrap: 'wrap'
       }}>
+        {/* ============================================ */}
+        {/* GROUPE 1 : CONTRÔLES AUDIO/VIDEO/ÉCRAN */}
+        {/* ============================================ */}
+        
         {/* Bouton Micro */}
         <button
           onClick={onToggleAudio}
@@ -271,6 +287,78 @@ const SessionControls = ({
             }}></div>
           )}
         </button>
+
+        {/* ============================================ */}
+        {/* GROUPE 2 : CONTRÔLES DE LAYOUT (NOUVEAU) */}
+        {/* ============================================ */}
+        
+        {onLayoutChange && onAutoLayout && (
+          <div style={{ 
+            display: 'flex', 
+            gap: '0.5rem', 
+            margin: isMobile ? '0.5rem auto' : '0 0.5rem',
+            order: isMobile ? 2 : 0
+          }}>
+            {/* Bouton Vue Grille */}
+            <button
+              onClick={() => onLayoutChange('grid')}
+              className={`btn-tertiary ${currentLayout === 'grid' ? 'active' : ''}`}
+              style={{
+                background: currentLayout === 'grid' ? 'rgba(59,130,246,0.4)' : 'rgba(255,255,255,0.1)',
+                padding: isMobile ? '0.5rem' : '0.5rem 0.75rem',
+                borderRadius: '8px',
+                border: 'none',
+                color: 'white',
+                cursor: 'pointer',
+                transition: 'all 0.2s'
+              }}
+              title="Vue grille - Afficher tous les participants en grille"
+            >
+              <i className="fas fa-th"></i>
+              {!isMobile && <span style={{ marginLeft: '4px' }}>Grille</span>}
+            </button>
+            
+            {/* Bouton Vue Orateur */}
+            <button
+              onClick={() => onLayoutChange('speaker-view')}
+              className={`btn-tertiary ${currentLayout === 'speaker-view' ? 'active' : ''}`}
+              style={{
+                background: currentLayout === 'speaker-view' ? 'rgba(59,130,246,0.4)' : 'rgba(255,255,255,0.1)',
+                padding: isMobile ? '0.5rem' : '0.5rem 0.75rem',
+                borderRadius: '8px',
+                border: 'none',
+                color: 'white',
+                cursor: 'pointer'
+              }}
+              title="Vue orateur - La personne qui parle est mise en avant"
+            >
+              <i className="fas fa-user-circle"></i>
+              {!isMobile && <span style={{ marginLeft: '4px' }}>Orateur</span>}
+            </button>
+            
+            {/* Bouton Mode Automatique */}
+            <button
+              onClick={onAutoLayout}
+              className="btn-tertiary"
+              style={{
+                background: 'rgba(16,185,129,0.2)',
+                padding: isMobile ? '0.5rem' : '0.5rem 0.75rem',
+                borderRadius: '8px',
+                border: '1px solid rgba(16,185,129,0.3)',
+                color: '#10B981',
+                cursor: 'pointer'
+              }}
+              title="Réactiver le mode automatique - Le layout s'adapte automatiquement"
+            >
+              <i className="fas fa-magic"></i>
+              {!isMobile && <span style={{ marginLeft: '4px' }}>Auto</span>}
+            </button>
+          </div>
+        )}
+
+        {/* ============================================ */}
+        {/* GROUPE 3 : CONTRÔLES DE SESSION */}
+        {/* ============================================ */}
 
         {/* Bouton Enregistrement AVEC TIMER */}
         <button
@@ -530,7 +618,10 @@ const SessionControls = ({
           }}></i>
         </button>
 
-        {/* Boutons Mute/Unmute All (pour hôte) */}
+        {/* ============================================ */}
+        {/* GROUPE 4 : CONTRÔLES HÔTE (MUTE ALL) */}
+        {/* ============================================ */}
+        
         {isInRoom && participantCount > 1 && !isMobile && userRole === 'host' && (
           <>
             {isMutedAll ? (
@@ -641,7 +732,10 @@ const SessionControls = ({
         </button>
       </div>
 
-      {/* Indicateur de statut desktop */}
+      {/* ============================================ */}
+      {/* BARRE DE STATUT DESKTOP */}
+      {/* ============================================ */}
+      
       {!isMobile && (
         <div style={{
           marginTop: '1rem',
@@ -651,6 +745,7 @@ const SessionControls = ({
           gap: '1rem',
           flexWrap: 'wrap'
         }}>
+          {/* Indicateur Rôle */}
           <div style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -677,16 +772,17 @@ const SessionControls = ({
             </span>
           </div>
           
+          {/* Indicateur Qualité Connexion */}
           <div style={{
             display: 'inline-flex',
             alignItems: 'center',
             gap: '0.5rem',
-            background: connectionQuality === 'good' 
+            background: connectionQuality === 'good' || connectionQuality === 'excellent'
               ? 'rgba(16, 185, 129, 0.1)' 
               : connectionQuality === 'fair'
               ? 'rgba(245, 158, 11, 0.1)'
               : 'rgba(239, 68, 68, 0.1)',
-            border: connectionQuality === 'good'
+            border: connectionQuality === 'good' || connectionQuality === 'excellent'
               ? '1px solid rgba(16, 185, 129, 0.3)'
               : connectionQuality === 'fair'
               ? '1px solid rgba(245, 158, 11, 0.3)'
@@ -695,24 +791,26 @@ const SessionControls = ({
             padding: '0.5rem 1rem'
           }}>
             <i className={`fas ${
-              connectionQuality === 'good' ? 'fa-wifi' :
+              connectionQuality === 'excellent' || connectionQuality === 'good' ? 'fa-wifi' :
               connectionQuality === 'fair' ? 'fa-signal' : 'fa-exclamation-triangle'
             }`} style={{
               fontSize: '0.75rem',
-              color: connectionQuality === 'good' ? '#10B981' :
+              color: connectionQuality === 'excellent' || connectionQuality === 'good' ? '#10B981' :
                      connectionQuality === 'fair' ? '#F59E0B' : '#EF4444'
             }}></i>
             <span style={{
-              color: connectionQuality === 'good' ? '#10B981' :
+              color: connectionQuality === 'excellent' || connectionQuality === 'good' ? '#10B981' :
                      connectionQuality === 'fair' ? '#F59E0B' : '#EF4444',
               fontSize: '0.75rem',
               fontWeight: '600'
             }}>
-              {connectionQuality === 'good' ? 'Bonne connexion' :
+              {connectionQuality === 'excellent' ? 'Excellente connexion' :
+               connectionQuality === 'good' ? 'Bonne connexion' :
                connectionQuality === 'fair' ? 'Connexion moyenne' : 'Connexion faible'}
             </span>
           </div>
           
+          {/* Indicateur Nombre de Participants */}
           <div style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -735,6 +833,59 @@ const SessionControls = ({
             </span>
           </div>
           
+          {/* Indicateur Layout Actif */}
+          <div style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            background: 'rgba(139, 92, 246, 0.1)',
+            border: '1px solid rgba(139, 92, 246, 0.3)',
+            borderRadius: '20px',
+            padding: '0.5rem 1rem'
+          }}>
+            <i className={`fas ${
+              currentLayout === 'grid' ? 'fa-th' :
+              currentLayout === 'speaker-view' ? 'fa-user-circle' : 'fa-magic'
+            }`} style={{
+              fontSize: '0.75rem',
+              color: '#8B5CF6'
+            }}></i>
+            <span style={{
+              color: '#8B5CF6',
+              fontSize: '0.75rem',
+              fontWeight: '600'
+            }}>
+              {currentLayout === 'grid' ? 'Vue Grille' :
+               currentLayout === 'speaker-view' ? 'Vue Orateur' : 'Mode Auto'}
+            </span>
+          </div>
+          
+          {/* Indicateur Participant Épinglé */}
+          {pinnedParticipantId && (
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              background: 'rgba(245, 158, 11, 0.1)',
+              border: '1px solid rgba(245, 158, 11, 0.3)',
+              borderRadius: '20px',
+              padding: '0.5rem 1rem'
+            }}>
+              <i className="fas fa-thumbtack" style={{
+                fontSize: '0.75rem',
+                color: '#F59E0B'
+              }}></i>
+              <span style={{
+                color: '#F59E0B',
+                fontSize: '0.75rem',
+                fontWeight: '600'
+              }}>
+                Participant épinglé
+              </span>
+            </div>
+          )}
+          
+          {/* Indicateur Enregistrement */}
           {isRecording && (
             <div style={{
               display: 'inline-flex',
@@ -760,6 +911,7 @@ const SessionControls = ({
             </div>
           )}
           
+          {/* Indicateur Main Levée (pour hôte) */}
           {isRaiseHand && userRole === 'host' && (
             <div style={{
               display: 'inline-flex',
@@ -787,7 +939,10 @@ const SessionControls = ({
         </div>
       )}
 
-      {/* Version mobile simplifiée */}
+      {/* ============================================ */}
+      {/* BARRE DE STATUT MOBILE (SIMPLIFIÉE) */}
+      {/* ============================================ */}
+      
       {isMobile && (
         <div style={{
           marginTop: '0.5rem',
@@ -841,6 +996,32 @@ const SessionControls = ({
               fontWeight: '600'
             }}>
               {participantCount}
+            </span>
+          </div>
+          
+          <div style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.25rem',
+            background: 'rgba(139, 92, 246, 0.1)',
+            border: '1px solid rgba(139, 92, 246, 0.3)',
+            borderRadius: '12px',
+            padding: '0.25rem 0.5rem'
+          }}>
+            <i className={`fas ${
+              currentLayout === 'grid' ? 'fa-th' :
+              currentLayout === 'speaker-view' ? 'fa-user-circle' : 'fa-magic'
+            }`} style={{
+              fontSize: '0.5rem',
+              color: '#8B5CF6'
+            }}></i>
+            <span style={{
+              color: '#8B5CF6',
+              fontSize: '0.5rem',
+              fontWeight: '600'
+            }}>
+              {currentLayout === 'grid' ? 'Grille' :
+               currentLayout === 'speaker-view' ? 'Orateur' : 'Auto'}
             </span>
           </div>
           

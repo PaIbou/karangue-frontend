@@ -1,11 +1,6 @@
 // communication/CommunicationRoom.js
 // ════════════════════════════════════════════════════════════════════════════
-// CORRECTIONS APPLIQUÉES :
-// ✅ ActiveSpeakerDetector supprimé → LiveKit natif (RoomEvent.ActiveSpeakersChanged)
-// ✅ setInterval participants supprimé → RoomEvent.ParticipantConnected/Disconnected
-// ✅ setInterval screen share supprimé → RoomEvent.TrackPublished/Unpublished
-// ✅ Détection de rôle sécurisée → via participant.metadata (plus via le nom)
-// ✅ notifiedParticipantsRef / previousParticipantsRef supprimés
+// VERSION AVEC MODE PRÉSENTATEUR DYNAMIQUE (GOOGLE MEET / ZOOM LIKE)
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -90,7 +85,6 @@ const useLiveKitRoom = ({
   onDisconnected,
   showMessage,
   onRoomRef,
-  // ✅ NOUVEAUX CALLBACKS (remplacent les setInterval)
   onParticipantJoined,
   onParticipantLeft,
   onScreenShareStarted,
@@ -124,7 +118,6 @@ const useLiveKitRoom = ({
       }
     });
 
-    // ✅ Rôle via métadonnées, pas via le nom
     const userType = getUserTypeFromMetadata(p);
 
     return {
@@ -187,7 +180,6 @@ const useLiveKitRoom = ({
     const room = new Room(ROOM_OPTIONS);
     roomRef.current = room;
 
-    // ✅ CORRECTION : ParticipantConnected avec callback + métadonnées
     const onParticipantConnected = (participant) => {
       refreshParticipants();
       const userType = getUserTypeFromMetadata(participant);
@@ -198,7 +190,6 @@ const useLiveKitRoom = ({
       );
     };
 
-    // ✅ CORRECTION : ParticipantDisconnected avec callback
     const onParticipantDisconnected = (participant) => {
       refreshParticipants();
       onParticipantLeft?.(
@@ -214,7 +205,6 @@ const useLiveKitRoom = ({
 
     const onTrackUnsubscribed = () => refreshParticipants();
 
-    // ✅ CORRECTION : Détection screen share via TrackPublished (plus de setInterval)
     const onTrackPublished = (publication, participant) => {
       console.log(`📡 Track publié: ${publication.source} par ${participant.identity}`);
       refreshParticipants();
@@ -227,7 +217,6 @@ const useLiveKitRoom = ({
       }
     };
 
-    // ✅ CORRECTION : Fin screen share via TrackUnpublished
     const onTrackUnpublished = (publication, participant) => {
       refreshParticipants();
 
@@ -238,7 +227,6 @@ const useLiveKitRoom = ({
       }
     };
 
-    // ✅ Active speaker via LiveKit natif (remplace ActiveSpeakerDetector)
     const onActiveSpeakersChanged = (speakers) => {
       const top = speakers[0];
       const id  = top ? top.identity : null;
@@ -425,6 +413,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const [isMutedAll,           setIsMutedAll]           = useState(false);
   const [isRaiseHand,          setIsRaiseHand]          = useState(false);
 
+  // ✅ NOUVEAUX ÉTATS POUR LE MODE PRÉSENTATEUR
+  const [forcedLayout,         setForcedLayout]         = useState(null);
+  const [pinnedParticipantId,  setPinnedParticipantId]  = useState(null);
+
   // États layouts
   const [currentLayout,   setCurrentLayout]   = useState(LAYOUT_TYPES.GRID);
   const [previousLayout,  setPreviousLayout]  = useState(LAYOUT_TYPES.GRID);
@@ -527,6 +519,27 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     else document.exitFullscreen?.();
   }, []);
 
+  // ✅ Fonctions pour le mode présentateur
+  const handleLayoutChange = useCallback((layout) => {
+    setForcedLayout(layout);
+    showMessage(`Mode ${layout} activé`, 'success');
+  }, [showMessage]);
+
+  const handleAutoLayout = useCallback(() => {
+    setForcedLayout(null);
+    setPinnedParticipantId(null);
+    showMessage('Mode automatique réactivé', 'info');
+  }, [showMessage]);
+
+  const handlePinParticipant = useCallback((participantId) => {
+    setPinnedParticipantId(participantId);
+    if (participantId) {
+      showMessage('Participant épinglé', 'success');
+    } else {
+      showMessage('Épinglage retiré', 'info');
+    }
+  }, [showMessage]);
+
   // ── LiveKit hook
   const livekit = useLiveKitRoom({
     token:     livekitToken,
@@ -543,10 +556,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setChatMessages([]);
       setParticipantsInfo({});
       setDoctorsInRoom(new Set());
+      setForcedLayout(null);
+      setPinnedParticipantId(null);
       showMessage('Déconnecté de la session', 'info');
     },
 
-    // ✅ CALLBACK : participant rejoint (remplace setInterval)
     onParticipantJoined: useCallback((participantId, participantName, userType) => {
       setParticipantsInfo(prev => ({
         ...prev,
@@ -561,21 +575,22 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           userType,
         }
       }));
-      // sendSystemNotification appelé via ref pour éviter la dépendance circulaire
       sendSystemNotificationRef.current?.(`👤 ${participantName} a rejoint la session`, 'success');
     }, []),
 
-    // ✅ CALLBACK : participant parti (remplace setInterval)
     onParticipantLeft: useCallback((participantId, participantName) => {
       setParticipantsInfo(prev => {
         const newInfo = { ...prev };
         delete newInfo[participantId];
         return newInfo;
       });
+      // Si le participant épinglé quitte, désépingler
+      if (pinnedParticipantId === participantId) {
+        setPinnedParticipantId(null);
+      }
       sendSystemNotificationRef.current?.(`👋 ${participantName} a quitté la session`, 'info');
-    }, []),
+    }, [pinnedParticipantId]),
 
-    // ✅ CALLBACK : partage d'écran démarré (remplace setInterval)
     onScreenShareStarted: useCallback(({ participantId, participantName }) => {
       setPreviousLayout(prev => prev);
       setCurrentLayout(LAYOUT_TYPES.PRESENTER);
@@ -584,7 +599,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       sendSystemNotificationRef.current?.(`📺 ${participantName} partage son écran`, 'info');
     }, []),
 
-    // ✅ CALLBACK : partage d'écran arrêté (remplace setInterval)
     onScreenShareStopped: useCallback(() => {
       setPreviousLayout(prev => prev);
       setCurrentLayout(prev => prev === LAYOUT_TYPES.PRESENTER ? LAYOUT_TYPES.GRID : prev);
@@ -958,6 +972,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setParticipantsInfo({});
       setLivekitToken(res.data.token);
       setIsInRoom(true);
+      // Reset des états de layout
+      setForcedLayout(null);
+      setPinnedParticipantId(null);
 
     } catch (error) {
       console.error('Erreur joinRoom:', error);
@@ -998,6 +1015,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setChatMessages([]);
       setParticipantsInfo({});
       setDoctorsInRoom(new Set());
+      setForcedLayout(null);
+      setPinnedParticipantId(null);
     }
   }, [isRecording]);
 
@@ -1433,32 +1452,55 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                     Enregistrement {formatDuration(recordingDuration)}
                   </span>
                 )}
+                {pinnedParticipantId && (
+                  <span style={{ background:'#F59E0B',borderRadius:10,padding:'0 8px',fontSize:'.7rem',fontWeight:700 }}>
+                    📌 Participant épinglé
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Boutons de layout */}
+          {/* Boutons de layout améliorés */}
           <div style={{ display: 'flex', gap: '.5rem', marginRight: '0.5rem' }}>
-            {[
-              { key: LAYOUT_TYPES.GRID,         icon: 'fa-th',          label: 'Grille',   title: 'Vue grille' },
-              { key: LAYOUT_TYPES.SPOTLIGHT,     icon: 'fa-star-of-life',label: 'Spotlight',title: 'Vue spotlight' },
-              { key: LAYOUT_TYPES.SPEAKER_VIEW,  icon: 'fa-user-circle', label: 'Speaker',  title: 'Vue présentateur' },
-            ].map(({ key, icon, label, title }) => (
-              <button
-                key={key}
-                onClick={() => setCurrentLayout(key)}
-                className="btn-tertiary"
-                style={{
-                  background: currentLayout === key ? 'rgba(59,130,246,.4)' : 'rgba(255,255,255,.1)',
-                  padding: '.5rem .75rem', fontSize: '.75rem',
-                  display: isMobile && currentLayout !== key ? 'none' : 'flex'
-                }}
-                title={title}
-              >
-                <i className={`fas ${icon}`}></i>
-                {!isMobile && <span style={{ marginLeft: 4 }}>{label}</span>}
-              </button>
-            ))}
+            <button
+              onClick={() => handleLayoutChange(LAYOUT_TYPES.GRID)}
+              className="btn-tertiary"
+              style={{
+                background: (forcedLayout === LAYOUT_TYPES.GRID || (!forcedLayout && currentLayout === LAYOUT_TYPES.GRID)) ? 'rgba(59,130,246,.4)' : 'rgba(255,255,255,.1)',
+                padding: '.5rem .75rem', fontSize: '.75rem',
+              }}
+              title="Vue grille"
+            >
+              <i className="fas fa-th"></i>
+              {!isMobile && <span style={{ marginLeft: 4 }}>Grille</span>}
+            </button>
+            <button
+              onClick={() => handleLayoutChange(LAYOUT_TYPES.SPEAKER_VIEW)}
+              className="btn-tertiary"
+              style={{
+                background: forcedLayout === LAYOUT_TYPES.SPEAKER_VIEW ? 'rgba(59,130,246,.4)' : 'rgba(255,255,255,.1)',
+                padding: '.5rem .75rem', fontSize: '.75rem',
+              }}
+              title="Vue orateur actif"
+            >
+              <i className="fas fa-user-circle"></i>
+              {!isMobile && <span style={{ marginLeft: 4 }}>Orateur</span>}
+            </button>
+            <button
+              onClick={handleAutoLayout}
+              className="btn-tertiary"
+              style={{
+                background: 'rgba(16,185,129,0.2)',
+                border: '1px solid rgba(16,185,129,0.3)',
+                color: '#10B981',
+                padding: '.5rem .75rem', fontSize: '.75rem',
+              }}
+              title="Réactiver le mode automatique"
+            >
+              <i className="fas fa-magic"></i>
+              {!isMobile && <span style={{ marginLeft: 4 }}>Auto</span>}
+            </button>
           </div>
 
           <div style={{ display: 'flex', gap: '.5rem', flexShrink: 0 }}>
@@ -1508,12 +1550,16 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               isFullscreen={isFullscreen}
               renderParticipant={renderParticipant}
               showDebug={process.env.NODE_ENV !== 'production'}
-              currentLayout={currentLayout}
+              currentLayout={forcedLayout || currentLayout}
               onLayoutChange={(newLayout) => {
                 setCurrentLayout(newLayout);
+                setForcedLayout(null);
                 if (debug) console.log(`🎨 Layout changé: ${newLayout}`);
               }}
               userRole={userRole}
+              activeSpeaker={livekit.activeSpeaker}
+              pinnedParticipantId={pinnedParticipantId}
+              onPinParticipant={handlePinParticipant}
             />
           </div>
 
@@ -1609,7 +1655,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           )}
         </div>
 
-        {/* ── CONTRÔLES BAS DE PAGE ── */}
+        {/* ── CONTRÔLES BAS DE PAGE avec les nouveaux boutons de layout ── */}
         <SessionControls
           isAudioEnabled={livekit.isAudioEnabled}
           isVideoEnabled={livekit.isVideoEnabled}
@@ -1635,13 +1681,17 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           waitingRoomCount={waitingRoomUsers.length}
           onOpenWaitingRoom={() => setShowWaitingRoomModal(true)}
           isInRoom={true}
+          // ✅ NOUVEAUX PROPS POUR LES CONTRÔLES DE LAYOUT
+          currentLayout={forcedLayout || currentLayout}
+          onLayoutChange={handleLayoutChange}
+          onAutoLayout={handleAutoLayout}
         />
       </div>
     );
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RENDU LOBBY
+  // RENDU LOBBY (reste identique)
   // ══════════════════════════════════════════════════════════════════════════
 
   const CreatorCodeModal = () => {

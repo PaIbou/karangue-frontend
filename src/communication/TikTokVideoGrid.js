@@ -13,7 +13,6 @@ import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react'
 // ─── Calcul du layout ──────────────────────────────────────────────────────────
 // Utilise uniquement containerWidth/containerHeight (plus window.innerWidth)
 const computeAutoLayout = (count, containerWidth, containerHeight, activeSpeaker, allParticipants) => {
-  // Seuils basés sur la largeur du CONTAINER (pas de la fenêtre)
   const isMobileContainer = containerWidth > 0 && containerWidth < 768;
   const isTabletContainer = containerWidth >= 768 && containerWidth < 1024;
 
@@ -23,7 +22,7 @@ const computeAutoLayout = (count, containerWidth, containerHeight, activeSpeaker
   if (isMobileContainer) {
     if (count === 1) return { type: 'single' };
     if (count === 2) return { type: 'symmetric', cols: 1, rows: 2 };
-    if (count === 3) return { type: 'tiktok-live-3' };
+    if (count === 3) return { type: 'featured-plus-stack', useActiveSpeaker: false };
     if (count === 4) return { type: 'symmetric', cols: 2, rows: 2 };
     return { type: 'speaker-view' };
   }
@@ -32,7 +31,7 @@ const computeAutoLayout = (count, containerWidth, containerHeight, activeSpeaker
   if (isTabletContainer) {
     if (count === 1) return { type: 'single' };
     if (count === 2) return { type: 'symmetric', cols: 2, rows: 1 };
-    if (count === 3) return { type: 'featured-plus-stack', useActiveSpeaker: true };
+    if (count === 3) return { type: 'featured-plus-stack', useActiveSpeaker: false };
     if (count <= 4) return { type: 'symmetric', cols: 2, rows: 2 };
     return { type: 'symmetric', cols: 2, rows: Math.ceil(count / 2) };
   }
@@ -41,7 +40,7 @@ const computeAutoLayout = (count, containerWidth, containerHeight, activeSpeaker
   switch (count) {
     case 1:  return { type: 'single' };
     case 2:  return { type: 'symmetric', cols: 2, rows: 1 };
-    case 3:  return { type: 'featured-plus-stack', useActiveSpeaker: true };
+    case 3:  return { type: 'featured-plus-stack', useActiveSpeaker: false };
     case 4:  return { type: 'symmetric', cols: 2, rows: 2 };
     case 5:  return { type: 'featured-plus-grid' };
     case 6:  return { type: 'symmetric', cols: 3, rows: 2 };
@@ -211,6 +210,37 @@ const GRID_STYLES = `
   .tktk-doctor-badge { background: rgba(59,130,246,0.9); color: white; }
   .tktk-patient-badge { background: rgba(139,92,246,0.9); color: white; }
 
+  /* Triple — 3 participants : 2 en haut + 1 centrée en bas */
+  .tktk-triple {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    gap: 2px;
+  }
+  .tktk-triple-top {
+    flex: 1;
+    display: flex;
+    gap: 2px;
+    min-height: 0;
+  }
+  .tktk-triple-top .tktk-cell {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+  }
+  .tktk-triple-bottom {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    min-height: 0;
+  }
+  .tktk-triple-bottom .tktk-cell {
+    /* Même largeur qu'une cellule du haut (50%) */
+    width: 50%;
+    height: 100%;
+  }
+
   /* Indicateur orateur actif */
   .tktk-speaking {
     outline: 3px solid #22c55e;
@@ -305,7 +335,8 @@ const TikTokVideoGrid = ({
         case 'grid':
           if (count === 1) return { type: 'single' };
           if (count === 2) return { type: 'symmetric', cols: 2, rows: 1 };
-          if (count <= 4) return { type: 'symmetric', cols: 2, rows: Math.ceil(count / 2) };
+          if (count === 3) return { type: 'featured-plus-stack', useActiveSpeaker: false };
+          if (count <= 4) return { type: 'symmetric', cols: 2, rows: 2 };
           if (count <= 6) return { type: 'symmetric', cols: 3, rows: Math.ceil(count / 3) };
           return { type: 'symmetric', cols: 3, rows: Math.ceil(count / 3) };
 
@@ -400,7 +431,28 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // Symmetric Grid (grille standard)
+  // Featured + Stack — 1 grande à gauche + petites empilées à droite
+  // ✅ Même layout sur TOUS les écrans : mobile, tablette, desktop
+  if (layout.type === 'featured-plus-stack') {
+    const { featured, stack } = getFeaturedAndStack();
+    if (!featured) return null;
+    return (
+      <div ref={containerRef} className="tktk-grid-root">
+        <div className="tktk-featured-stack">
+          <div className="tktk-featured-cell">
+            {renderCell(featured, { width: '100%', height: '100%' })}
+          </div>
+          <div className="tktk-stack-col">
+            {stack.map(p => (
+              <div key={p.id} className="tktk-cell" style={{ flex: 1, minHeight: 0 }}>
+                {renderParticipant(p, { width: '100%', height: '100%' })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (layout.type === 'symmetric') {
     const { cols, rows } = layout;
     return (
@@ -478,28 +530,6 @@ const TikTokVideoGrid = ({
             {secondary.map(p => (
               <div key={p.id} className="tktk-speaker-secondary-item">
                 {renderCell(p, { width: '100%', height: '100%' })}
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Featured + Stack (3 participants desktop, spotlight, speaker-view forcé)
-  if (layout.type === 'featured-plus-stack') {
-    const { featured, stack } = getFeaturedAndStack();
-    if (!featured) return null;
-    return (
-      <div ref={containerRef} className="tktk-grid-root">
-        <div className="tktk-featured-stack">
-          <div className="tktk-featured-cell">
-            {renderCell(featured, { width: '100%', height: '100%' })}
-          </div>
-          <div className="tktk-stack-col">
-            {stack.map(p => (
-              <div key={p.id} className="tktk-cell" style={{ flex: 1, minHeight: 0 }}>
-                {renderParticipant(p, { width: '100%', height: '100%' })}
               </div>
             ))}
           </div>

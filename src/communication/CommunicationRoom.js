@@ -8,8 +8,8 @@
 // ✅ Mode plein écran corrigé → plus d'espace blanc à droite
 // ✅ userRole initial corrigé → basé sur user.userType
 // ✅ Mode présentateur supporté → props passées à TikTokVideoGrid
-// ✅ Bouton "Couper tous" corrigé → avec politique de droits et configurable
-// ✅ Gestion multi-médecins → seul le médecin principal peut muter
+// ✅ Bouton "Couper tous" corrigé → avec politique de droits et logs intégrés
+// ✅ Logs de débogage → panneau visible pour diagnostiquer les problèmes
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -55,11 +55,11 @@ const LAYOUT_TYPES = {
 // POLITIQUE DE MUTE PAR DÉFAUT
 // ─────────────────────────────────────────────────────────────────────────────
 const DEFAULT_MUTE_POLICY = {
-  MUTE_PATIENTS: true,           // Les patients sont coupés
-  MUTE_SECONDARY_DOCTORS: false,  // Les autres médecins sont protégés
-  MUTE_ADMINS: false,             // Les admins sont protégés
-  KEEP_CREATOR_UNMUTED: true,     // Le créateur reste non coupé
-  KEEP_SELF_UNMUTED: true,        // On ne se mute pas soi-même
+  MUTE_PATIENTS: true,           
+  MUTE_SECONDARY_DOCTORS: false,  
+  MUTE_ADMINS: false,             
+  KEEP_CREATOR_UNMUTED: true,     
+  KEEP_SELF_UNMUTED: true,        
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -580,6 +580,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   // Politique de mute (configurable)
   const [mutePolicy, setMutePolicy] = useState(DEFAULT_MUTE_POLICY);
   const [showMuteConfig, setShowMuteConfig] = useState(false);
+  
+  // 🔥 LOGS POUR DEBUG DU MUTE
+  const [muteLogs, setMuteLogs] = useState([]);
+  const [showMuteLogs, setShowMuteLogs] = useState(false);
 
   // États layouts
   const [currentLayout,   setCurrentLayout]   = useState(LAYOUT_TYPES.GRID);
@@ -610,6 +614,25 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   );
 
   const debug = process.env.NODE_ENV !== 'production';
+
+  // 🔥 Fonction pour ajouter un log de débogage
+  const addMuteLog = useCallback((level, message, data = null) => {
+    const log = {
+      id: Date.now(),
+      time: new Date().toLocaleTimeString(),
+      level, // 'info', 'warning', 'error', 'success', 'debug'
+      message,
+      data
+    };
+    setMuteLogs(prev => [log, ...prev].slice(0, 50));
+    // Affiche aussi dans la console
+    const prefix = `[MUTE-DEBUG] ${log.time} [${level.toUpperCase()}]`;
+    if (data) {
+      console.log(prefix, message, data);
+    } else {
+      console.log(prefix, message);
+    }
+  }, []);
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth < 768);
@@ -854,108 +877,166 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [sendSystemNotification]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // GESTION DES COMMANDES DE MUTE - VERSION CORRIGÉE AVEC POLITIQUE
+  // GESTION DES COMMANDES DE MUTE - VERSION AVEC LOGS INTÉGRÉS
   // ══════════════════════════════════════════════════════════════════════════
 
   /**
    * Détermine si un utilisateur a le droit de couper les micros
-   * Règles :
-   * - Admin : toujours oui
-   * - Créateur de la session : oui
-   * - Médecin principal (premier médecin dans la salle) : oui
-   * - Autres médecins : non
-   * - Patients : non
    */
   const canMuteAll = useCallback((userId, sessionCreatorId, doctorsInRoomList, userType) => {
-    // Admin peut toujours tout faire
     if (userType === 'admin') return true;
-    
-    // Le créateur de la session peut tout faire
     if (userId === sessionCreatorId) return true;
-    
-    // Pour les médecins : seul le premier médecin de la salle peut muter
     if (userType === 'medecin') {
       const doctorsArray = Array.from(doctorsInRoomList);
-      // Si c'est le premier médecin (ou le seul)
-      if (doctorsArray.length > 0 && doctorsArray[0] === userId) {
-        return true;
-      }
+      if (doctorsArray.length > 0 && doctorsArray[0] === userId) return true;
     }
-    
     return false;
   }, []);
 
   /**
-   * Coupe tous les micros des participants selon la politique définie
+   * Coupe tous les micros des participants - AVEC LOGS
    */
   const handleMuteAll = useCallback(() => {
+    addMuteLog('info', '🚀 Début - Couper tous les micros');
+    
     const sessionCreatorId = selectedSession?.creator?._id?.toString() 
       || selectedSession?.creatorId
       || selectedSession?.creator?.id?.toString();
     
+    addMuteLog('debug', 'État actuel', {
+      currentUserId,
+      currentUserType,
+      doctorsInRoom: Array.from(doctorsInRoom),
+      mutePolicy,
+      participantsCount: livekit.participants.length,
+      participantsInfoKeys: Object.keys(participantsInfo),
+      sessionCreatorId
+    });
+    
     // Vérifier les droits
-    if (!canMuteAll(currentUserId, sessionCreatorId, doctorsInRoom, currentUserType)) {
-      const doctorsArray = Array.from(doctorsInRoom);
-      const isOtherDoctor = currentUserType === 'medecin' && doctorsArray[0] !== currentUserId;
-      
-      if (isOtherDoctor) {
-        showMessage('⚠️ Seul le médecin principal peut couper tous les micros', 'warning');
-      } else if (currentUserType !== 'admin') {
-        showMessage('⚠️ Vous n\'avez pas les droits pour couper tous les micros', 'warning');
-      }
+    const doctorsArray = Array.from(doctorsInRoom);
+    const isCreator = currentUserId === sessionCreatorId;
+    const isMainDoctor = doctorsArray.length > 0 && doctorsArray[0] === currentUserId;
+    const isAdmin = currentUserType === 'admin';
+    const hasRight = isAdmin || isCreator || isMainDoctor;
+    
+    addMuteLog('debug', 'Vérification droits', {
+      isAdmin,
+      isCreator,
+      isMainDoctor,
+      mainDoctorId: doctorsArray[0],
+      hasRight,
+      currentUserId,
+      sessionCreatorId
+    });
+    
+    if (!hasRight) {
+      const errorMsg = currentUserType === 'medecin' 
+        ? '❌ Seul le médecin principal peut couper tous les micros'
+        : '❌ Vous n\'avez pas les droits pour couper tous les micros';
+      addMuteLog('error', errorMsg);
+      showMessage(errorMsg, 'warning');
       return;
     }
     
-    // Filtrer les participants à muter selon la politique
-    const participantsToMute = livekit.participants.filter(p => {
-      const participantId = p.id;
-      const info = participantsInfo[participantId] || {};
-      const participantUserType = info.userType || 'patient';
-      
-      // Ne jamais se muter soi-même
-      if (mutePolicy.KEEP_SELF_UNMUTED && participantId === currentUserId) return false;
-      
-      // Politique de mute
-      if (mutePolicy.KEEP_CREATOR_UNMUTED && participantId === sessionCreatorId) return false;
-      if (!mutePolicy.MUTE_ADMINS && participantUserType === 'admin') return false;
-      if (!mutePolicy.MUTE_SECONDARY_DOCTORS && participantUserType === 'medecin') return false;
-      if (!mutePolicy.MUTE_PATIENTS && participantUserType === 'patient') return false;
-      
-      return true;
+    addMuteLog('success', '✅ Droits OK - Analyse des participants...');
+    
+    // Analyser chaque participant
+    const participantsDetail = livekit.participants.map(p => {
+      const info = participantsInfo[p.id] || {};
+      return {
+        id: p.id,
+        name: p.name,
+        userType: info.userType || 'patient',
+        isAudioEnabled: info.isAudioEnabled,
+        isMyself: p.id === currentUserId,
+        isCreator: p.id === sessionCreatorId
+      };
     });
     
+    addMuteLog('debug', 'Liste des participants', participantsDetail);
+    
+    // Filtrer les participants à muter
+    const participantsToMute = livekit.participants.filter(p => {
+      const info = participantsInfo[p.id] || {};
+      const participantUserType = info.userType || 'patient';
+      let shouldMute = true;
+      let reason = '';
+      
+      if (mutePolicy.KEEP_SELF_UNMUTED && p.id === currentUserId) {
+        shouldMute = false;
+        reason = 'keep_self_unmuted';
+      } else if (mutePolicy.KEEP_CREATOR_UNMUTED && p.id === sessionCreatorId) {
+        shouldMute = false;
+        reason = 'keep_creator_unmuted';
+      } else if (!mutePolicy.MUTE_ADMINS && participantUserType === 'admin') {
+        shouldMute = false;
+        reason = 'mute_admins_disabled';
+      } else if (!mutePolicy.MUTE_SECONDARY_DOCTORS && participantUserType === 'medecin') {
+        shouldMute = false;
+        reason = 'mute_secondary_doctors_disabled';
+      } else if (!mutePolicy.MUTE_PATIENTS && participantUserType === 'patient') {
+        shouldMute = false;
+        reason = 'mute_patients_disabled';
+      }
+      
+      if (shouldMute) {
+        addMuteLog('debug', `🎯 À muter: ${p.name} (${participantUserType})`);
+      } else {
+        addMuteLog('debug', `⏭️ Ignoré: ${p.name} (${participantUserType}) - Raison: ${reason}`);
+      }
+      
+      return shouldMute;
+    });
+    
+    addMuteLog('info', `📊 Résultat filtrage: ${participantsToMute.length} participant(s) à muter sur ${livekit.participants.length} total`);
+    
     if (participantsToMute.length === 0) {
-      showMessage('Aucun participant à muter selon la politique actuelle', 'info');
+      const noMuteMsg = '⚠️ Aucun participant à muter (vérifiez la politique)';
+      addMuteLog('warning', noMuteMsg);
+      showMessage(noMuteMsg, 'warning');
       return;
     }
     
     const senderName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Le médecin';
+    let successCount = 0;
     
-    // Envoyer les commandes de mute
     participantsToMute.forEach(p => {
-      livekit.sendData({
-        type:         'mute_command',
-        action:       'mute',
-        targetUserId: p.id,
-        senderId:     currentUserId,
-        senderName,
-        timestamp:    Date.now(),
-        force:        true,
-      });
-      
-      // Mettre à jour l'état local
-      setParticipantsInfo(prev => ({
-        ...prev,
-        [p.id]: { 
-          ...prev[p.id], 
-          isAudioEnabled: false,
-          mutedBy: senderName,
-          mutedAt: Date.now()
+      try {
+        addMuteLog('debug', `📤 Envoi commande mute à ${p.name}`, { targetId: p.id });
+        
+        const sent = livekit.sendData({
+          type: 'mute_command',
+          action: 'mute',
+          targetUserId: p.id,
+          senderId: currentUserId,
+          senderName,
+          timestamp: Date.now(),
+          force: true,
+        });
+        
+        if (sent) {
+          successCount++;
+          addMuteLog('success', `✅ Mute envoyé à ${p.name}`);
+        } else {
+          addMuteLog('error', `❌ Échec envoi à ${p.name} (sendData=false)`);
         }
-      }));
+        
+        setParticipantsInfo(prev => ({
+          ...prev,
+          [p.id]: { 
+            ...prev[p.id], 
+            isAudioEnabled: false,
+            mutedBy: senderName,
+            mutedAt: Date.now()
+          }
+        }));
+        
+      } catch (err) {
+        addMuteLog('error', `❌ Exception pour ${p.name}: ${err.message}`);
+      }
     });
     
-    // Afficher un résumé
     const doctorsMuted = participantsToMute.filter(p => {
       const info = participantsInfo[p.id];
       return info?.userType === 'medecin';
@@ -963,83 +1044,103 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     
     const patientsMuted = participantsToMute.length - doctorsMuted;
     
-    let summaryMessage = `🔇 ${participantsToMute.length} micro(s) coupé(s)`;
-    if (patientsMuted > 0) summaryMessage += ` (${patientsMuted} patient${patientsMuted > 1 ? 's' : ''})`;
-    if (doctorsMuted > 0) summaryMessage += ` (${doctorsMuted} médecin${doctorsMuted > 1 ? 's' : ''})`;
+    let summary = `🔇 ${successCount}/${participantsToMute.length} micro(s) coupé(s)`;
+    if (patientsMuted > 0) summary += ` (${patientsMuted} patient${patientsMuted > 1 ? 's' : ''})`;
+    if (doctorsMuted > 0) summary += ` (${doctorsMuted} médecin${doctorsMuted > 1 ? 's' : ''})`;
+    
+    addMuteLog('info', `📊 RÉSUMÉ: ${summary}`);
+    addMuteLog('success', '🏁 Fin - Couper tous les micros');
     
     setIsMutedAll(true);
-    sendSystemNotification(`🔇 ${senderName} a coupé les micros : ${summaryMessage}`, 'warning');
-    showMessage(summaryMessage, 'success');
+    sendSystemNotification(`🔇 ${senderName} a coupé les micros`, 'warning');
+    showMessage(summary, 'success');
     
-    if (debug) {
-      console.log('🔇 Mute All - Participants mutés:', participantsToMute.map(p => ({
-        id: p.id,
-        name: p.name,
-        userType: participantsInfo[p.id]?.userType
-      })));
-    }
-  }, [livekit.participants, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, selectedSession, sendSystemNotification, showMessage, canMuteAll, mutePolicy, debug]);
+  }, [livekit, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, selectedSession, sendSystemNotification, showMessage, mutePolicy, addMuteLog]);
 
   /**
-   * Réactive tous les micros précédemment coupés
+   * Réactive tous les micros - AVEC LOGS
    */
   const handleUnmuteAll = useCallback(() => {
+    addMuteLog('info', '🚀 Début - Réactiver tous les micros');
+    
     const sessionCreatorId = selectedSession?.creator?._id?.toString() 
       || selectedSession?.creatorId
       || selectedSession?.creator?.id?.toString();
     
-    // Vérifier les droits (identique à mute)
-    if (!canMuteAll(currentUserId, sessionCreatorId, doctorsInRoom, currentUserType)) {
-      const doctorsArray = Array.from(doctorsInRoom);
-      const isOtherDoctor = currentUserType === 'medecin' && doctorsArray[0] !== currentUserId;
-      
-      if (isOtherDoctor) {
-        showMessage('⚠️ Seul le médecin principal peut réactiver tous les micros', 'warning');
-      } else {
-        showMessage('⚠️ Vous n\'avez pas les droits pour réactiver tous les micros', 'warning');
-      }
+    const doctorsArray = Array.from(doctorsInRoom);
+    const isCreator = currentUserId === sessionCreatorId;
+    const isMainDoctor = doctorsArray.length > 0 && doctorsArray[0] === currentUserId;
+    const isAdmin = currentUserType === 'admin';
+    const hasRight = isAdmin || isCreator || isMainDoctor;
+    
+    addMuteLog('debug', 'Vérification droits unmute', { hasRight, isAdmin, isCreator, isMainDoctor });
+    
+    if (!hasRight) {
+      const errorMsg = currentUserType === 'medecin' 
+        ? '❌ Seul le médecin principal peut réactiver tous les micros'
+        : '❌ Vous n\'avez pas les droits pour réactiver tous les micros';
+      addMuteLog('error', errorMsg);
+      showMessage(errorMsg, 'warning');
       return;
     }
     
-    // Trouver les participants qui ont été coupés
     const participantsToUnmute = livekit.participants.filter(p => {
       const info = participantsInfo[p.id];
-      // Unmute seulement ceux qui ont été coupés (audio désactivé)
       return info?.isAudioEnabled === false && info?.userType !== 'admin';
     });
     
+    addMuteLog('debug', `Participants à réactiver: ${participantsToUnmute.length}`, 
+      participantsToUnmute.map(p => ({ name: p.name, userType: participantsInfo[p.id]?.userType })));
+    
     if (participantsToUnmute.length === 0) {
+      addMuteLog('warning', 'Aucun participant à démuter');
       showMessage('Aucun participant à démuter', 'info');
       return;
     }
     
     const senderName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Le médecin';
+    let successCount = 0;
     
     participantsToUnmute.forEach(p => {
-      livekit.sendData({
-        type:         'mute_command',
-        action:       'unmute',
-        targetUserId: p.id,
-        senderId:     currentUserId,
-        senderName,
-        timestamp:    Date.now(),
-      });
-      
-      setParticipantsInfo(prev => ({
-        ...prev,
-        [p.id]: { 
-          ...prev[p.id], 
-          isAudioEnabled: true,
-          mutedBy: null,
-          mutedAt: null
+      try {
+        const sent = livekit.sendData({
+          type: 'mute_command',
+          action: 'unmute',
+          targetUserId: p.id,
+          senderId: currentUserId,
+          senderName,
+          timestamp: Date.now(),
+        });
+        
+        if (sent) {
+          successCount++;
+          addMuteLog('success', `✅ Unmute envoyé à ${p.name}`);
+        } else {
+          addMuteLog('error', `❌ Échec unmute pour ${p.name}`);
         }
-      }));
+        
+        setParticipantsInfo(prev => ({
+          ...prev,
+          [p.id]: { 
+            ...prev[p.id], 
+            isAudioEnabled: true,
+            mutedBy: null,
+            mutedAt: null
+          }
+        }));
+      } catch (err) {
+        addMuteLog('error', `❌ Exception unmute pour ${p.name}: ${err.message}`);
+      }
     });
     
+    addMuteLog('info', `📊 RÉSUMÉ UNMUTE: ${successCount}/${participantsToUnmute.length} micro(s) réactivé(s)`);
+    addMuteLog('success', '🏁 Fin - Réactiver tous les micros');
+    
     setIsMutedAll(false);
-    sendSystemNotification(`🎤 ${senderName} a réactivé ${participantsToUnmute.length} micro(s)`, 'info');
-    showMessage(`✅ ${participantsToUnmute.length} micro(s) réactivé(s)`, 'success');
-  }, [livekit.participants, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, selectedSession, sendSystemNotification, showMessage, canMuteAll]);
+    sendSystemNotification(`🎤 ${senderName} a réactivé tous les micros`, 'info');
+    showMessage(`✅ ${successCount} micro(s) réactivé(s)`, 'success');
+    
+  }, [livekit, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, selectedSession, sendSystemNotification, showMessage, addMuteLog]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // RÉCEPTION DES MESSAGES DATACHANNEL
@@ -1047,19 +1148,26 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   useEffect(() => {
     livekit.onDataRef.current = (data) => {
       if (data.type === 'mute_command') {
+        addMuteLog('debug', `📨 Commande mute reçue`, { action: data.action, from: data.senderName });
+        
         if (data.targetUserId === currentUserId) {
-          if (currentUserType === 'medecin' && !data.force) return;
+          if (currentUserType === 'medecin' && !data.force) {
+            addMuteLog('debug', '⏭️ Commande ignorée (médecin protégé)');
+            return;
+          }
           setTimeout(async () => {
             try {
               if (data.action === 'mute' && livekit.isAudioEnabled) {
                 await livekit.toggleAudio();
+                addMuteLog('info', `🔇 Micro coupé par ${data.senderName}`);
                 showMessage(`${data.senderName} a coupé votre micro`, 'warning');
               } else if (data.action === 'unmute' && !livekit.isAudioEnabled) {
                 await livekit.toggleAudio();
+                addMuteLog('info', `🎤 Micro réactivé par ${data.senderName}`);
                 showMessage(`${data.senderName} a réactivé votre micro`, 'info');
               }
             } catch (error) {
-              console.error('❌ Erreur commande mute:', error);
+              addMuteLog('error', `❌ Erreur commande mute: ${error.message}`);
             }
           }, 100);
         }
@@ -1101,7 +1209,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         }
       }
     };
-  }, [livekit.onDataRef, currentUserId, currentUserType, livekit.isAudioEnabled, livekit.toggleAudio, showMessage]);
+  }, [livekit.onDataRef, currentUserId, currentUserType, livekit.isAudioEnabled, livekit.toggleAudio, showMessage, addMuteLog]);
 
   // ── Sync temps-réel sessions
   useCommunicationSync({
@@ -1575,7 +1683,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </div>
 
           <div style={{ display: 'flex', gap: '.5rem', flexShrink: 0 }}>
-            {/* Bouton configuration mute (pour admin/créateur) */}
+            {/* 🔥 Bouton configuration mute */}
             {(userRole === 'host' || currentUserType === 'admin') && (
               <button 
                 onClick={() => setShowMuteConfig(!showMuteConfig)} 
@@ -1585,6 +1693,38 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               >
                 <i className="fas fa-sliders-h"></i>
                 {!isMobile && <span style={{ marginLeft: 4 }}>Config mute</span>}
+              </button>
+            )}
+
+            {/* 🔥 Bouton logs de debug */}
+            {debug && (
+              <button 
+                onClick={() => setShowMuteLogs(!showMuteLogs)} 
+                className="btn-tertiary"
+                style={{ 
+                  padding: '.5rem .75rem', 
+                  fontSize: '.75rem',
+                  background: showMuteLogs ? 'rgba(59,130,246,.4)' : 'rgba(255,255,255,.1)',
+                  position: 'relative'
+                }}
+                title="Logs de débogage - Couper tous"
+              >
+                <i className="fas fa-list-alt"></i>
+                {!isMobile && <span style={{ marginLeft: 4 }}>Logs Mute</span>}
+                {muteLogs.length > 0 && (
+                  <span style={{
+                    position: 'absolute',
+                    top: '-5px',
+                    right: '-5px',
+                    background: '#EF4444',
+                    borderRadius: '10px',
+                    padding: '0 4px',
+                    fontSize: '9px',
+                    fontWeight: 'bold'
+                  }}>
+                    {muteLogs.length}
+                  </span>
+                )}
               </button>
             )}
 
@@ -1651,6 +1791,110 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 <input type="checkbox" checked={mutePolicy.KEEP_CREATOR_UNMUTED} onChange={e => setMutePolicy(prev => ({ ...prev, KEEP_CREATOR_UNMUTED: e.target.checked }))} />
                 Protéger le créateur
               </label>
+            </div>
+          </div>
+        )}
+
+        {/* 🔥 Panneau de logs Mute */}
+        {showMuteLogs && (
+          <div style={{
+            position: 'fixed',
+            bottom: '100px',
+            right: '20px',
+            width: '450px',
+            maxWidth: 'calc(100vw - 40px)',
+            maxHeight: '350px',
+            background: '#1E293B',
+            borderRadius: '12px',
+            border: '1px solid #3B82F6',
+            zIndex: 10000,
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            boxShadow: '0 10px 40px rgba(0,0,0,0.5)'
+          }}>
+            <div style={{
+              padding: '10px 12px',
+              background: '#0F172A',
+              borderBottom: '1px solid #334155',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <i className="fas fa-microphone-slash" style={{ color: '#F59E0B', fontSize: '12px' }} />
+                <span style={{ color: 'white', fontWeight: 'bold', fontSize: '13px' }}>Logs - Couper tous</span>
+                <span style={{ color: '#64748B', fontSize: '10px' }}>{muteLogs.length} logs</span>
+              </div>
+              <button onClick={() => setShowMuteLogs(false)} style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer' }}>
+                <i className="fas fa-times" />
+              </button>
+            </div>
+            
+            <div style={{ flex: 1, overflowY: 'auto', padding: '8px', fontSize: '11px', fontFamily: 'monospace' }}>
+              {muteLogs.length === 0 ? (
+                <div style={{ textAlign: 'center', color: '#64748B', padding: '20px' }}>
+                  Cliquez sur "Couper tous" pour voir les logs
+                </div>
+              ) : (
+                muteLogs.map(log => {
+                  const levelColors = {
+                    info: '#3B82F6',
+                    warning: '#F59E0B',
+                    error: '#EF4444',
+                    success: '#10B981',
+                    debug: '#8B5CF6'
+                  };
+                  return (
+                    <div key={log.id} style={{
+                      marginBottom: '6px',
+                      padding: '6px 8px',
+                      background: '#0F172A',
+                      borderRadius: '6px',
+                      borderLeft: `3px solid ${levelColors[log.level] || '#64748B'}`
+                    }}>
+                      <div style={{ display: 'flex', gap: '8px', marginBottom: '4px' }}>
+                        <span style={{ color: '#64748B', fontSize: '9px' }}>{log.time}</span>
+                        <span style={{ color: levelColors[log.level], fontWeight: 'bold', fontSize: '9px' }}>{log.level.toUpperCase()}</span>
+                      </div>
+                      <div style={{ color: '#E2E8F0', fontSize: '10px', wordBreak: 'break-word' }}>{log.message}</div>
+                      {log.data && (
+                        <pre style={{
+                          margin: '4px 0 0 0',
+                          padding: '4px',
+                          background: '#000',
+                          borderRadius: '4px',
+                          color: '#A78BFA',
+                          fontSize: '8px',
+                          overflow: 'auto',
+                          maxHeight: '80px'
+                        }}>
+                          {JSON.stringify(log.data, null, 2)}
+                        </pre>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            
+            <div style={{ padding: '8px', borderTop: '1px solid #334155', display: 'flex', gap: '8px' }}>
+              <button 
+                onClick={() => {
+                  const logsText = muteLogs.map(l => `[${l.time}] [${l.level.toUpperCase()}] ${l.message}`).join('\n');
+                  navigator.clipboard.writeText(logsText);
+                  showMessage('Logs copiés !', 'success');
+                }}
+                style={{ flex: 1, background: '#3B82F6', border: 'none', borderRadius: '6px', padding: '6px', color: 'white', cursor: 'pointer', fontSize: '11px' }}
+              >
+                <i className="fas fa-copy" /> Copier
+              </button>
+              <button 
+                onClick={() => setMuteLogs([])}
+                style={{ flex: 1, background: '#334155', border: 'none', borderRadius: '6px', padding: '6px', color: 'white', cursor: 'pointer', fontSize: '11px' }}
+              >
+                <i className="fas fa-trash" /> Effacer
+              </button>
             </div>
           </div>
         )}

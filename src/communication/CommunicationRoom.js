@@ -7,7 +7,7 @@
 // ✅ Détection de rôle sécurisée → via participant.metadata (plus via le nom)
 // ✅ notifiedParticipantsRef / previousParticipantsRef supprimés
 // ✅ Mode plein écran corrigé → plus d'espace blanc à droite
-// ✅ Chat collé au bord droit → plus d'espace blanc entre chat et bord
+// ✅ Chat avec position absolute → parfaitement collé au bord droit
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -378,7 +378,7 @@ const useLiveKitRoom = ({
 };
 
 // ════════════════════════════════════════════════════════════════════════════
-// CSS GLOBAL AVEC CORRECTION PLEIN ÉCRAN ET CHAT
+// CSS GLOBAL AVEC CORRECTION PLEIN ÉCRAN
 // ════════════════════════════════════════════════════════════════════════════
 const globalStyles = `
   @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
@@ -406,7 +406,7 @@ const globalStyles = `
     display:inline-flex;align-items:center;gap:4px;
   }
   
-  /* ✅ CORRECTION PLEIN ÉCRAN - PAS D'ESPACE BLANC */
+  /* ✅ CORRECTION PLEIN ÉCRAN */
   .fullscreen-mode {
     position: fixed !important;
     top: 0 !important;
@@ -423,14 +423,12 @@ const globalStyles = `
     overflow: hidden !important;
   }
   
-  /* ✅ Éliminer tout espace blanc en fullscreen */
   .fullscreen-mode * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
   }
   
-  /* Empêcher le scroll du body en fullscreen */
   body:has(.fullscreen-mode) {
     overflow: hidden !important;
     margin: 0 !important;
@@ -1383,9 +1381,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const participantCount = participantsWithSpeaker.length + (localParticipantWithSpeaker ? 1 : 0);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RENDU MODE SALLE
+  // RENDU MODE SALLE - AVEC POSITION ABSOLUTE POUR LE CHAT
   // ══════════════════════════════════════════════════════════════════════════
   if (isInRoom && selectedSession) {
+    const chatWidth = isMobile ? '100%' : '340px';
+    
     return (
       <div
         ref={fullscreenRef}
@@ -1505,25 +1505,25 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </div>
         </div>
 
-        {/* ── ZONE PRINCIPALE : vidéos + chat (AVEC CORRECTION PLEIN ÉCRAN) ── */}
+        {/* ── ZONE PRINCIPALE : vidéos + chat AVEC POSITION ABSOLUTE ── */}
         <div style={{
           flex: 1,
           minHeight: 0,
-          display: 'flex',
-          flexDirection: isMobile ? 'column' : 'row',
+          position: 'relative',
           overflow: 'hidden',
           background: '#1E293B',
           width: '100%',
-          margin: 0,
-          padding: 0,
         }}>
+          {/* Zone vidéo - prend tout l'espace disponible */}
           <div style={{ 
-            flex: 1,
-            minHeight: 0,
-            position: 'relative',
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: isChatOpen ? (isMobile ? 0 : `340px`) : 0,
+            bottom: 0,
             overflow: 'hidden',
             background: '#000',
-            width: '100%',
+            transition: 'right 0.3s ease-in-out',
           }}>
             <TikTokVideoGrid
               participants={participantsWithSpeaker}
@@ -1540,24 +1540,21 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             />
           </div>
 
-          {/* ✅ CHAT CORRIGÉ - COLLÉ AU BORD DROIT */}
+          {/* Chat - collé au bord droit avec position absolute */}
           {isChatOpen && (
             <div style={{
-              background:'rgba(15,23,42,.95)',
-              borderLeft: !isMobile ? '1px solid rgba(255,255,255,.1)' : 'none',
-              borderTop: isMobile ? '1px solid rgba(255,255,255,.1)' : 'none',
-              display:'flex',
-              flexDirection:'column',
-              backdropFilter:'blur(10px)',
-              width: isMobile ? '100%' : '320px',
-              height: isMobile ? '40vh' : 'auto',
-              position: isMobile ? 'absolute' : 'relative',
-              bottom: isMobile ? '80px' : 'auto',
+              position: 'absolute',
+              top: 0,
               right: 0,
-              zIndex:1000,
-              flexShrink: 0,
-              margin: 0,
-              padding: 0,
+              bottom: 0,
+              width: isMobile ? '100%' : '340px',
+              background: 'rgba(15,23,42,.98)',
+              borderLeft: '1px solid rgba(255,255,255,.1)',
+              display: 'flex',
+              flexDirection: 'column',
+              backdropFilter: 'blur(10px)',
+              zIndex: 10,
+              boxShadow: '-4px 0 20px rgba(0,0,0,0.3)',
             }}>
               <div style={{
                 padding:'1rem 1.25rem',
@@ -1565,6 +1562,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 display:'flex',
                 justifyContent:'space-between',
                 alignItems:'center',
+                flexShrink: 0,
               }}>
                 <h3 style={{ color:'white',margin:0,fontSize:'.95rem',fontWeight:'700' }}>
                   <i className="fas fa-comments" style={{ marginRight:8,color:'#60A5FA' }}></i>
@@ -1617,7 +1615,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 })}
               </div>
 
-              <div style={{ padding:'.75rem',borderTop:'1px solid rgba(255,255,255,.1)',display:'flex',gap:'.5rem' }}>
+              <div style={{ padding:'.75rem',borderTop:'1px solid rgba(255,255,255,.1)',display:'flex',gap:'.5rem',flexShrink: 0 }}>
                 <input
                   type="text" value={newChatMessage}
                   onChange={e => setNewChatMessage(e.target.value)}

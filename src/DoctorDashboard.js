@@ -38,6 +38,9 @@ const DoctorDashboard = () => {
   const [activeTab, setActiveTab] = useState(() => {
     return localStorage.getItem('doctorActiveTab') || 'dashboard';
   });
+
+  const [isInConferenceRoom, setIsInConferenceRoom]   = useState(false);
+  const [isConferenceActive, setIsConferenceActive]   = useState(false);
   
   const [user, setUser] = useState(null);
   const [appointments, setAppointments] = useState([]);
@@ -405,6 +408,14 @@ const DoctorDashboard = () => {
       performAutoSync();
     }
   }, [activeTab, isLoading, performAutoSync]);
+
+  // ── Plein écran conférence (identique au patient) ─────────────────────────
+  useEffect(() => {
+    setIsConferenceActive(activeTab === 'conference' && isInConferenceRoom);
+  }, [activeTab, isInConferenceRoom]);
+
+  const handleEnterConferenceRoom = useCallback(() => setIsInConferenceRoom(true),  []);
+  const handleLeaveConferenceRoom = useCallback(() => setIsInConferenceRoom(false), []);
 
   // Handlers pour les rendez-vous
   const handleCreateAppointment = async (e) => {
@@ -1257,21 +1268,14 @@ const DoctorDashboard = () => {
 
   // Rendu des onglets
   const renderConferenceTab = useCallback(() => (
-    <div className="conference-container">
-      <div className="conference-header">
-        <h3 style={{ color: 'white', marginBottom: '0.5rem' }}>
-          <i className="fas fa-video" style={{ marginRight: '0.5rem' }}></i> Salle de Conférence
-        </h3>
-        <p style={{ color: 'rgba(255, 255, 255, 0.9)', fontSize: '0.875rem' }}>
-          Organisez des conférences multi-participants avec vos patients ou collègues
-        </p>
-      </div>
-      
-      <div style={{ padding: '1.5rem' }}>
-        <CommunicationRoom user={user} />
-      </div>
+    <div style={{ padding: 0, margin: 0 }}>
+      <CommunicationRoom
+        user={user}
+        onEnterRoom={handleEnterConferenceRoom}
+        onLeaveRoom={handleLeaveConferenceRoom}
+      />
     </div>
-  ), [user]);
+  ), [user, handleEnterConferenceRoom, handleLeaveConferenceRoom]);
 
   const renderMessagingTab = useCallback(() => (
     <div className="messaging-container">
@@ -1683,6 +1687,23 @@ const DoctorDashboard = () => {
           }
         }
         
+        /* ── Plein écran conférence ─────────────────────────────────── */
+        .conference-active .doctor-header   { display: none !important; }
+        .conference-active .welcome-section { display: none !important; }
+        .conference-active .tabs-header     { display: none !important; }
+        .conference-active .doctor-main     { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; }
+        .conference-active .tabs-container  { margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; height: 100vh !important; overflow: hidden !important; }
+        .conference-active .tab-content     { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; }
+
+        @media (max-width: 768px) {
+          .conference-active .doctor-header   { display: none !important; }
+          .conference-active .welcome-section { display: none !important; }
+          .conference-active .tabs-header     { display: none !important; }
+          .conference-active .doctor-main     { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; }
+          .conference-active .tabs-container  { margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; height: 100vh !important; overflow: hidden !important; }
+          .conference-active .tab-content     { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; }
+        }
+
         .doctor-dashboard {
           min-height: 100vh;
           background-color: #F9FAFB;
@@ -2009,7 +2030,7 @@ const DoctorDashboard = () => {
         }
       `}} />
       
-      <div className="doctor-dashboard">
+      <div className={`doctor-dashboard${isConferenceActive ? ' conference-active' : ''}`}>
         <header className="doctor-header">
           <div className="header-content">
             <div className="logo">

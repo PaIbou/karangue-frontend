@@ -7,6 +7,7 @@
 // ✅ Détection de rôle sécurisée → via participant.metadata (plus via le nom)
 // ✅ notifiedParticipantsRef / previousParticipantsRef supprimés
 // ✅ Mode plein écran corrigé → plus d'espace blanc à droite
+// ✅ Chat collé au bord droit → plus d'espace blanc entre chat et bord
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -377,7 +378,7 @@ const useLiveKitRoom = ({
 };
 
 // ════════════════════════════════════════════════════════════════════════════
-// CSS GLOBAL AVEC CORRECTION PLEIN ÉCRAN
+// CSS GLOBAL AVEC CORRECTION PLEIN ÉCRAN ET CHAT
 // ════════════════════════════════════════════════════════════════════════════
 const globalStyles = `
   @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
@@ -420,6 +421,13 @@ const globalStyles = `
     margin: 0 !important;
     padding: 0 !important;
     overflow: hidden !important;
+  }
+  
+  /* ✅ Éliminer tout espace blanc en fullscreen */
+  .fullscreen-mode * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
   }
   
   /* Empêcher le scroll du body en fullscreen */
@@ -1506,6 +1514,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           overflow: 'hidden',
           background: '#1E293B',
           width: '100%',
+          margin: 0,
+          padding: 0,
         }}>
           <div style={{ 
             flex: 1,
@@ -1530,22 +1540,31 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             />
           </div>
 
+          {/* ✅ CHAT CORRIGÉ - COLLÉ AU BORD DROIT */}
           {isChatOpen && (
             <div style={{
               background:'rgba(15,23,42,.95)',
-              borderLeft: !isMobile?'1px solid rgba(255,255,255,.1)':'none',
-              borderTop:   isMobile?'1px solid rgba(255,255,255,.1)':'none',
-              display:'flex',flexDirection:'column',
+              borderLeft: !isMobile ? '1px solid rgba(255,255,255,.1)' : 'none',
+              borderTop: isMobile ? '1px solid rgba(255,255,255,.1)' : 'none',
+              display:'flex',
+              flexDirection:'column',
               backdropFilter:'blur(10px)',
-              width: isMobile?'100%':'340px',
-              height: isMobile?'40vh':'auto',
-              position: isMobile?'absolute':'relative',
-              bottom: isMobile?'80px':'auto',
+              width: isMobile ? '100%' : '320px',
+              height: isMobile ? '40vh' : 'auto',
+              position: isMobile ? 'absolute' : 'relative',
+              bottom: isMobile ? '80px' : 'auto',
+              right: 0,
               zIndex:1000,
+              flexShrink: 0,
+              margin: 0,
+              padding: 0,
             }}>
               <div style={{
-                padding:'1rem 1.25rem',borderBottom:'1px solid rgba(255,255,255,.1)',
-                display:'flex',justifyContent:'space-between',alignItems:'center',
+                padding:'1rem 1.25rem',
+                borderBottom:'1px solid rgba(255,255,255,.1)',
+                display:'flex',
+                justifyContent:'space-between',
+                alignItems:'center',
               }}>
                 <h3 style={{ color:'white',margin:0,fontSize:'.95rem',fontWeight:'700' }}>
                   <i className="fas fa-comments" style={{ marginRight:8,color:'#60A5FA' }}></i>
@@ -1654,7 +1673,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RENDU LOBBY
+  // RENDU LOBBY (inchangé)
   // ══════════════════════════════════════════════════════════════════════════
 
   const CreatorCodeModal = () => {

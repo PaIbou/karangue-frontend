@@ -431,11 +431,44 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // Featured + Stack — 1 grande à gauche + petites empilées à droite
-  // ✅ Même layout sur TOUS les écrans : mobile, tablette, desktop
+  // Featured + Stack
+  // Desktop / Tablette : grande à gauche + petites empilées à droite
+  // Mobile            : grande en haut + petites côte à côte en bas
   if (layout.type === 'featured-plus-stack') {
     const { featured, stack } = getFeaturedAndStack();
     if (!featured) return null;
+
+    const isMobileContainer = containerSize.width > 0 && containerSize.width < 768;
+
+    // ── MOBILE ────────────────────────────────────────────────────────────────
+    if (isMobileContainer) {
+      return (
+        <div ref={containerRef} className="tktk-grid-root">
+          <div style={{
+            display: 'flex', flexDirection: 'column',
+            width: '100%', height: '100%', gap: '2px',
+          }}>
+            {/* Grande vidéo en haut — prend 60% de la hauteur */}
+            <div style={{ flex: 3, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
+              {renderCell(featured, { width: '100%', height: '100%' })}
+            </div>
+            {/* Petites vidéos côte à côte en bas — prennent 40% */}
+            <div style={{ flex: 2, display: 'flex', gap: '2px', minHeight: 0 }}>
+              {stack.map(p => (
+                <div key={p.id} style={{
+                  flex: 1, minWidth: 0,
+                  position: 'relative', overflow: 'hidden', background: '#111',
+                }}>
+                  {renderParticipant(p, { width: '100%', height: '100%' })}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ── DESKTOP / TABLETTE ────────────────────────────────────────────────────
     return (
       <div ref={containerRef} className="tktk-grid-root">
         <div className="tktk-featured-stack">

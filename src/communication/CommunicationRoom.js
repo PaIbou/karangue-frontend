@@ -1234,23 +1234,21 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const participantsWithSpeaker = useMemo(() =>
     livekit.participants.map(p => ({
       ...p,
-      isSpeaking:     p.id === livekit.activeSpeaker,
       isHandRaised:   participantsInfo[p.id]?.isHandRaised   ?? p.isHandRaised   ?? false,
       isAudioEnabled: participantsInfo[p.id]?.isAudioEnabled ?? p.isAudioEnabled ?? true,
       role: participantsInfo[p.id]?.role === 'host' ? 'host' : (p.role === 'host' ? 'host' : 'participant'),
     }))
-  , [livekit.participants, livekit.activeSpeaker, participantsInfo]);
+  , [livekit.participants, participantsInfo]);
 
   const localParticipantWithSpeaker = useMemo(() => {
     if (!livekit.localParticipant) return null;
     return {
       ...livekit.localParticipant,
       isHandRaised:   isRaiseHand,
-      isSpeaking:     livekit.activeSpeaker === livekit.localParticipant?.id,
       isAudioEnabled: livekit.isAudioEnabled,
       role:           user?.userType === 'medecin' ? 'host' : 'participant',
     };
-  }, [livekit.localParticipant, livekit.activeSpeaker, isRaiseHand, livekit.isAudioEnabled, user]);
+  }, [livekit.localParticipant, isRaiseHand, livekit.isAudioEnabled, user]);
 
   const participantCount = participantsWithSpeaker.length + (localParticipantWithSpeaker ? 1 : 0);
 
@@ -1507,7 +1505,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             <TikTokVideoGrid
               participants={participantsWithSpeaker}
               localParticipant={localParticipantWithSpeaker}
-              activeSpeaker={livekit.activeSpeaker}
               isFullscreen={isFullscreen}
               renderParticipant={renderParticipant}
               showDebug={process.env.NODE_ENV !== 'production'}

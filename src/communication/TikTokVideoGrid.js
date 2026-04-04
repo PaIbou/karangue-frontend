@@ -14,7 +14,7 @@ const getIsTablet = () => {
 };
 
 // ─── Calcul du layout avec fallback pour les valeurs initiales ─────────────────
-const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, isTablet, activeSpeakerId, participantsList) => {
+const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, isTablet) => {
   const safeWidth = containerWidth > 0 
     ? containerWidth 
     : (typeof window !== 'undefined' ? window.innerWidth : 768);
@@ -78,7 +78,7 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
   else if (effectiveIsTablet) {
     if (count === 1) result = { type: 'single', aspectRatio: '16/9' };
     else if (count === 2) result = { type: 'symmetric', cols: 2, rows: 1, aspectRatio: '16/9' };
-    else if (count === 3) result = { type: 'featured-plus-stack', featuredIndex: 0, stackCount: 2, aspectRatio: '16/9', useActiveSpeaker: true };
+    else if (count === 3) result = { type: 'featured-plus-stack', featuredIndex: 0, stackCount: 2, aspectRatio: '16/9' };
     else if (count <= 4) result = { type: 'symmetric', cols: 2, rows: 2, aspectRatio: '16/9' };
     else result = { type: 'symmetric', cols: 2, rows: Math.ceil(count / 2), aspectRatio: '16/9' };
   }
@@ -87,8 +87,7 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
     switch (count) {
       case 1: result = { type: 'single', aspectRatio: '16/9' }; break;
       case 2: result = { type: 'consultation', aspectRatio: '16/9', splitRatio: 0.5 }; break;
-      // ✅ CORRECTION: featured-plus-stack avec mise en avant de l'orateur actif
-      case 3: result = { type: 'featured-plus-stack', aspectRatio: '16/9', useActiveSpeaker: true }; break;
+      case 3: result = { type: 'featured-plus-stack', aspectRatio: '16/9' }; break;
       case 4: result = { type: 'symmetric', cols: 2, rows: 2, aspectRatio: '16/9' }; break;
       case 5: result = { type: 'featured-plus-grid', featuredIndex: 0, gridCols: 2, gridRows: 2, aspectRatio: '16/9' }; break;
       case 6: result = { type: 'symmetric', cols: 3, rows: 2, aspectRatio: '16/9' }; break;
@@ -232,23 +231,6 @@ const GRID_STYLES = `
   .tktk-patient-badge {
     background: rgba(139, 92, 246, 0.9);
     color: white;
-  }
-  
-  /* Amélioration orateur actif */
-  .tktk-speaking {
-    outline: 3px solid #22c55e;
-    outline-offset: -3px;
-    box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.3);
-    animation: speakingGlow 1.5s ease-in-out infinite;
-  }
-  
-  @keyframes speakingGlow {
-    0%, 100% {
-      box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.4);
-    }
-    50% {
-      box-shadow: 0 0 0 8px rgba(34, 197, 94, 0);
-    }
   }
   
   .tktk-cell { position: relative; overflow: hidden; background: #111; min-height: 0; min-width: 0; }
@@ -440,10 +422,9 @@ const TikTokVideoGrid = ({
   const count = allParticipants.length;
   const peersCount = participants.length;
 
-  // ✅ CORRECTION: passer activeSpeaker et allParticipants au calcul du layout
   const layout = useMemo(
-    () => computeTikTokLayout(count, containerSize.height, containerSize.width, isMobile, isTablet, activeSpeaker, allParticipants),
-    [count, containerSize.height, containerSize.width, isMobile, isTablet, activeSpeaker, allParticipants]
+    () => computeTikTokLayout(count, containerSize.height, containerSize.width, isMobile, isTablet),
+    [count, containerSize.height, containerSize.width, isMobile, isTablet]
   );
 
   useEffect(() => {
@@ -464,14 +445,10 @@ const TikTokVideoGrid = ({
     }
   }, [layout, count, containerSize.height, containerSize.width, onLayoutCalculated]);
 
-  // ✅ CORRECTION: renderCell avec gestion spéciale pour tiktok-live-3
   const renderCell = useCallback(
     (participant, extraStyle = {}, key) => {
       if (!participant) return null;
-      const isSpeaking = activeSpeaker === participant.id;
       
-      // ✅ FIX: pour le layout tiktok-live-3, on ne force PAS l'aspect-ratio
-      // car les items secondaires ont height:100% et flex:1
       const skipAspectRatio = layout.type === 'tiktok-live-3';
       const aspectClass = skipAspectRatio
         ? ''
@@ -482,30 +459,21 @@ const TikTokVideoGrid = ({
       return (
         <div
           key={key ?? participant.id}
-          className={`tktk-cell ${aspectClass} ${isSpeaking ? 'tktk-speaking' : ''}`}
+          className={`tktk-cell ${aspectClass}`}
           style={extraStyle}
         >
           {renderParticipant(participant, { width: '100%', height: '100%' })}
         </div>
       );
     },
-    [activeSpeaker, layout.aspectRatio, layout.type, renderParticipant]
+    [layout.aspectRatio, layout.type, renderParticipant]
   );
 
-  // ✅ CORRECTION: fonction pour déterminer le participant à mettre en avant (orateur actif)
+  // Layout featured+stack : toujours premier participant en avant, ordre fixe
   const getFeaturedAndStack = useCallback(() => {
     if (layout.type !== 'featured-plus-stack') return { featured: null, stack: [] };
-    
-    // Si useActiveSpeaker est true, mettre l'orateur actif en avant
-    if (layout.useActiveSpeaker && activeSpeaker) {
-      const featured = allParticipants.find(p => p.id === activeSpeaker);
-      const stack = allParticipants.filter(p => p.id !== activeSpeaker);
-      return { featured, stack: stack.slice(0, 2) };
-    }
-    
-    // Sinon, premier participant en avant (fallback)
     return { featured: allParticipants[0], stack: allParticipants.slice(1, 3) };
-  }, [layout, activeSpeaker, allParticipants]);
+  }, [layout, allParticipants]);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // RENDU DES DIFFÉRENTS LAYOUTS
@@ -552,10 +520,8 @@ const TikTokVideoGrid = ({
 
   // Layout Speaker View pour 5+ participants
   if (layout.type === 'speaker-view') {
-    const mainParticipant = activeSpeaker 
-      ? allParticipants.find(p => p.id === activeSpeaker) || allParticipants[0]
-      : allParticipants[0];
-    const secondaryParticipants = allParticipants.filter(p => p.id !== mainParticipant?.id);
+    const mainParticipant = allParticipants[0];
+    const secondaryParticipants = allParticipants.slice(1);
     
     return (
       <div ref={containerRef} className="tktk-grid-root">

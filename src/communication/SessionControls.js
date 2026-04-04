@@ -1,4 +1,5 @@
-// communication/SessionControls.js - VERSION COMPLÈTE AVEC ENREGISTREMENT ET TIMER
+// communication/SessionControls.js - VERSION COMPLÈTE AVEC CORRECTION PLEIN ÉCRAN
+
 import React, { useState, useEffect } from 'react';
 
 const SessionControls = ({ 
@@ -85,6 +86,8 @@ const SessionControls = ({
       position: 'relative',
       zIndex: 100,
       flexShrink: 0,
+      width: '100%',           // ✅ AJOUTÉ : largeur complète
+      boxSizing: 'border-box', // ✅ AJOUTÉ : éviter que padding élargisse
     }}>
       <style>{globalStyles}</style>
       

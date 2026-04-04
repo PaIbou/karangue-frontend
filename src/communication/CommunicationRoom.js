@@ -6,6 +6,7 @@
 // ✅ setInterval screen share supprimé → RoomEvent.TrackPublished/Unpublished
 // ✅ Détection de rôle sécurisée → via participant.metadata (plus via le nom)
 // ✅ notifiedParticipantsRef / previousParticipantsRef supprimés
+// ✅ Mode plein écran corrigé → plus d'espace blanc à droite
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -90,7 +91,6 @@ const useLiveKitRoom = ({
   onDisconnected,
   showMessage,
   onRoomRef,
-  // ✅ NOUVEAUX CALLBACKS (remplacent les setInterval)
   onParticipantJoined,
   onParticipantLeft,
   onScreenShareStarted,
@@ -105,7 +105,6 @@ const useLiveKitRoom = ({
   const [isScreenSharing,   setIsScreenSharing]   = useState(false);
   const [connectionQuality, setConnectionQuality] = useState('good');
 
-  // Exposer roomRef au parent
   useEffect(() => {
     if (onRoomRef) onRoomRef(roomRef);
   }, [onRoomRef]);
@@ -124,7 +123,6 @@ const useLiveKitRoom = ({
       }
     });
 
-    // ✅ Rôle via métadonnées, pas via le nom
     const userType = getUserTypeFromMetadata(p);
 
     return {
@@ -180,14 +178,12 @@ const useLiveKitRoom = ({
     });
   }, []);
 
-  // Connexion à la room
   useEffect(() => {
     if (!enabled || !token || !serverUrl) return;
 
     const room = new Room(ROOM_OPTIONS);
     roomRef.current = room;
 
-    // ✅ CORRECTION : ParticipantConnected avec callback + métadonnées
     const onParticipantConnected = (participant) => {
       refreshParticipants();
       const userType = getUserTypeFromMetadata(participant);
@@ -198,7 +194,6 @@ const useLiveKitRoom = ({
       );
     };
 
-    // ✅ CORRECTION : ParticipantDisconnected avec callback
     const onParticipantDisconnected = (participant) => {
       refreshParticipants();
       onParticipantLeft?.(
@@ -214,7 +209,6 @@ const useLiveKitRoom = ({
 
     const onTrackUnsubscribed = () => refreshParticipants();
 
-    // ✅ CORRECTION : Détection screen share via TrackPublished (plus de setInterval)
     const onTrackPublished = (publication, participant) => {
       console.log(`📡 Track publié: ${publication.source} par ${participant.identity}`);
       refreshParticipants();
@@ -227,7 +221,6 @@ const useLiveKitRoom = ({
       }
     };
 
-    // ✅ CORRECTION : Fin screen share via TrackUnpublished
     const onTrackUnpublished = (publication, participant) => {
       refreshParticipants();
 
@@ -238,7 +231,6 @@ const useLiveKitRoom = ({
       }
     };
 
-    // ✅ Active speaker via LiveKit natif (remplace ActiveSpeakerDetector)
     const onActiveSpeakersChanged = (speakers) => {
       const top = speakers[0];
       const id  = top ? top.identity : null;
@@ -385,6 +377,152 @@ const useLiveKitRoom = ({
 };
 
 // ════════════════════════════════════════════════════════════════════════════
+// CSS GLOBAL AVEC CORRECTION PLEIN ÉCRAN
+// ════════════════════════════════════════════════════════════════════════════
+const globalStyles = `
+  @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+  @keyframes pulse  { 0%,100%{opacity:1} 50%{opacity:.6} }
+  @keyframes spin   { to{transform:rotate(360deg)} }
+
+  .btn-tertiary {
+    background:rgba(255,255,255,.1);color:white;
+    border:1px solid rgba(255,255,255,.2);border-radius:8px;
+    padding:8px 14px;font-weight:500;cursor:pointer;
+    transition:all .2s;display:inline-flex;align-items:center;gap:4px;font-size:.85rem;
+  }
+  .btn-tertiary:hover{background:rgba(255,255,255,.2)}
+  .btn-danger{
+    background:linear-gradient(135deg,#EF4444,#DC2626);color:white;
+    border:none;border-radius:8px;padding:8px 14px;
+    font-weight:600;cursor:pointer;transition:all .2s;
+    display:inline-flex;align-items:center;gap:4px;font-size:.85rem;
+  }
+  .btn-danger:hover{opacity:.9;transform:translateY(-1px)}
+  .btn-warning{
+    background:linear-gradient(135deg,#F59E0B,#D97706);color:white;
+    border:none;border-radius:8px;padding:8px 14px;
+    font-weight:600;cursor:pointer;font-size:.85rem;
+    display:inline-flex;align-items:center;gap:4px;
+  }
+  
+  /* ✅ CORRECTION PLEIN ÉCRAN - PAS D'ESPACE BLANC */
+  .fullscreen-mode {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: 100vw !important;
+    max-height: 100vh !important;
+    z-index: 99999 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+  }
+  
+  /* Empêcher le scroll du body en fullscreen */
+  body:has(.fullscreen-mode) {
+    overflow: hidden !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .comm-container{max-width:1100px;margin:0 auto;padding:1.5rem}
+  .comm-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:2rem;flex-wrap:wrap;gap:1rem}
+  .comm-title{font-size:1.6rem;font-weight:800;color:#1F2937;margin:0}
+  .comm-subtitle{color:#6B7280;font-size:.9rem;margin:.25rem 0 0}
+  .comm-btn-create{
+    background:linear-gradient(135deg,#3B82F6,#1D4ED8);color:white;
+    border:none;border-radius:12px;padding:.75rem 1.5rem;
+    font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:.5rem;
+    font-size:.95rem;transition:all .2s;box-shadow:0 4px 14px rgba(59,130,246,.35);
+  }
+  .comm-btn-create:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(59,130,246,.45)}
+  .comm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:1.25rem}
+  .comm-card{
+    background:white;border-radius:16px;padding:1.5rem;
+    border:1px solid #E5E7EB;transition:all .3s;animation:fadeIn .4s ease-out;
+    box-shadow:0 2px 8px rgba(0,0,0,.06);
+  }
+  .comm-card:hover{transform:translateY(-4px);box-shadow:0 12px 32px rgba(0,0,0,.12)}
+  .comm-empty{text-align:center;padding:4rem 2rem;color:#9CA3AF}
+  .comm-field{margin-bottom:1rem}
+  .comm-label{display:block;font-size:.875rem;font-weight:600;color:#374151;margin-bottom:.5rem}
+  .comm-input{
+    width:100%;padding:.75rem 1rem;border:1.5px solid #E5E7EB;
+    border-radius:10px;font-size:.9rem;outline:none;transition:border .2s;
+    box-sizing:border-box;font-family:inherit;
+  }
+  .comm-input:focus{border-color:#3B82F6}
+  .comm-modal-overlay{
+    position:fixed;inset:0;background:rgba(0,0,0,.5);
+    display:flex;align-items:flex-end;justify-content:center;z-index:9999;padding:1rem;
+  }
+  @media(min-width:640px){.comm-modal-overlay{align-items:center}}
+  .comm-modal{
+    background:white;border-radius:20px 20px 0 0;padding:2rem;
+    width:100%;max-width:480px;max-height:90vh;overflow-y:auto;
+  }
+  @media(min-width:640px){.comm-modal{border-radius:20px}}
+  .comm-modal-handle{width:40px;height:4px;background:#E5E7EB;border-radius:2px;margin:0 auto 1.5rem}
+  .comm-modal-actions{display:flex;gap:.75rem;margin-top:1.5rem}
+  .comm-modal-cancel{
+    flex:1;padding:.75rem;border:1.5px solid #E5E7EB;border-radius:10px;
+    background:white;cursor:pointer;font-weight:600;color:#6B7280;
+  }
+  .comm-modal-submit{
+    flex:2;padding:.75rem;background:linear-gradient(135deg,#3B82F6,#1D4ED8);
+    color:white;border:none;border-radius:10px;cursor:pointer;font-weight:700;
+    display:inline-flex;align-items:center;justify-content:center;gap:.5rem;
+  }
+  .comm-modal-submit:disabled{opacity:.6;cursor:not-allowed}
+  .comm-access-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem}
+  .comm-access-opt{
+    border:1.5px solid #E5E7EB;border-radius:10px;padding:.75rem;
+    cursor:pointer;text-align:center;transition:all .2s;
+  }
+  .comm-access-opt.selected{border-color:#3B82F6;background:rgba(59,130,246,.05)}
+  .comm-access-opt-label{font-size:.8rem;font-weight:600;margin-top:.25rem;color:#374151}
+  .comm-access-opt-desc {font-size:.7rem;color:#9CA3AF;margin-top:.1rem}
+  .comm-info-box{display:flex;gap:.5rem;padding:.75rem;border-radius:8px;font-size:.8rem;margin-top:.5rem}
+  .comm-info-link   {background:rgba(59,130,246,.08);color:#1D4ED8}
+  .comm-info-private{background:rgba(239,68,68,.08);color:#DC2626}
+
+  .comm-system-notification {
+    background: rgba(59, 130, 246, 0.15);
+    border-left: 3px solid #3B82F6;
+    padding: 0.5rem 0.75rem;
+    border-radius: 8px;
+    font-size: 0.75rem;
+    color: #94A3B8;
+    text-align: center;
+    width: 100%;
+  }
+  .comm-system-notification-warning {
+    background: rgba(245, 158, 11, 0.15);
+    border-left-color: #F59E0B;
+    color: #FCD34D;
+  }
+  .comm-system-notification-error {
+    background: rgba(239, 68, 68, 0.15);
+    border-left-color: #EF4444;
+    color: #FCA5A5;
+  }
+  .comm-system-notification-success {
+    background: rgba(16, 185, 129, 0.15);
+    border-left-color: #10B981;
+    color: #6EE7B7;
+  }
+
+  @media(max-width:768px){
+    .comm-container{padding:1rem}
+    .comm-grid{grid-template-columns:1fr}
+  }
+`;
+
+// ════════════════════════════════════════════════════════════════════════════
 // COMPOSANT PRINCIPAL
 // ════════════════════════════════════════════════════════════════════════════
 const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
@@ -461,39 +599,33 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Notifier le parent
   useEffect(() => {
     if (isInRoom) onEnterRoom?.();
     else          onLeaveRoom?.();
   }, [isInRoom, onEnterRoom, onLeaveRoom]);
 
-  // Rôle utilisateur
   useEffect(() => {
     setUserRole(user?.userType === 'medecin' ? 'host' : 'participant');
   }, [user]);
 
-  // Auto-clear message toast
   useEffect(() => {
     if (!message) return;
     const t = setTimeout(() => setMessage(''), 4000);
     return () => clearTimeout(t);
   }, [message]);
 
-  // Scroll chat
   useEffect(() => {
     if (chatContainerRef.current) {
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
     }
   }, [chatMessages]);
 
-  // Fullscreen
   useEffect(() => {
     const fn = () => setIsFullscreen(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', fn);
     return () => document.removeEventListener('fullscreenchange', fn);
   }, []);
 
-  // Unread messages
   useEffect(() => {
     if (!isChatOpen) {
       setUnreadMessagesCount(chatMessages.filter(m => !m.isOwn && m.type !== 'system').length);
@@ -502,7 +634,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
   }, [chatMessages, isChatOpen]);
 
-  // Nettoyage enregistrement
   useEffect(() => {
     return () => {
       if (isRecording && mediaRecorderRef.current) {
@@ -516,7 +647,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     };
   }, [isRecording]);
 
-  // showMessage helper
   const showMessage = useCallback((msg, type = 'info') => {
     const icons = { success: '✅', error: '❌', warning: '⚠️', info: 'ℹ️' };
     setMessage(`${icons[type] || 'ℹ️'} ${msg}`);
@@ -546,7 +676,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       showMessage('Déconnecté de la session', 'info');
     },
 
-    // ✅ CALLBACK : participant rejoint (remplace setInterval)
     onParticipantJoined: useCallback((participantId, participantName, userType) => {
       setParticipantsInfo(prev => ({
         ...prev,
@@ -561,11 +690,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           userType,
         }
       }));
-      // sendSystemNotification appelé via ref pour éviter la dépendance circulaire
       sendSystemNotificationRef.current?.(`👤 ${participantName} a rejoint la session`, 'success');
     }, []),
 
-    // ✅ CALLBACK : participant parti (remplace setInterval)
     onParticipantLeft: useCallback((participantId, participantName) => {
       setParticipantsInfo(prev => {
         const newInfo = { ...prev };
@@ -575,7 +702,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       sendSystemNotificationRef.current?.(`👋 ${participantName} a quitté la session`, 'info');
     }, []),
 
-    // ✅ CALLBACK : partage d'écran démarré (remplace setInterval)
     onScreenShareStarted: useCallback(({ participantId, participantName }) => {
       setPreviousLayout(prev => prev);
       setCurrentLayout(LAYOUT_TYPES.PRESENTER);
@@ -584,7 +710,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       sendSystemNotificationRef.current?.(`📺 ${participantName} partage son écran`, 'info');
     }, []),
 
-    // ✅ CALLBACK : partage d'écran arrêté (remplace setInterval)
     onScreenShareStopped: useCallback(() => {
       setPreviousLayout(prev => prev);
       setCurrentLayout(prev => prev === LAYOUT_TYPES.PRESENTER ? LAYOUT_TYPES.GRID : prev);
@@ -594,7 +719,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }, []),
   });
 
-  // ── Ref pour sendSystemNotification (évite les dépendances circulaires)
   const sendSystemNotificationRef = useRef(null);
 
   const currentUserId   = user?._id?.toString() || user?.id?.toString();
@@ -616,12 +740,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     livekit.sendData(systemMsg);
   }, [livekit, currentUserId]);
 
-  // Mettre à jour la ref dès que la fonction est disponible
   useEffect(() => {
     sendSystemNotificationRef.current = sendSystemNotification;
   }, [sendSystemNotification]);
 
-  // ── Mise à jour médecins présents
   useEffect(() => {
     const doctors = new Set();
     Object.entries(participantsInfo).forEach(([id, info]) => {
@@ -1253,129 +1375,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const participantCount = participantsWithSpeaker.length + (localParticipantWithSpeaker ? 1 : 0);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // CSS GLOBAL
-  // ══════════════════════════════════════════════════════════════════════════
-  const globalStyles = `
-    @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
-    @keyframes pulse  { 0%,100%{opacity:1} 50%{opacity:.6} }
-    @keyframes spin   { to{transform:rotate(360deg)} }
-
-    .btn-tertiary {
-      background:rgba(255,255,255,.1);color:white;
-      border:1px solid rgba(255,255,255,.2);border-radius:8px;
-      padding:8px 14px;font-weight:500;cursor:pointer;
-      transition:all .2s;display:inline-flex;align-items:center;gap:4px;font-size:.85rem;
-    }
-    .btn-tertiary:hover{background:rgba(255,255,255,.2)}
-    .btn-danger{
-      background:linear-gradient(135deg,#EF4444,#DC2626);color:white;
-      border:none;border-radius:8px;padding:8px 14px;
-      font-weight:600;cursor:pointer;transition:all .2s;
-      display:inline-flex;align-items:center;gap:4px;font-size:.85rem;
-    }
-    .btn-danger:hover{opacity:.9;transform:translateY(-1px)}
-    .btn-warning{
-      background:linear-gradient(135deg,#F59E0B,#D97706);color:white;
-      border:none;border-radius:8px;padding:8px 14px;
-      font-weight:600;cursor:pointer;font-size:.85rem;
-      display:inline-flex;align-items:center;gap:4px;
-    }
-    .fullscreen-mode{position:fixed!important;top:0;left:0;width:100vw;height:100vh;z-index:99999}
-
-    .comm-container{max-width:1100px;margin:0 auto;padding:1.5rem}
-    .comm-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:2rem;flex-wrap:wrap;gap:1rem}
-    .comm-title{font-size:1.6rem;font-weight:800;color:#1F2937;margin:0}
-    .comm-subtitle{color:#6B7280;font-size:.9rem;margin:.25rem 0 0}
-    .comm-btn-create{
-      background:linear-gradient(135deg,#3B82F6,#1D4ED8);color:white;
-      border:none;border-radius:12px;padding:.75rem 1.5rem;
-      font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:.5rem;
-      font-size:.95rem;transition:all .2s;box-shadow:0 4px 14px rgba(59,130,246,.35);
-    }
-    .comm-btn-create:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(59,130,246,.45)}
-    .comm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:1.25rem}
-    .comm-card{
-      background:white;border-radius:16px;padding:1.5rem;
-      border:1px solid #E5E7EB;transition:all .3s;animation:fadeIn .4s ease-out;
-      box-shadow:0 2px 8px rgba(0,0,0,.06);
-    }
-    .comm-card:hover{transform:translateY(-4px);box-shadow:0 12px 32px rgba(0,0,0,.12)}
-    .comm-empty{text-align:center;padding:4rem 2rem;color:#9CA3AF}
-    .comm-field{margin-bottom:1rem}
-    .comm-label{display:block;font-size:.875rem;font-weight:600;color:#374151;margin-bottom:.5rem}
-    .comm-input{
-      width:100%;padding:.75rem 1rem;border:1.5px solid #E5E7EB;
-      border-radius:10px;font-size:.9rem;outline:none;transition:border .2s;
-      box-sizing:border-box;font-family:inherit;
-    }
-    .comm-input:focus{border-color:#3B82F6}
-    .comm-modal-overlay{
-      position:fixed;inset:0;background:rgba(0,0,0,.5);
-      display:flex;align-items:flex-end;justify-content:center;z-index:9999;padding:1rem;
-    }
-    @media(min-width:640px){.comm-modal-overlay{align-items:center}}
-    .comm-modal{
-      background:white;border-radius:20px 20px 0 0;padding:2rem;
-      width:100%;max-width:480px;max-height:90vh;overflow-y:auto;
-    }
-    @media(min-width:640px){.comm-modal{border-radius:20px}}
-    .comm-modal-handle{width:40px;height:4px;background:#E5E7EB;border-radius:2px;margin:0 auto 1.5rem}
-    .comm-modal-actions{display:flex;gap:.75rem;margin-top:1.5rem}
-    .comm-modal-cancel{
-      flex:1;padding:.75rem;border:1.5px solid #E5E7EB;border-radius:10px;
-      background:white;cursor:pointer;font-weight:600;color:#6B7280;
-    }
-    .comm-modal-submit{
-      flex:2;padding:.75rem;background:linear-gradient(135deg,#3B82F6,#1D4ED8);
-      color:white;border:none;border-radius:10px;cursor:pointer;font-weight:700;
-      display:inline-flex;align-items:center;justify-content:center;gap:.5rem;
-    }
-    .comm-modal-submit:disabled{opacity:.6;cursor:not-allowed}
-    .comm-access-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem}
-    .comm-access-opt{
-      border:1.5px solid #E5E7EB;border-radius:10px;padding:.75rem;
-      cursor:pointer;text-align:center;transition:all .2s;
-    }
-    .comm-access-opt.selected{border-color:#3B82F6;background:rgba(59,130,246,.05)}
-    .comm-access-opt-label{font-size:.8rem;font-weight:600;margin-top:.25rem;color:#374151}
-    .comm-access-opt-desc {font-size:.7rem;color:#9CA3AF;margin-top:.1rem}
-    .comm-info-box{display:flex;gap:.5rem;padding:.75rem;border-radius:8px;font-size:.8rem;margin-top:.5rem}
-    .comm-info-link   {background:rgba(59,130,246,.08);color:#1D4ED8}
-    .comm-info-private{background:rgba(239,68,68,.08);color:#DC2626}
-
-    .comm-system-notification {
-      background: rgba(59, 130, 246, 0.15);
-      border-left: 3px solid #3B82F6;
-      padding: 0.5rem 0.75rem;
-      border-radius: 8px;
-      font-size: 0.75rem;
-      color: #94A3B8;
-      text-align: center;
-      width: 100%;
-    }
-    .comm-system-notification-warning {
-      background: rgba(245, 158, 11, 0.15);
-      border-left-color: #F59E0B;
-      color: #FCD34D;
-    }
-    .comm-system-notification-error {
-      background: rgba(239, 68, 68, 0.15);
-      border-left-color: #EF4444;
-      color: #FCA5A5;
-    }
-    .comm-system-notification-success {
-      background: rgba(16, 185, 129, 0.15);
-      border-left-color: #10B981;
-      color: #6EE7B7;
-    }
-
-    @media(max-width:768px){
-      .comm-container{padding:1rem}
-      .comm-grid{grid-template-columns:1fr}
-    }
-  `;
-
-  // ══════════════════════════════════════════════════════════════════════════
   // RENDU MODE SALLE
   // ══════════════════════════════════════════════════════════════════════════
   if (isInRoom && selectedSession) {
@@ -1384,9 +1383,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         ref={fullscreenRef}
         className={isFullscreen ? 'fullscreen-mode' : ''}
         style={{
-          height: '100%', width: '100%',
+          height: '100%',
+          width: '100%',
           backgroundColor: '#0F172A',
-          overflow: 'hidden', display: 'flex', flexDirection: 'column',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
           position: 'relative',
         }}
       >
@@ -1495,13 +1497,24 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </div>
         </div>
 
-        {/* ── ZONE PRINCIPALE : vidéos + chat ── */}
+        {/* ── ZONE PRINCIPALE : vidéos + chat (AVEC CORRECTION PLEIN ÉCRAN) ── */}
         <div style={{
-          flex: 1, minHeight: 0, display: 'flex',
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
           flexDirection: isMobile ? 'column' : 'row',
-          overflow: 'hidden', background: '#1E293B',
+          overflow: 'hidden',
+          background: '#1E293B',
+          width: '100%',
         }}>
-          <div style={{ flex:1, minHeight:0, position:'relative', overflow:'hidden', background:'#000' }}>
+          <div style={{ 
+            flex: 1,
+            minHeight: 0,
+            position: 'relative',
+            overflow: 'hidden',
+            background: '#000',
+            width: '100%',
+          }}>
             <TikTokVideoGrid
               participants={participantsWithSpeaker}
               localParticipant={localParticipantWithSpeaker}

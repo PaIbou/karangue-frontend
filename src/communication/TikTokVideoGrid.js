@@ -1,4 +1,4 @@
-// communication/TikTokVideoGrid.js - VERSION FINALE (fusion des deux corrections)
+// communication/TikTokVideoGrid.js - VERSION FINALE CORRIGÉE (PLEIN ÉCRAN)
 
 import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 
@@ -98,7 +98,7 @@ const computeTikTokLayout = (count, containerHeight, containerWidth, isMobile, i
   return result;
 };
 
-// ─── Styles CSS complets (corrigés) ────────────────────────────────────────────
+// ─── Styles CSS complets (corrigés pour plein écran) ────────────────────────────
 const GRID_STYLES = `
   .tktk-grid-root {
     position: absolute;
@@ -108,6 +108,8 @@ const GRID_STYLES = `
     background: #000;
     overflow: hidden;
     box-sizing: border-box;
+    width: 100% !important;
+    height: 100% !important;
   }
   .tktk-single { width: 100%; height: 100%; }
   .tktk-symmetric { display: grid; width: 100%; height: 100%; gap: 2px; }
@@ -125,7 +127,7 @@ const GRID_STYLES = `
   .tktk-grid-remainder .tktk-remainder-row .tktk-cell { flex: 0 0 auto; }
   .tktk-mobile-stack { display: grid; width: 100%; height: 100%; gap: 2px; }
   
-  /* TikTok Live Layout pour 3 participants sur mobile - CORRIGÉ */
+  /* TikTok Live Layout pour 3 participants sur mobile */
   .tktk-tiktok-live {
     display: flex;
     flex-direction: column;
@@ -149,7 +151,6 @@ const GRID_STYLES = `
     background: #0F172A;
     min-height: 0;
   }
-  /* ✅ CORRECTION BUG MOBILE: flex:1 au lieu de width:33.33% fixe */
   .tktk-tiktok-live-secondary-item {
     flex: 1 1 0;
     min-width: 0;
@@ -206,34 +207,16 @@ const GRID_STYLES = `
     gap: 2px;
     background: #000;
   }
-  .tktk-doctor-view, .tktk-patient-view {
-    flex: 1;
-    position: relative;
-    overflow: hidden;
-    background: #000;
-  }
-  .tktk-doctor-badge, .tktk-patient-badge {
-    position: absolute;
-    top: 12px;
-    left: 12px;
-    background: rgba(0,0,0,0.7);
-    padding: 4px 10px;
-    border-radius: 20px;
-    font-size: 11px;
-    font-weight: bold;
-    z-index: 20;
-    backdrop-filter: blur(4px);
-  }
-  .tktk-doctor-badge {
-    background: rgba(59, 130, 246, 0.9);
-    color: white;
-  }
-  .tktk-patient-badge {
-    background: rgba(139, 92, 246, 0.9);
-    color: white;
-  }
   
-  .tktk-cell { position: relative; overflow: hidden; background: #111; min-height: 0; min-width: 0; }
+  .tktk-cell { 
+    position: relative; 
+    overflow: hidden; 
+    background: #111; 
+    min-height: 0; 
+    min-width: 0;
+    width: 100%;
+    height: 100%;
+  }
   .tktk-cell-portrait { aspect-ratio: 9 / 16; }
   .tktk-cell-landscape { aspect-ratio: 16 / 9; }
   .tktk-video-element { width: 100%; height: 100%; object-fit: cover; object-position: center; }
@@ -445,11 +428,13 @@ const TikTokVideoGrid = ({
     }
   }, [layout, count, containerSize.height, containerSize.width, onLayoutCalculated]);
 
+  // ── RENDER CELL CORRIGÉ (avec width/height 100%) ─────────────────────────────
   const renderCell = useCallback(
     (participant, extraStyle = {}, key) => {
       if (!participant) return null;
       
-      const skipAspectRatio = layout.type === 'tiktok-live-3';
+      // Pour certains layouts, on saute l'aspect ratio forcé
+      const skipAspectRatio = layout.type === 'consultation' || layout.type === 'tiktok-live-3';
       const aspectClass = skipAspectRatio
         ? ''
         : layout.aspectRatio === '9/16'
@@ -460,7 +445,11 @@ const TikTokVideoGrid = ({
         <div
           key={key ?? participant.id}
           className={`tktk-cell ${aspectClass}`}
-          style={extraStyle}
+          style={{ 
+            width: '100%', 
+            height: '100%', 
+            ...extraStyle 
+          }}
         >
           {renderParticipant(participant, { width: '100%', height: '100%' })}
         </div>
@@ -493,7 +482,6 @@ const TikTokVideoGrid = ({
           <div className="tktk-tiktok-live-secondary">
             {secondaryParticipants.map((p) => (
               <div key={p.id} className="tktk-tiktok-live-secondary-item">
-                {/* ✅ FIX: passer aspectRatio:'unset' pour éviter le conflit */}
                 {renderCell(p, { width: '100%', height: '100%', aspectRatio: 'unset' })}
               </div>
             ))}
@@ -551,20 +539,52 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // Layout Consultation pour 2 participants (desktop)
+  // ✅ Layout Consultation pour 2 participants (desktop) - CORRIGÉ PLEIN ÉCRAN
   if (layout.type === 'consultation' && count === 2) {
     const doctor = allParticipants.find(p => p.role === 'host') || allParticipants[0];
     const patient = allParticipants.find(p => p.role !== 'host') || allParticipants[1];
     
     return (
-      <div ref={containerRef} className="tktk-grid-root">
-        <div className="tktk-consultation">
-          <div className="tktk-doctor-view">
-            <div className="tktk-doctor-badge">👨‍⚕️ Médecin</div>
+      <div ref={containerRef} style={{ width: '100%', height: '100%', position: 'relative' }}>
+        <div style={{ 
+          display: 'flex', 
+          width: '100%', 
+          height: '100%', 
+          gap: '2px',
+          background: '#000'
+        }}>
+          <div style={{ flex: 1, position: 'relative', overflow: 'hidden', background: '#000' }}>
+            <div style={{
+              position: 'absolute',
+              top: '12px',
+              left: '12px',
+              background: 'rgba(59, 130, 246, 0.9)',
+              padding: '4px 10px',
+              borderRadius: '20px',
+              fontSize: '11px',
+              fontWeight: 'bold',
+              color: 'white',
+              zIndex: 20,
+            }}>
+              👨‍⚕️ Médecin
+            </div>
             {renderCell(doctor, { width: '100%', height: '100%' })}
           </div>
-          <div className="tktk-patient-view">
-            <div className="tktk-patient-badge">👤 Patient</div>
+          <div style={{ flex: 1, position: 'relative', overflow: 'hidden', background: '#000' }}>
+            <div style={{
+              position: 'absolute',
+              top: '12px',
+              left: '12px',
+              background: 'rgba(139, 92, 246, 0.9)',
+              padding: '4px 10px',
+              borderRadius: '20px',
+              fontSize: '11px',
+              fontWeight: 'bold',
+              color: 'white',
+              zIndex: 20,
+            }}>
+              👤 Patient
+            </div>
             {renderCell(patient, { width: '100%', height: '100%' })}
           </div>
         </div>
@@ -621,11 +641,11 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // Layout Single
+  // Layout Single - CORRIGÉ
   if (layout.type === 'single') {
     return (
-      <div ref={containerRef} className="tktk-grid-root">
-        <div className="tktk-single">
+      <div ref={containerRef} className="tktk-grid-root" style={{ width: '100%', height: '100%' }}>
+        <div className="tktk-single" style={{ width: '100%', height: '100%' }}>
           {renderCell(allParticipants[0], { width: '100%', height: '100%' })}
         </div>
         {showDebug && (
@@ -642,19 +662,20 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // Layout Symmetric Grid
+  // Layout Symmetric Grid - CORRIGÉ
   if (layout.type === 'symmetric') {
     const { cols, rows, useDynamicHeight } = layout;
     
     if (useDynamicHeight) {
       return (
-        <div ref={containerRef} className="tktk-grid-root">
+        <div ref={containerRef} className="tktk-grid-root" style={{ width: '100%', height: '100%' }}>
           <div
             className="tktk-symmetric-dynamic"
             style={{
               gridTemplateColumns: `repeat(${cols}, 1fr)`,
               gap: '2px',
               height: '100%',
+              width: '100%',
               alignItems: 'center'
             }}
           >
@@ -675,12 +696,14 @@ const TikTokVideoGrid = ({
     }
     
     return (
-      <div ref={containerRef} className="tktk-grid-root">
+      <div ref={containerRef} className="tktk-grid-root" style={{ width: '100%', height: '100%' }}>
         <div
           className="tktk-symmetric"
           style={{
             gridTemplateColumns: `repeat(${cols}, 1fr)`,
             gridTemplateRows: `repeat(${rows}, 1fr)`,
+            width: '100%',
+            height: '100%',
           }}
         >
           {allParticipants.slice(0, cols * rows).map((p) => renderCell(p))}
@@ -699,7 +722,7 @@ const TikTokVideoGrid = ({
     );
   }
 
-  // ✅ CORRECTION: Layout Featured + Stack avec mise en avant de l'orateur actif
+  // Layout Featured + Stack
   if (layout.type === 'featured-plus-stack') {
     const { featured, stack } = getFeaturedAndStack();
     if (!featured) return null;
@@ -712,7 +735,7 @@ const TikTokVideoGrid = ({
           </div>
           <div className="tktk-stack-col">
             {stack.map((p) => (
-              <div key={p.id} className="tktk-cell" style={{ flex: 1, minHeight: 0 }}>
+              <div key={p.id} className="tktk-cell" style={{ flex: 1, minHeight: 0, width: '100%', height: '100%' }}>
                 {renderParticipant(p, { width: '100%', height: '100%' })}
               </div>
             ))}
@@ -849,7 +872,7 @@ const TikTokVideoGrid = ({
 
   // Fallback
   return (
-    <div ref={containerRef} className="tktk-grid-root">
+    <div ref={containerRef} className="tktk-grid-root" style={{ width: '100%', height: '100%' }}>
       {showDebug && (
         <DebugOverlay 
           count={count}

@@ -10,9 +10,6 @@
 // ✅ Mode présentateur supporté → props passées à TikTokVideoGrid
 // ✅ Bouton "Couper tous" corrigé → avec politique de droits et logs intégrés
 // ✅ Logs de débogage → panneau visible pour diagnostiquer les problèmes
-// ✅ CORRECTION MAJEURE 1: Mise à jour immédiate de doctorsInRoom pour les participants
-// ✅ CORRECTION MAJEURE 2: Ajout du médecin local à doctorsInRoom dans joinRoom
-// ✅ CORRECTION MAJEURE 3: useEffect de vérification du médecin local
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -637,61 +634,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
   }, []);
 
-  // 🔥 DEBUG: Surveiller l'état des médecins
-  useEffect(() => {
-    addMuteLog('debug', '📊 État doctorsInRoom mis à jour', {
-      doctorsCount: doctorsInRoom.size,
-      doctorsList: Array.from(doctorsInRoom),
-      participantsCount: Object.keys(participantsInfo).length,
-      participantsList: Object.entries(participantsInfo).map(([id, info]) => ({
-        id,
-        name: info.userName,
-        type: info.userType
-      }))
-    });
-  }, [doctorsInRoom, participantsInfo, addMuteLog]);
-
-  // 🔥 CORRECTION MAJEURE: Vérifier et ajouter le médecin local à doctorsInRoom
-  useEffect(() => {
-    if (!livekit.localParticipant || !isInRoom) return;
-    
-    const currentUserType = user?.userType;
-    const currentUserId = user?._id?.toString() || user?.id?.toString();
-    
-    addMuteLog('debug', '🔍 Vérification médecin local', {
-      currentUserType,
-      currentUserId,
-      localParticipantId: livekit.localParticipant.id,
-      doctorsInRoom: Array.from(doctorsInRoom)
-    });
-    
-    if (currentUserType === 'medecin' && currentUserId) {
-      setDoctorsInRoom(prev => {
-        const newSet = new Set(prev);
-        if (!newSet.has(currentUserId)) {
-          newSet.add(currentUserId);
-          addMuteLog('info', `👨‍⚕️ Médecin LOCAL ajouté à doctorsInRoom: ${currentUserId}`, {
-            totalDoctors: newSet.size
-          });
-        }
-        return newSet;
-      });
-      
-      // Aussi ajouter à participantsInfo
-      setParticipantsInfo(prev => ({
-        ...prev,
-        [currentUserId]: {
-          ...prev[currentUserId],
-          userName: `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Médecin',
-          userType: 'medecin',
-          role: 'host',
-          isAudioEnabled: livekit.isAudioEnabled,
-          isVideoEnabled: livekit.isVideoEnabled
-        }
-      }));
-    }
-  }, [livekit.localParticipant, isInRoom, user, doctorsInRoom, addMuteLog]);
-
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth < 768);
     window.addEventListener('resize', onResize, { passive: true });
@@ -789,22 +731,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           userType,
         }
       }));
-      
-      // 🔥 CRITICAL: Mettre à jour la liste des médecins immédiatement
-      if (userType === 'medecin') {
-        setDoctorsInRoom(prev => {
-          const newSet = new Set(prev);
-          newSet.add(participantId);
-          addMuteLog('info', `👨‍⚕️ Médecin détecté: ${participantName}`, { 
-            participantId, 
-            totalDoctors: newSet.size 
-          });
-          return newSet;
-        });
-      }
-      
       sendSystemNotificationRef.current?.(`👤 ${participantName} a rejoint la session`, 'success');
-    }, [addMuteLog]),
+    }, []),
 
     onParticipantLeft: useCallback((participantId, participantName) => {
       setParticipantsInfo(prev => {
@@ -812,23 +740,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         delete newInfo[participantId];
         return newInfo;
       });
-      
-      // 🔥 CRITICAL: Retirer le médecin de la liste
-      setDoctorsInRoom(prev => {
-        const newSet = new Set(prev);
-        const wasDoctor = newSet.has(participantId);
-        newSet.delete(participantId);
-        if (wasDoctor) {
-          addMuteLog('info', `👨‍⚕️ Médecin parti: ${participantName}`, { 
-            participantId, 
-            remainingDoctors: newSet.size 
-          });
-        }
-        return newSet;
-      });
-      
       sendSystemNotificationRef.current?.(`👋 ${participantName} a quitté la session`, 'info');
-    }, [addMuteLog]),
+    }, []),
 
     onScreenShareStarted: useCallback(({ participantId, participantName }) => {
       setPreviousLayout(currentLayout);
@@ -870,6 +783,16 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   useEffect(() => {
     sendSystemNotificationRef.current = sendSystemNotification;
   }, [sendSystemNotification]);
+
+  useEffect(() => {
+    const doctors = new Set();
+    Object.entries(participantsInfo).forEach(([id, info]) => {
+      if (info.userType === 'medecin' || info.role === 'host') {
+        doctors.add(id);
+      }
+    });
+    setDoctorsInRoom(doctors);
+  }, [participantsInfo]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // NOTIFICATIONS SYSTÈME
@@ -1335,7 +1258,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
   useEffect(() => { if (!isInRoom) fetchSessions(); }, [isInRoom, fetchSessions]);
 
-  // ── Rejoindre une session (VERSION CORRIGÉE AVEC AJOUT IMMÉDIAT DU MÉDECIN LOCAL)
+  // ── Rejoindre une session
   const joinRoom = useCallback(async (session) => {
     setIsConnecting(true);
     try {
@@ -1370,38 +1293,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setSelectedSession(session);
       setChatMessages([]);
       setParticipantsInfo({});
-      setDoctorsInRoom(new Set()); // Reset doctors set
       setLivekitToken(res.data.token);
       setIsInRoom(true);
-      
-      // 🔥 CRITICAL: Ajouter le médecin local immédiatement dans joinRoom
-      if (user?.userType === 'medecin') {
-        const doctorId = userId;
-        setDoctorsInRoom(prev => {
-          const newSet = new Set(prev);
-          newSet.add(doctorId);
-          addMuteLog('info', `👨‍⚕️ Médecin LOCAL ajouté immédiatement (joinRoom): ${doctorId}`, {
-            userType: user.userType,
-            userName: displayName,
-            totalDoctors: newSet.size
-          });
-          return newSet;
-        });
-        
-        // Ajouter aussi à participantsInfo
-        setParticipantsInfo(prev => ({
-          ...prev,
-          [doctorId]: {
-            userName: displayName,
-            userType: 'medecin',
-            role: 'host',
-            isAudioEnabled: true,
-            isVideoEnabled: true,
-            isHandRaised: false,
-            connectionQuality: 'good'
-          }
-        }));
-      }
 
     } catch (error) {
       console.error('Erreur joinRoom:', error);
@@ -1411,7 +1304,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     } finally {
       setIsConnecting(false);
     }
-  }, [user, userRole, showMessage, addMuteLog]);
+  }, [user, userRole, showMessage]);
 
   // ── Quitter la salle
   const leaveRoom = useCallback(async () => {

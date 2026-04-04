@@ -10,7 +10,7 @@
 // ✅ Mode présentateur supporté → props passées à TikTokVideoGrid
 // ✅ Bouton "Couper tous" corrigé → avec politique de droits et logs intégrés
 // ✅ Logs de débogage → panneau visible pour diagnostiquer les problèmes
-// ✅ Transfert automatique des droits → au premier médecin qui rejoint
+// ✅ Transfert automatique des droits → au premier médecin qui rejoint (CORRIGÉ)
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -737,8 +737,23 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           userType,
         }
       }));
+      
+      // 🔥 CRITICAL: Mettre à jour la liste des médecins immédiatement
+      if (userType === 'medecin') {
+        setDoctorsInRoom(prev => {
+          const newSet = new Set(prev);
+          newSet.add(participantId);
+          addMuteLog('info', `👨‍⚕️ Médecin ajouté: ${participantName}`, { 
+            participantId, 
+            totalDoctors: newSet.size,
+            doctorsList: Array.from(newSet)
+          });
+          return newSet;
+        });
+      }
+      
       sendSystemNotificationRef.current?.(`👤 ${participantName} a rejoint la session`, 'success');
-    }, []),
+    }, [addMuteLog]),
 
     onParticipantLeft: useCallback((participantId, participantName) => {
       setParticipantsInfo(prev => {
@@ -746,8 +761,23 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         delete newInfo[participantId];
         return newInfo;
       });
+      
+      // 🔥 Retirer le médecin de la liste
+      setDoctorsInRoom(prev => {
+        const newSet = new Set(prev);
+        const wasDoctor = newSet.has(participantId);
+        newSet.delete(participantId);
+        if (wasDoctor) {
+          addMuteLog('info', `👨‍⚕️ Médecin retiré: ${participantName}`, { 
+            participantId, 
+            remainingDoctors: newSet.size 
+          });
+        }
+        return newSet;
+      });
+      
       sendSystemNotificationRef.current?.(`👋 ${participantName} a quitté la session`, 'info');
-    }, []),
+    }, [addMuteLog]),
 
     onScreenShareStarted: useCallback(({ participantId, participantName }) => {
       setPreviousLayout(currentLayout);
@@ -790,6 +820,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     sendSystemNotificationRef.current = sendSystemNotification;
   }, [sendSystemNotification]);
 
+  // Effet pour synchroniser doctorsInRoom avec participantsInfo (fallback)
   useEffect(() => {
     const doctors = new Set();
     Object.entries(participantsInfo).forEach(([id, info]) => {
@@ -797,8 +828,15 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         doctors.add(id);
       }
     });
-    setDoctorsInRoom(doctors);
-  }, [participantsInfo]);
+    
+    if (doctors.size !== doctorsInRoom.size) {
+      addMuteLog('debug', '🔄 Synchronisation doctorsInRoom', {
+        oldDoctors: Array.from(doctorsInRoom),
+        newDoctors: Array.from(doctors)
+      });
+      setDoctorsInRoom(doctors);
+    }
+  }, [participantsInfo, doctorsInRoom, addMuteLog]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // TRANSFERT AUTOMATIQUE DES DROITS AU PREMIER MÉDECIN QUI REJOINT
@@ -810,9 +848,23 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     const isCreatorPatient = creatorType === 'patient' || selectedSession?.createdByPatient === true;
     const hasDoctorInRoom = doctorsInRoom.size > 0;
     
+    addMuteLog('debug', '🔍 Vérification transfert droits', {
+      isCreatorPatient,
+      hasDoctorInRoom,
+      doctorsInRoom: Array.from(doctorsInRoom),
+      rightsTransferred,
+      effectiveAdminId,
+      selectedSessionId: selectedSession?.id
+    });
+    
     if (isCreatorPatient && hasDoctorInRoom && !rightsTransferred) {
       const firstDoctorId = Array.from(doctorsInRoom)[0];
       const firstDoctorName = participantsInfo[firstDoctorId]?.userName || 'Le médecin';
+      
+      addMuteLog('info', `🔄 TRANSFERT DES DROITS à ${firstDoctorName}`, { 
+        firstDoctorId,
+        doctorsList: Array.from(doctorsInRoom)
+      });
       
       setEffectiveAdminId(firstDoctorId);
       setRightsTransferred(true);
@@ -822,17 +874,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       if (currentUserId === firstDoctorId) {
         showMessage(`✅ Vous êtes maintenant l'administrateur de cette session. Vous pouvez couper les micros.`, 'success');
       }
-      
-      addMuteLog('info', `🔄 Droits transférés à ${firstDoctorName}`, {
-        fromCreator: selectedSession?.creator?._id,
-        toDoctor: firstDoctorId,
-        isCreatorPatient: true
-      });
     }
     
     if (!isCreatorPatient && !effectiveAdminId) {
-      setEffectiveAdminId(selectedSession?.creator?._id?.toString());
-      addMuteLog('debug', '👨‍⚕️ Créateur médecin - Garde les droits', { creatorId: selectedSession?.creator?._id });
+      const creatorId = selectedSession?.creator?._id?.toString();
+      setEffectiveAdminId(creatorId);
+      addMuteLog('debug', '👨‍⚕️ Créateur médecin - Garde les droits', { creatorId });
     }
     
   }, [selectedSession, isInRoom, doctorsInRoom, participantsInfo, rightsTransferred, currentUserId, sendSystemNotification, showMessage, addMuteLog, effectiveAdminId]);

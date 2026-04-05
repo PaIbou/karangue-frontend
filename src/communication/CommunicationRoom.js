@@ -11,6 +11,7 @@
 // ✅ Bouton "Couper tous" corrigé → avec politique de droits et logs intégrés
 // ✅ Logs de débogage → panneau visible pour diagnostiquer les problèmes
 // ✅ TRANSFERT AUTO DES DROITS D'ADMIN AU PREMIER MÉDECIN QUI REJOINT
+// ✅ CORRECTION : Inclusion du médecin local dans la détection des médecins
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -619,6 +620,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   );
 
   const debug = process.env.NODE_ENV !== 'production';
+  
+  // IDs utilisateur
+  const currentUserId   = user?._id?.toString() || user?.id?.toString();
+  const currentUserType = user?.userType;
 
   // 🔥 Fonction pour ajouter un log de débogage
   const addMuteLog = useCallback((level, message, data = null) => {
@@ -769,9 +774,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
   const sendSystemNotificationRef = useRef(null);
 
-  const currentUserId   = user?._id?.toString() || user?.id?.toString();
-  const currentUserType = user?.userType;
-
   const sendSystemNotification = useCallback((msg, type = 'info', metadata = {}) => {
     const systemMsg = {
       id:               `system-${Date.now()}-${Math.random()}`,
@@ -792,22 +794,59 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     sendSystemNotificationRef.current = sendSystemNotification;
   }, [sendSystemNotification]);
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // 🔥 MISE À JOUR DES MÉDECINS DANS LA SALLE (INCLUT LE MÉDECIN LOCAL)
+  // ══════════════════════════════════════════════════════════════════════════
+  
   useEffect(() => {
     const doctors = new Set();
+    
+    // 1. Ajouter les médecins distants depuis participantsInfo
     Object.entries(participantsInfo).forEach(([id, info]) => {
       if (info.userType === 'medecin' || info.role === 'host') {
         doctors.add(id);
       }
     });
+    
+    // 2. 🔥 AJOUTER LE MÉDECIN LOCAL (l'utilisateur connecté)
+    if (currentUserType === 'medecin' && currentUserId) {
+      doctors.add(currentUserId);
+      
+      // S'assurer que participantsInfo contient aussi le médecin local
+      setParticipantsInfo(prev => ({
+        ...prev,
+        [currentUserId]: {
+          ...prev[currentUserId],
+          userName: `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Médecin',
+          userType: 'medecin',
+          role: 'host',
+          isHandRaised: isRaiseHand,
+          isAudioEnabled: livekit.isAudioEnabled,
+          isVideoEnabled: livekit.isVideoEnabled,
+          isScreenSharing: livekit.isScreenSharing,
+          connectionQuality: livekit.connectionQuality,
+        }
+      }));
+    }
+    
     setDoctorsInRoom(doctors);
-  }, [participantsInfo]);
+    
+    // 🔥 LOG DE DEBUG
+    addMuteLog('debug', '👨‍⚕️ Mise à jour médecins dans la salle', {
+      doctorsInRoom: Array.from(doctors),
+      currentUserId,
+      currentUserType,
+      participantsInfoKeys: Object.keys(participantsInfo)
+    });
+    
+  }, [participantsInfo, currentUserType, currentUserId, user, isRaiseHand, 
+      livekit.isAudioEnabled, livekit.isVideoEnabled, livekit.isScreenSharing, 
+      livekit.connectionQuality, addMuteLog]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // 🔥 TRANSFERT AUTO DES DROITS D'ADMIN AU PREMIER MÉDECIN QUI REJOINT
   // ══════════════════════════════════════════════════════════════════════════
   
-  // Effet pour détecter quand un médecin rejoint la session
-  // Si le créateur est un patient, on transfère automatiquement les droits au premier médecin
   useEffect(() => {
     // Ne vérifier que si on est dans une session
     if (!selectedSession || !isInRoom) return;
@@ -816,19 +855,30 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     const creatorType = selectedSession?.creator?.userType || selectedSession?.creatorType;
     const isCreatorPatient = creatorType === 'patient' || selectedSession?.createdByPatient === true;
     
-    // Vérifier si un médecin est présent dans la salle
+    // 🔥 Vérifier si un médecin est présent (incluant le médecin local)
     const hasDoctorInRoom = doctorsInRoom.size > 0;
+    
+    addMuteLog('debug', '🔍 Vérification transfert droits', {
+      isCreatorPatient,
+      hasDoctorInRoom,
+      doctorsInRoom: Array.from(doctorsInRoom),
+      rightsTransferred,
+      currentUserId,
+      currentUserType
+    });
     
     // Si le créateur est un patient et qu'un médecin est présent, et que les droits n'ont pas encore été transférés
     if (isCreatorPatient && hasDoctorInRoom && !rightsTransferred) {
       // Le premier médecin dans la liste récupère les droits
       const firstDoctorId = Array.from(doctorsInRoom)[0];
-      const firstDoctorName = participantsInfo[firstDoctorId]?.userName || 'Le médecin';
+      const firstDoctorName = participantsInfo[firstDoctorId]?.userName || 
+                              (firstDoctorId === currentUserId ? `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Médecin' : 'Le médecin');
       
       addMuteLog('info', `🔄 Transfert des droits d'admin au médecin: ${firstDoctorName}`, {
         creatorType: 'patient',
         doctorId: firstDoctorId,
-        doctorName: firstDoctorName
+        doctorName: firstDoctorName,
+        isCurrentUser: firstDoctorId === currentUserId
       });
       
       // Notification système pour tous les participants
@@ -838,8 +888,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setSessionCreatorId(firstDoctorId);
       setRightsTransferred(true);
       
-      // Notification supplémentaire pour le médecin qui reçoit les droits
+      // 🔥 Si c'est le médecin local, mettre à jour userRole
       if (firstDoctorId === currentUserId) {
+        setUserRole('host');
         sendSystemNotification(`👑 Vous êtes maintenant l'administrateur de cette session. Vous pouvez couper les micros des participants.`, 'success');
       }
       
@@ -851,7 +902,23 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         rightsTransferredAt: new Date().toISOString()
       }));
     }
-  }, [selectedSession, isInRoom, doctorsInRoom, participantsInfo, rightsTransferred, sendSystemNotification, addMuteLog, currentUserId]);
+  }, [selectedSession, isInRoom, doctorsInRoom, participantsInfo, rightsTransferred, 
+      sendSystemNotification, addMuteLog, currentUserId, currentUserType, user]);
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // 🔥 METTRE À JOUR LE RÔLE LOCAL QUAND LES DROITS SONT TRANSFÉRÉS
+  // ══════════════════════════════════════════════════════════════════════════
+  
+  useEffect(() => {
+    // Si les droits ont été transférés au médecin local, mettre à jour userRole
+    if (rightsTransferred && sessionCreatorId === currentUserId && currentUserType === 'medecin') {
+      setUserRole('host');
+      addMuteLog('info', '👑 Rôle local mis à jour: host (admin)', {
+        userId: currentUserId,
+        userType: currentUserType
+      });
+    }
+  }, [rightsTransferred, sessionCreatorId, currentUserId, currentUserType, addMuteLog]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // GESTION DES COMMANDES DE MUTE - VERSION AVEC TRANSFERT DE DROITS
@@ -921,7 +988,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       hasRight,
       currentUserId,
       effectiveCreatorId,
-      mainDoctorId
+      mainDoctorId,
+      doctorsInRoom: doctorsArray
     });
     
     if (!hasRight) {
@@ -1069,7 +1137,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     sendSystemNotification(`🔇 ${senderName} a coupé les micros`, 'warning');
     showMessage(summary, 'success');
     
-  }, [livekit, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, selectedSession, sessionCreatorId, rightsTransferred, sendSystemNotification, showMessage, mutePolicy, addMuteLog]);
+  }, [livekit, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, 
+      selectedSession, sessionCreatorId, rightsTransferred, sendSystemNotification, 
+      showMessage, mutePolicy, addMuteLog]);
 
   /**
    * Réactive tous les micros - AVEC TRANSFERT DE DROITS
@@ -1097,7 +1167,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       isAdmin, 
       isOriginalCreator,
       isEffectiveCreator,
-      isMainDoctor 
+      isMainDoctor,
+      doctorsInRoom: doctorsArray
     });
     
     if (!hasRight) {
@@ -1177,7 +1248,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     sendSystemNotification(`🎤 ${senderName} a réactivé tous les micros`, 'info');
     showMessage(`✅ ${successCount} micro(s) réactivé(s)`, 'success');
     
-  }, [livekit, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, selectedSession, sessionCreatorId, sendSystemNotification, showMessage, addMuteLog]);
+  }, [livekit, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, 
+      selectedSession, sessionCreatorId, sendSystemNotification, showMessage, addMuteLog]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // RÉCEPTION DES MESSAGES DATACHANNEL

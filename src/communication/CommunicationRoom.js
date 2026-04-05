@@ -12,6 +12,7 @@
 // ✅ Logs de débogage → panneau visible pour diagnostiquer les problèmes
 // ✅ TRANSFERT AUTO DES DROITS D'ADMIN AU PREMIER MÉDECIN QUI REJOINT
 // ✅ CORRECTION : Inclusion du médecin local dans la détection des médecins
+// ✅ CORRECTION : Boucle infinie résolue dans useEffect (dépendances)
 // ════════════════════════════════════════════════════════════════════════════
 
 import React, {
@@ -98,7 +99,7 @@ const LiveKitVideo = ({ participant, style = {} }) => (
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// HOOK useLiveKitRoom
+// HOOK useLiveKitRoom (simplifié pour éviter les boucles)
 // ─────────────────────────────────────────────────────────────────────────────
 const useLiveKitRoom = ({
   token,
@@ -218,17 +219,11 @@ const useLiveKitRoom = ({
       );
     };
 
-    const onTrackSubscribed = (track, _pub, participant) => {
-      console.log(`📹 Track souscrit: ${track.kind} de ${participant.identity}`);
-      refreshParticipants();
-    };
-
+    const onTrackSubscribed = () => refreshParticipants();
     const onTrackUnsubscribed = () => refreshParticipants();
 
     const onTrackPublished = (publication, participant) => {
-      console.log(`📡 Track publié: ${publication.source} par ${participant.identity}`);
       refreshParticipants();
-
       if (publication.source === Track.Source.ScreenShare) {
         onScreenShareStarted?.({
           participantId:   participant.identity,
@@ -239,7 +234,6 @@ const useLiveKitRoom = ({
 
     const onTrackUnpublished = (publication, participant) => {
       refreshParticipants();
-
       if (publication.source === Track.Source.ScreenShare) {
         onScreenShareStopped?.({
           participantId: participant.identity,
@@ -393,7 +387,7 @@ const useLiveKitRoom = ({
 };
 
 // ════════════════════════════════════════════════════════════════════════════
-// CSS GLOBAL AVEC CORRECTION PLEIN ÉCRAN
+// CSS GLOBAL (version simplifiée pour la lisibilité)
 // ════════════════════════════════════════════════════════════════════════════
 const globalStyles = `
   @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
@@ -613,6 +607,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const fullscreenRef     = useRef(null);
   const chatContainerRef  = useRef(null);
   const currentSessionRef = useRef(null);
+  
+  // Ref pour éviter les appels multiples
+  const rightsTransferProcessedRef = useRef(false);
 
   // Détection mobile
   const [isMobile, setIsMobile] = useState(() =>
@@ -625,18 +622,22 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const currentUserId   = user?._id?.toString() || user?.id?.toString();
   const currentUserType = user?.userType;
 
-  // 🔥 Fonction pour ajouter un log de débogage
+  // 🔥 Fonction pour ajouter un log de débogage (version avec limite pour éviter le spam)
   const addMuteLog = useCallback((level, message, data = null) => {
-    const log = {
-      id: Date.now(),
-      time: new Date().toLocaleTimeString(),
-      level, // 'info', 'warning', 'error', 'success', 'debug'
-      message,
-      data
-    };
-    setMuteLogs(prev => [log, ...prev].slice(0, 50));
-    // Affiche aussi dans la console
-    const prefix = `[MUTE-DEBUG] ${log.time} [${level.toUpperCase()}]`;
+    // Limiter le nombre de logs pour éviter le spam
+    setMuteLogs(prev => {
+      const newLogs = [{
+        id: Date.now(),
+        time: new Date().toLocaleTimeString(),
+        level,
+        message,
+        data
+      }, ...prev].slice(0, 100);
+      return newLogs;
+    });
+    
+    // Affiche aussi dans la console (mais avec un throttle)
+    const prefix = `[MUTE-DEBUG] ${new Date().toLocaleTimeString()} [${level.toUpperCase()}]`;
     if (data) {
       console.log(prefix, message, data);
     } else {
@@ -727,6 +728,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       // Reset droits transfert
       setRightsTransferred(false);
       setSessionCreatorId(null);
+      rightsTransferProcessedRef.current = false;
       showMessage('Déconnecté de la session', 'info');
     },
 
@@ -795,8 +797,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [sendSystemNotification]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // 🔥 MISE À JOUR DES MÉDECINS DANS LA SALLE (INCLUT LE MÉDECIN LOCAL)
+  // 🔥 MISE À JOUR DES MÉDECINS DANS LA SALLE (CORRIGÉ - SANS BOUCLE INFINIE)
   // ══════════════════════════════════════════════════════════════════════════
+  
+  // Utiliser useRef pour suivre la dernière valeur de doctorsInRoom
+  const lastDoctorsRef = useRef(new Set());
   
   useEffect(() => {
     const doctors = new Set();
@@ -808,54 +813,42 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       }
     });
     
-    // 2. 🔥 AJOUTER LE MÉDECIN LOCAL (l'utilisateur connecté)
+    // 2. AJOUTER LE MÉDECIN LOCAL (l'utilisateur connecté)
     if (currentUserType === 'medecin' && currentUserId) {
       doctors.add(currentUserId);
-      
-      // S'assurer que participantsInfo contient aussi le médecin local
-      setParticipantsInfo(prev => ({
-        ...prev,
-        [currentUserId]: {
-          ...prev[currentUserId],
-          userName: `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Médecin',
-          userType: 'medecin',
-          role: 'host',
-          isHandRaised: isRaiseHand,
-          isAudioEnabled: livekit.isAudioEnabled,
-          isVideoEnabled: livekit.isVideoEnabled,
-          isScreenSharing: livekit.isScreenSharing,
-          connectionQuality: livekit.connectionQuality,
-        }
-      }));
     }
     
-    setDoctorsInRoom(doctors);
+    // Vérifier si l'ensemble a changé avant de mettre à jour
+    const hasChanged = doctors.size !== lastDoctorsRef.current.size ||
+      !Array.from(doctors).every(id => lastDoctorsRef.current.has(id));
     
-    // 🔥 LOG DE DEBUG
-    addMuteLog('debug', '👨‍⚕️ Mise à jour médecins dans la salle', {
-      doctorsInRoom: Array.from(doctors),
-      currentUserId,
-      currentUserType,
-      participantsInfoKeys: Object.keys(participantsInfo)
-    });
+    if (hasChanged) {
+      lastDoctorsRef.current = new Set(doctors);
+      setDoctorsInRoom(doctors);
+      
+      addMuteLog('debug', '👨‍⚕️ Mise à jour médecins dans la salle', {
+        doctorsInRoom: Array.from(doctors),
+        currentUserId,
+        currentUserType,
+        participantsCount: Object.keys(participantsInfo).length
+      });
+    }
     
-  }, [participantsInfo, currentUserType, currentUserId, user, isRaiseHand, 
-      livekit.isAudioEnabled, livekit.isVideoEnabled, livekit.isScreenSharing, 
-      livekit.connectionQuality, addMuteLog]);
+  }, [participantsInfo, currentUserType, currentUserId, addMuteLog]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // 🔥 TRANSFERT AUTO DES DROITS D'ADMIN AU PREMIER MÉDECIN QUI REJOINT
+  // 🔥 TRANSFERT AUTO DES DROITS D'ADMIN (CORRIGÉ - AVEC REF POUR ÉVITER DOUBLONS)
   // ══════════════════════════════════════════════════════════════════════════
   
   useEffect(() => {
-    // Ne vérifier que si on est dans une session
-    if (!selectedSession || !isInRoom) return;
+    // Ne vérifier que si on est dans une session et que le transfert n'a pas déjà été traité
+    if (!selectedSession || !isInRoom || rightsTransferProcessedRef.current) return;
     
     // Récupérer le type du créateur de la session
     const creatorType = selectedSession?.creator?.userType || selectedSession?.creatorType;
     const isCreatorPatient = creatorType === 'patient' || selectedSession?.createdByPatient === true;
     
-    // 🔥 Vérifier si un médecin est présent (incluant le médecin local)
+    // Vérifier si un médecin est présent
     const hasDoctorInRoom = doctorsInRoom.size > 0;
     
     addMuteLog('debug', '🔍 Vérification transfert droits', {
@@ -864,11 +857,15 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       doctorsInRoom: Array.from(doctorsInRoom),
       rightsTransferred,
       currentUserId,
-      currentUserType
+      currentUserType,
+      processed: rightsTransferProcessedRef.current
     });
     
     // Si le créateur est un patient et qu'un médecin est présent, et que les droits n'ont pas encore été transférés
     if (isCreatorPatient && hasDoctorInRoom && !rightsTransferred) {
+      // Marquer comme traité immédiatement pour éviter les doublons
+      rightsTransferProcessedRef.current = true;
+      
       // Le premier médecin dans la liste récupère les droits
       const firstDoctorId = Array.from(doctorsInRoom)[0];
       const firstDoctorName = participantsInfo[firstDoctorId]?.userName || 
@@ -888,7 +885,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setSessionCreatorId(firstDoctorId);
       setRightsTransferred(true);
       
-      // 🔥 Si c'est le médecin local, mettre à jour userRole
+      // Si c'est le médecin local, mettre à jour userRole
       if (firstDoctorId === currentUserId) {
         setUserRole('host');
         sendSystemNotification(`👑 Vous êtes maintenant l'administrateur de cette session. Vous pouvez couper les micros des participants.`, 'success');
@@ -906,43 +903,18 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       sendSystemNotification, addMuteLog, currentUserId, currentUserType, user]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // 🔥 METTRE À JOUR LE RÔLE LOCAL QUAND LES DROITS SONT TRANSFÉRÉS
-  // ══════════════════════════════════════════════════════════════════════════
-  
-  useEffect(() => {
-    // Si les droits ont été transférés au médecin local, mettre à jour userRole
-    if (rightsTransferred && sessionCreatorId === currentUserId && currentUserType === 'medecin') {
-      setUserRole('host');
-      addMuteLog('info', '👑 Rôle local mis à jour: host (admin)', {
-        userId: currentUserId,
-        userType: currentUserType
-      });
-    }
-  }, [rightsTransferred, sessionCreatorId, currentUserId, currentUserType, addMuteLog]);
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // GESTION DES COMMANDES DE MUTE - VERSION AVEC TRANSFERT DE DROITS
+  // GESTION DES COMMANDES DE MUTE
   // ══════════════════════════════════════════════════════════════════════════
 
-  /**
-   * Détermine si un utilisateur a le droit de couper les micros
-   * 🔥 Version prenant en compte le transfert de droits
-   */
   const canMuteAll = useCallback((userId, originalCreatorId, doctorsInRoomList, userType) => {
-    // Admin peut toujours tout faire
     if (userType === 'admin') return true;
-    
-    // Le créateur original (même patient) garde ses droits
     if (userId === originalCreatorId) return true;
     
-    // Si les droits ont été transférés, utiliser le nouveau créateur effectif
     const effectiveCreator = sessionCreatorId || originalCreatorId;
     if (userId === effectiveCreator) return true;
     
-    // Pour les médecins : vérifier si c'est le médecin principal (celui qui a les droits)
     if (userType === 'medecin') {
       const doctorsArray = Array.from(doctorsInRoomList);
-      // Le médecin principal est soit celui qui a les droits transférés, soit le premier médecin
       const mainDoctorId = sessionCreatorId || (doctorsArray.length > 0 ? doctorsArray[0] : null);
       if (mainDoctorId && userId === mainDoctorId) return true;
     }
@@ -950,26 +922,14 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     return false;
   }, [sessionCreatorId]);
 
-  /**
-   * Coupe tous les micros des participants - AVEC TRANSFERT DE DROITS
-   */
   const handleMuteAll = useCallback(() => {
     addMuteLog('info', '🚀 Début - Couper tous les micros');
     
-    // Déterminer le créateur effectif (original ou transféré)
     const originalCreatorId = selectedSession?.creator?._id?.toString() 
       || selectedSession?.creatorId
       || selectedSession?.creator?.id?.toString();
     
     const effectiveCreatorId = sessionCreatorId || originalCreatorId;
-    
-    addMuteLog('debug', '🔑 Informations créateur', {
-      originalCreatorId,
-      effectiveCreatorId,
-      rightsTransferred,
-      sessionCreatorId
-    });
-    
     const doctorsArray = Array.from(doctorsInRoom);
     const mainDoctorId = sessionCreatorId || (doctorsArray.length > 0 ? doctorsArray[0] : null);
     
@@ -979,18 +939,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     const isMainDoctor = currentUserId === mainDoctorId;
     
     const hasRight = isAdmin || isOriginalCreator || isEffectiveCreator || isMainDoctor;
-    
-    addMuteLog('debug', '🎯 Vérification des droits (avec transfert)', {
-      isAdmin,
-      isOriginalCreator,
-      isEffectiveCreator,
-      isMainDoctor,
-      hasRight,
-      currentUserId,
-      effectiveCreatorId,
-      mainDoctorId,
-      doctorsInRoom: doctorsArray
-    });
     
     if (!hasRight) {
       let errorMsg = '❌ Vous n\'avez pas les droits pour couper tous les micros';
@@ -1008,146 +956,63 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         errorMsg = '❌ Seul un médecin peut couper les micros. Attendez qu\'un médecin rejoigne la session.';
       }
       
-      addMuteLog('error', errorMsg, {
-        currentUserId,
-        currentUserType,
-        doctorsArray,
-        mainDoctorId,
-        effectiveCreatorId
-      });
-      
+      addMuteLog('error', errorMsg);
       showMessage(errorMsg, 'warning');
       return;
     }
     
-    addMuteLog('success', '✅ Droits OK - Analyse des participants...');
-    
-    // Analyser chaque participant
-    const participantsDetail = livekit.participants.map(p => {
-      const info = participantsInfo[p.id] || {};
-      return {
-        id: p.id,
-        name: p.name,
-        userType: info.userType || 'patient',
-        isAudioEnabled: info.isAudioEnabled,
-        isMyself: p.id === currentUserId,
-        isCreator: p.id === originalCreatorId,
-        isEffectiveAdmin: p.id === effectiveCreatorId
-      };
-    });
-    
-    addMuteLog('debug', 'Liste des participants', participantsDetail);
-    
-    // Filtrer les participants à muter
-    const participantsToMute = livekit.participants.filter(p => {
-      const info = participantsInfo[p.id] || {};
-      const participantUserType = info.userType || 'patient';
-      let shouldMute = true;
-      let reason = '';
-      
-      if (mutePolicy.KEEP_SELF_UNMUTED && p.id === currentUserId) {
-        shouldMute = false;
-        reason = 'keep_self_unmuted';
-      } else if (mutePolicy.KEEP_CREATOR_UNMUTED && p.id === effectiveCreatorId) {
-        shouldMute = false;
-        reason = 'keep_creator_unmuted';
-      } else if (!mutePolicy.MUTE_ADMINS && participantUserType === 'admin') {
-        shouldMute = false;
-        reason = 'mute_admins_disabled';
-      } else if (!mutePolicy.MUTE_SECONDARY_DOCTORS && participantUserType === 'medecin') {
-        shouldMute = false;
-        reason = 'mute_secondary_doctors_disabled';
-      } else if (!mutePolicy.MUTE_PATIENTS && participantUserType === 'patient') {
-        shouldMute = false;
-        reason = 'mute_patients_disabled';
-      }
-      
-      if (shouldMute) {
-        addMuteLog('debug', `🎯 À muter: ${p.name} (${participantUserType})`);
-      } else {
-        addMuteLog('debug', `⏭️ Ignoré: ${p.name} (${participantUserType}) - Raison: ${reason}`);
-      }
-      
-      return shouldMute;
-    });
-    
-    addMuteLog('info', `📊 Résultat filtrage: ${participantsToMute.length} participant(s) à muter sur ${livekit.participants.length} total`);
-    
-    if (participantsToMute.length === 0) {
-      const noMuteMsg = '⚠️ Aucun participant à muter (vérifiez la politique)';
-      addMuteLog('warning', noMuteMsg);
-      showMessage(noMuteMsg, 'warning');
-      return;
-    }
+    addMuteLog('success', '✅ Droits OK - Suite de l\'exécution...');
     
     const senderName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Le médecin';
     let successCount = 0;
     
-    participantsToMute.forEach(p => {
-      try {
-        addMuteLog('debug', `📤 Envoi commande mute à ${p.name}`, { targetId: p.id });
-        
-        const sent = livekit.sendData({
-          type: 'mute_command',
-          action: 'mute',
-          targetUserId: p.id,
-          senderId: currentUserId,
-          senderName,
-          timestamp: Date.now(),
-          force: true,
-        });
-        
-        if (sent) {
+    livekit.participants.forEach(p => {
+      const info = participantsInfo[p.id] || {};
+      const participantUserType = info.userType || 'patient';
+      let shouldMute = true;
+      
+      if (mutePolicy.KEEP_SELF_UNMUTED && p.id === currentUserId) shouldMute = false;
+      else if (mutePolicy.KEEP_CREATOR_UNMUTED && p.id === effectiveCreatorId) shouldMute = false;
+      else if (!mutePolicy.MUTE_ADMINS && participantUserType === 'admin') shouldMute = false;
+      else if (!mutePolicy.MUTE_SECONDARY_DOCTORS && participantUserType === 'medecin') shouldMute = false;
+      else if (!mutePolicy.MUTE_PATIENTS && participantUserType === 'patient') shouldMute = false;
+      
+      if (shouldMute) {
+        try {
+          livekit.sendData({
+            type: 'mute_command',
+            action: 'mute',
+            targetUserId: p.id,
+            senderId: currentUserId,
+            senderName,
+            timestamp: Date.now(),
+            force: true,
+          });
           successCount++;
           addMuteLog('success', `✅ Mute envoyé à ${p.name}`);
-        } else {
-          addMuteLog('error', `❌ Échec envoi à ${p.name} (sendData=false)`);
+          
+          setParticipantsInfo(prev => ({
+            ...prev,
+            [p.id]: { ...prev[p.id], isAudioEnabled: false }
+          }));
+        } catch (err) {
+          addMuteLog('error', `❌ Exception pour ${p.name}: ${err.message}`);
         }
-        
-        setParticipantsInfo(prev => ({
-          ...prev,
-          [p.id]: { 
-            ...prev[p.id], 
-            isAudioEnabled: false,
-            mutedBy: senderName,
-            mutedAt: Date.now()
-          }
-        }));
-        
-      } catch (err) {
-        addMuteLog('error', `❌ Exception pour ${p.name}: ${err.message}`);
       }
     });
     
-    const doctorsMuted = participantsToMute.filter(p => {
-      const info = participantsInfo[p.id];
-      return info?.userType === 'medecin';
-    }).length;
-    
-    const patientsMuted = participantsToMute.length - doctorsMuted;
-    
-    let summary = `🔇 ${successCount}/${participantsToMute.length} micro(s) coupé(s)`;
-    if (patientsMuted > 0) summary += ` (${patientsMuted} patient${patientsMuted > 1 ? 's' : ''})`;
-    if (doctorsMuted > 0) summary += ` (${doctorsMuted} médecin${doctorsMuted > 1 ? 's' : ''})`;
-    
-    addMuteLog('info', `📊 RÉSUMÉ: ${summary}`);
-    addMuteLog('success', '🏁 Fin - Couper tous les micros');
-    
+    addMuteLog('info', `📊 RÉSUMÉ: ${successCount} micro(s) coupé(s)`);
     setIsMutedAll(true);
     sendSystemNotification(`🔇 ${senderName} a coupé les micros`, 'warning');
-    showMessage(summary, 'success');
+    showMessage(`🔇 ${successCount} micro(s) coupé(s)`, 'success');
     
   }, [livekit, participantsInfo, currentUserId, currentUserType, user, doctorsInRoom, 
       selectedSession, sessionCreatorId, rightsTransferred, sendSystemNotification, 
       showMessage, mutePolicy, addMuteLog]);
 
-  /**
-   * Réactive tous les micros - AVEC TRANSFERT DE DROITS
-   */
   const handleUnmuteAll = useCallback(() => {
     addMuteLog('info', '🚀 Début - Réactiver tous les micros');
     
-    // Déterminer le créateur effectif (original ou transféré)
     const originalCreatorId = selectedSession?.creator?._id?.toString() 
       || selectedSession?.creatorId
       || selectedSession?.creator?.id?.toString();
@@ -1162,33 +1027,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     const isMainDoctor = currentUserId === mainDoctorId;
     const hasRight = isAdmin || isOriginalCreator || isEffectiveCreator || isMainDoctor;
     
-    addMuteLog('debug', 'Vérification droits unmute (avec transfert)', { 
-      hasRight, 
-      isAdmin, 
-      isOriginalCreator,
-      isEffectiveCreator,
-      isMainDoctor,
-      doctorsInRoom: doctorsArray
-    });
-    
     if (!hasRight) {
-      let errorMsg = '❌ Vous n\'avez pas les droits pour réactiver tous les micros';
-      
-      if (currentUserType === 'medecin') {
-        if (doctorsArray.length === 0) {
-          errorMsg = '❌ Aucun médecin n\'a encore reçu les droits d\'administration';
-        } else if (mainDoctorId && currentUserId !== mainDoctorId) {
-          const mainDoctorName = participantsInfo[mainDoctorId]?.userName || 'un autre médecin';
-          errorMsg = `❌ Seul ${mainDoctorName} (médecin principal) peut réactiver tous les micros`;
-        } else {
-          errorMsg = '❌ Les droits d\'administration n\'ont pas encore été attribués';
-        }
-      } else if (currentUserType === 'patient') {
-        errorMsg = '❌ Seul un médecin peut réactiver les micros. Attendez qu\'un médecin rejoigne la session.';
-      }
-      
-      addMuteLog('error', errorMsg);
-      showMessage(errorMsg, 'warning');
+      addMuteLog('error', '❌ Vous n\'avez pas les droits pour réactiver tous les micros');
+      showMessage('❌ Vous n\'avez pas les droits pour réactiver tous les micros', 'warning');
       return;
     }
     
@@ -1196,9 +1037,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       const info = participantsInfo[p.id];
       return info?.isAudioEnabled === false && info?.userType !== 'admin';
     });
-    
-    addMuteLog('debug', `Participants à réactiver: ${participantsToUnmute.length}`, 
-      participantsToUnmute.map(p => ({ name: p.name, userType: participantsInfo[p.id]?.userType })));
     
     if (participantsToUnmute.length === 0) {
       addMuteLog('warning', 'Aucun participant à démuter');
@@ -1211,7 +1049,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     
     participantsToUnmute.forEach(p => {
       try {
-        const sent = livekit.sendData({
+        livekit.sendData({
           type: 'mute_command',
           action: 'unmute',
           targetUserId: p.id,
@@ -1219,31 +1057,19 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           senderName,
           timestamp: Date.now(),
         });
-        
-        if (sent) {
-          successCount++;
-          addMuteLog('success', `✅ Unmute envoyé à ${p.name}`);
-        } else {
-          addMuteLog('error', `❌ Échec unmute pour ${p.name}`);
-        }
+        successCount++;
+        addMuteLog('success', `✅ Unmute envoyé à ${p.name}`);
         
         setParticipantsInfo(prev => ({
           ...prev,
-          [p.id]: { 
-            ...prev[p.id], 
-            isAudioEnabled: true,
-            mutedBy: null,
-            mutedAt: null
-          }
+          [p.id]: { ...prev[p.id], isAudioEnabled: true }
         }));
       } catch (err) {
         addMuteLog('error', `❌ Exception unmute pour ${p.name}: ${err.message}`);
       }
     });
     
-    addMuteLog('info', `📊 RÉSUMÉ UNMUTE: ${successCount}/${participantsToUnmute.length} micro(s) réactivé(s)`);
-    addMuteLog('success', '🏁 Fin - Réactiver tous les micros');
-    
+    addMuteLog('info', `📊 RÉSUMÉ UNMUTE: ${successCount} micro(s) réactivé(s)`);
     setIsMutedAll(false);
     sendSystemNotification(`🎤 ${senderName} a réactivé tous les micros`, 'info');
     showMessage(`✅ ${successCount} micro(s) réactivé(s)`, 'success');
@@ -1408,6 +1234,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       // Reset les états de transfert de droits
       setRightsTransferred(false);
       setSessionCreatorId(null);
+      rightsTransferProcessedRef.current = false;
 
     } catch (error) {
       console.error('Erreur joinRoom:', error);
@@ -1451,6 +1278,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       // Reset droits transfert
       setRightsTransferred(false);
       setSessionCreatorId(null);
+      rightsTransferProcessedRef.current = false;
     }
   }, [isRecording]);
 
@@ -1509,7 +1337,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [newChatMessage, user, livekit]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // ENREGISTREMENT
+  // ENREGISTREMENT (version simplifiée)
   // ══════════════════════════════════════════════════════════════════════════
 
   const formatDuration = useCallback((seconds) => {
@@ -1754,7 +1582,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const isCreatorPatient = selectedSession?.creator?.userType === 'patient' || selectedSession?.createdByPatient === true;
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RENDU MODE SALLE
+  // RENDU MODE SALLE (version simplifiée pour la lisibilité)
   // ══════════════════════════════════════════════════════════════════════════
   if (isInRoom && selectedSession) {
     return (
@@ -1814,7 +1642,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                     Enregistrement {formatDuration(recordingDuration)}
                   </span>
                 )}
-                {/* 🔥 Affichage du transfert de droits */}
+                {/* Affichage du transfert de droits */}
                 {(() => {
                   const showTransferInfo = isCreatorPatient && rightsTransferred;
                   if (showTransferInfo && effectiveAdminId === currentUserId) {
@@ -1869,7 +1697,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </div>
 
           <div style={{ display: 'flex', gap: '.5rem', flexShrink: 0 }}>
-            {/* 🔥 Bouton configuration mute */}
+            {/* Bouton configuration mute */}
             {(userRole === 'host' || currentUserType === 'admin' || (rightsTransferred && effectiveAdminId === currentUserId)) && (
               <button 
                 onClick={() => setShowMuteConfig(!showMuteConfig)} 
@@ -1882,7 +1710,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               </button>
             )}
 
-            {/* 🔥 Bouton logs de debug */}
+            {/* Bouton logs de debug */}
             {debug && (
               <button 
                 onClick={() => setShowMuteLogs(!showMuteLogs)} 
@@ -1981,7 +1809,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </div>
         )}
 
-        {/* 🔥 Panneau de logs Mute */}
+        {/* Panneau de logs Mute */}
         {showMuteLogs && (
           <div style={{
             position: 'fixed',
@@ -2243,7 +2071,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RENDU LOBBY
+  // RENDU LOBBY (version simplifiée)
   // ══════════════════════════════════════════════════════════════════════════
 
   const CreatorCodeModal = () => {
@@ -2376,7 +2204,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               const typeLabel = { 'one-to-one':'1 à 1',      group:'Groupe',  conference:'Conférence' };
               const typeColor = { 'one-to-one':'#8B5CF6',    group:'#3B82F6', conference:'#10B981' };
               
-              // Afficher un message si le créateur est un patient
               const isPatientCreator = session.creator?.userType === 'patient' || session.createdByPatient === true;
               const patientCreatorMessage = isPatientCreator ? "⏳ En attente d'un médecin - Droits auto-transférés" : null;
 

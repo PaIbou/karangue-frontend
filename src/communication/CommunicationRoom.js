@@ -1,5 +1,5 @@
 // communication/CommunicationRoom.js
-// VERSION 3.2 - CORRECTION MUTE ALL - LOGIQUE AMÉLIORÉE - CORRECTION JOIN CODE
+// VERSION 3.3 - AJOUT INVITATIONS SESSIONS PRIVÉES
 
 import React, {
   useState, useEffect, useRef, useCallback, useMemo
@@ -619,6 +619,92 @@ const MySessionsModal = ({ isOpen, sessions, onClose, onJoin, onRegenerateCode, 
 };
 
 // ════════════════════════════════════════════════════════════════════════════
+// MODAL D'INVITATION POUR SESSIONS PRIVÉES
+// ════════════════════════════════════════════════════════════════════════════
+const InviteModal = ({ isOpen, onClose, onInvite, sessionTitle, isPrivate, isInviting }) => {
+  const [emails, setEmails] = useState('');
+  const [error, setError] = useState('');
+
+  if (!isOpen) return null;
+
+  const handleInvite = async () => {
+    if (!emails.trim()) {
+      setError('Veuillez entrer au moins un email');
+      return;
+    }
+
+    const emailsList = emails.split(',').map(e => e.trim()).filter(e => e);
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const invalidEmails = emailsList.filter(e => !emailRegex.test(e));
+    
+    if (invalidEmails.length > 0) {
+      setError(`Email(s) invalide(s): ${invalidEmails.join(', ')}`);
+      return;
+    }
+
+    setError('');
+    await onInvite(emailsList);
+  };
+
+  return (
+    <div className="comm-modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="comm-modal" style={{ maxWidth: '450px' }}>
+        <div className="comm-modal-handle"></div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
+          <div style={{ width: 42, height: 42, borderRadius: 12, background: 'linear-gradient(135deg,#3B82F6,#1D4ED8)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <i className="fas fa-envelope" style={{ color: 'white', fontSize: '1.1rem' }}></i>
+          </div>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#1F2937' }}>Inviter des participants</h3>
+            <p style={{ margin: 0, fontSize: '.8rem', color: '#6B7280' }}>{sessionTitle || 'Session'}</p>
+          </div>
+        </div>
+
+        {isPrivate && (
+          <div className="comm-info-box comm-info-private" style={{ marginBottom: '1rem' }}>
+            <i className="fas fa-info-circle"></i>
+            Session privée : les invités devront être approuvés en salle d'attente.
+          </div>
+        )}
+
+        <div className="comm-field">
+          <label className="comm-label">Emails des participants</label>
+          <input
+            type="text"
+            className="comm-input"
+            placeholder="email1@exemple.com, email2@exemple.com"
+            value={emails}
+            onChange={(e) => { setEmails(e.target.value); setError(''); }}
+          />
+          <p style={{ fontSize: '.7rem', color: '#9CA3AF', marginTop: '.25rem' }}>
+            Séparez les emails par des virgules
+          </p>
+          {error && <p style={{ color: '#EF4444', fontSize: '.75rem', marginTop: '.5rem' }}>{error}</p>}
+        </div>
+
+        <div className="comm-modal-actions">
+          <button type="button" className="comm-modal-cancel" onClick={onClose}>
+            Annuler
+          </button>
+          <button
+            type="button"
+            className="comm-modal-submit"
+            onClick={handleInvite}
+            disabled={isInviting || !emails.trim()}
+          >
+            {isInviting ? (
+              <><i className="fas fa-spinner fa-spin"></i> Envoi...</>
+            ) : (
+              <><i className="fas fa-paper-plane"></i> Inviter</>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ════════════════════════════════════════════════════════════════════════════
 // COMPOSANT PRINCIPAL
 // ════════════════════════════════════════════════════════════════════════════
 const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
@@ -650,6 +736,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   // États pour "Mes sessions créées"
   const [myCreatedSessions, setMyCreatedSessions] = useState([]);
   const [showMySessionsModal, setShowMySessionsModal] = useState(false);
+
+  // États pour l'invitation
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [isInviting, setIsInviting] = useState(false);
 
   // États UI salle
   const [isChatOpen,           setIsChatOpen]           = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
@@ -969,7 +1059,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [livekit.localParticipant, isRaiseHand, livekit.isAudioEnabled, livekit.isScreenSharing, user]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // GESTION DES COMMANDES DE MUTE (VERSION CORRIGÉE)
+  // GESTION DES COMMANDES DE MUTE
   // ══════════════════════════════════════════════════════════════════════════
 
   const handleMuteAll = useCallback(async () => {
@@ -1358,14 +1448,47 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   useEffect(() => { if (!isInRoom) fetchSessions(); }, [isInRoom, fetchSessions]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // ✅ CORRECTION : Rejoindre une session AVEC CODE (paramètre optionnel)
+  // ✅ INVITATION DES PARTICIPANTS
+  // ══════════════════════════════════════════════════════════════════════════
+  const inviteParticipants = useCallback(async (emailsList) => {
+    if (!selectedSession?.id) {
+      showMessage('Session non trouvée', 'error');
+      return false;
+    }
+
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.post(
+        `${API_BASE_URL}/communications/sessions/${selectedSession.id}/invite`,
+        { emails: emailsList },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      
+      if (res.data.success) {
+        const count = res.data.data.invitations?.length || emailsList.length;
+        showMessage(`✅ ${count} invitation(s) envoyée(s)`, 'success');
+        
+        // Notification système dans le chat
+        sendSystemNotification(`📧 ${emailsList.length} invitation(s) envoyée(s)`, 'success');
+        return true;
+      }
+      return false;
+    } catch (error) {
+      console.error('Erreur invitation:', error);
+      const msg = error.response?.data?.message || 'Erreur lors de l\'envoi des invitations';
+      showMessage(`❌ ${msg}`, 'error');
+      return false;
+    }
+  }, [selectedSession, showMessage, sendSystemNotification]);
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // REJOINDRE UNE SESSION AVEC CODE
   // ══════════════════════════════════════════════════════════════════════════
   const joinRoom = useCallback(async (session, code = null) => {
     setIsConnecting(true);
     try {
       const authToken = localStorage.getItem('token');
 
-      // ✅ Construire le body avec le code si fourni
       const joinBody = { userRole };
       if (code) {
         joinBody.code = code;
@@ -1416,7 +1539,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       
       if (status === 403 && errorCode === 'INVALID_JOIN_CODE') {
         showMessage('Code d\'accès invalide ou expiré', 'error');
-        // Remettre le modal de code
         setPendingLinkSession(session);
         setEnteredCode('');
         setCodeError('');
@@ -1746,7 +1868,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const isCreatorPatient = selectedSession?.creator?.userType === 'patient' || selectedSession?.createdByPatient === true;
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RENDU MODE SALLE (inchangé)
+  // RENDU MODE SALLE
   // ══════════════════════════════════════════════════════════════════════════
   if (isInRoom && selectedSession) {
     return (
@@ -1765,7 +1887,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       >
         <style>{globalStyles}</style>
 
-        {/* EN-TÊTE - inchangé */}
+        {/* EN-TÊTE */}
         <div style={{
           background: 'linear-gradient(135deg,rgba(59,130,246,.9),rgba(37,99,235,.9))',
           padding: isFullscreen ? '.75rem 1.25rem' : '1rem 1.5rem',
@@ -1873,6 +1995,19 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               >
                 <i className="fas fa-sliders-h"></i>
                 {!isMobile && <span style={{ marginLeft: 4 }}>Config mute</span>}
+              </button>
+            )}
+
+            {/* ✅ BOUTON INVITER */}
+            {(userRole === 'host' || currentUserType === 'admin' || (rightsTransferred && effectiveAdminId === currentUserId)) && (
+              <button 
+                onClick={() => setShowInviteModal(true)} 
+                className="btn-tertiary"
+                style={{ padding: '.5rem .75rem', fontSize: '.75rem' }}
+                title="Inviter des participants"
+              >
+                <i className="fas fa-envelope"></i>
+                {!isMobile && <span style={{ marginLeft: 4 }}>Inviter</span>}
               </button>
             )}
 
@@ -2231,6 +2366,16 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           onOpenWaitingRoom={() => setShowWaitingRoomModal(true)}
           isInRoom={true}
         />
+
+        {/* Modal d'invitation */}
+        <InviteModal
+          isOpen={showInviteModal}
+          onClose={() => setShowInviteModal(false)}
+          onInvite={inviteParticipants}
+          sessionTitle={selectedSession?.title}
+          isPrivate={selectedSession?.accessType === 'private'}
+          isInviting={isInviting}
+        />
       </div>
     );
   }
@@ -2268,9 +2413,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     );
   };
 
-  // ══════════════════════════════════════════════════════════════════════════
-  // ✅ CORRECTION : JoinCodeModal - Passage du code à joinRoom
-  // ══════════════════════════════════════════════════════════════════════════
   const JoinCodeModal = () => {
     if (!showCodeModal || !pendingLinkSession) return null;
     const handleVerify = async () => {
@@ -2286,7 +2428,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         if (res.data.verified) {
           setShowCodeModal(false); 
           setEnteredCode('');
-          // ✅ CORRECTION : Passer le code à joinRoom
           joinRoom(pendingLinkSession, enteredCode.trim());
           setPendingLinkSession(null);
         }
@@ -2454,7 +2595,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                     </div>
                   )}
 
-                  {/* ✅ CORRECTION : Bouton "Rejoindre" - TOUJOURS demander le code pour link_only */}
                   <button
                     style={{
                       width:'100%',padding:'.75rem',
@@ -2469,7 +2609,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                       setSelectedSession(session);
                       currentSessionRef.current = session;
                       if (session.accessType === 'link_only') {
-                        // ✅ TOUJOURS demander le code, même pour le créateur
                         setPendingLinkSession(session);
                         setEnteredCode('');
                         setCodeError('');
@@ -2516,7 +2655,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       <CreatorCodeModal />
       <JoinCodeModal />
       
-      {/* CORRECTION : Le modal "Mes sessions" est maintenant conditionné par showMySessionsModal */}
       {showMySessionsModal && (
         <MySessionsModal 
           isOpen={showMySessionsModal}

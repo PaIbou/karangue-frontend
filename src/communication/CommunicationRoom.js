@@ -1,5 +1,5 @@
 // communication/CommunicationRoom.js
-// VERSION 3.3 - AJOUT INVITATIONS SESSIONS PRIVÉES
+// VERSION 3.4 - DEBUG COMPLET POUR INVITATIONS SESSIONS PRIVÉES
 
 import React, {
   useState, useEffect, useRef, useCallback, useMemo
@@ -521,7 +521,7 @@ const globalStyles = `
 `;
 
 // ════════════════════════════════════════════════════════════════════════════
-// MODAL "MES SESSIONS CRÉÉES" (CORRIGÉ)
+// MODAL "MES SESSIONS CRÉÉES"
 // ════════════════════════════════════════════════════════════════════════════
 const MySessionsModal = ({ isOpen, sessions, onClose, onJoin, onRegenerateCode, onCopyCode }) => {
   if (!isOpen) return null;
@@ -677,7 +677,7 @@ const InviteModal = ({ isOpen, onClose, onInvite, sessionTitle, isPrivate, isInv
             onChange={(e) => { setEmails(e.target.value); setError(''); }}
           />
           <p style={{ fontSize: '.7rem', color: '#9CA3AF', marginTop: '.25rem' }}>
-            Séparez les emails par des virgules
+            Séparez les emails par des virgules. L'email doit correspondre à un compte existant.
           </p>
           {error && <p style={{ color: '#EF4444', fontSize: '.75rem', marginTop: '.5rem' }}>{error}</p>}
         </div>
@@ -801,6 +801,18 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   // IDs utilisateur
   const currentUserId   = user?._id?.toString() || user?.id?.toString();
   const currentUserType = user?.userType;
+  const currentUserEmail = user?.email;
+
+  // 📋 LOG DÉTAILLÉ DE L'UTILISATEUR AU CHARGEMENT
+  useEffect(() => {
+    console.log('═══════════════════════════════════════════════════════════');
+    console.log('👤 COMMUNICATION ROOM - INFOS UTILISATEUR:');
+    console.log('   - ID:', currentUserId);
+    console.log('   - Email:', currentUserEmail);
+    console.log('   - Type:', currentUserType);
+    console.log('   - Nom:', user?.firstname, user?.lastname);
+    console.log('═══════════════════════════════════════════════════════════');
+  }, [currentUserId, currentUserEmail, currentUserType, user]);
 
   const addMuteLog = useCallback((level, message, data = null) => {
     setMuteLogs(prev => {
@@ -1448,7 +1460,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   useEffect(() => { if (!isInRoom) fetchSessions(); }, [isInRoom, fetchSessions]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // ✅ INVITATION DES PARTICIPANTS
+  // ✅ INVITATION DES PARTICIPANTS (AVEC LOGS DÉTAILLÉS)
   // ══════════════════════════════════════════════════════════════════════════
   const inviteParticipants = useCallback(async (emailsList) => {
     if (!selectedSession?.id) {
@@ -1456,13 +1468,43 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       return false;
     }
 
+    console.log('═══════════════════════════════════════════════════════════');
+    console.log('📧 INVITATION - DÉTAILS:');
+    console.log('   - Session ID:', selectedSession.id);
+    console.log('   - Titre:', selectedSession.title);
+    console.log('   - Type d\'accès:', selectedSession.accessType);
+    console.log('   - Emails invités:', emailsList);
+    console.log('   - Utilisateur courant ID:', currentUserId);
+    console.log('   - Utilisateur courant Email:', currentUserEmail);
+    console.log('═══════════════════════════════════════════════════════════');
+
     try {
       const token = localStorage.getItem('token');
+      
+      // Vérifier d'abord si les emails existent dans la base de données
+      console.log('🔍 Vérification des emails...');
+      for (const email of emailsList) {
+        try {
+          const checkRes = await axios.get(`${API_BASE_URL}/users/by-email/${encodeURIComponent(email)}`, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (checkRes.data.success) {
+            console.log(`   ✅ Email ${email} existe (ID: ${checkRes.data.user._id})`);
+          } else {
+            console.log(`   ⚠️ Email ${email} n'existe pas ou n'est pas accessible`);
+          }
+        } catch (checkErr) {
+          console.log(`   ❌ Email ${email} n'existe pas dans la base de données:`, checkErr.response?.data?.message || checkErr.message);
+        }
+      }
+
       const res = await axios.post(
         `${API_BASE_URL}/communications/sessions/${selectedSession.id}/invite`,
         { emails: emailsList },
         { headers: { Authorization: `Bearer ${token}` } }
       );
+      
+      console.log('📡 RÉPONSE API INVITATION:', res.data);
       
       if (res.data.success) {
         const count = res.data.data.invitations?.length || emailsList.length;
@@ -1470,21 +1512,48 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         
         // Notification système dans le chat
         sendSystemNotification(`📧 ${emailsList.length} invitation(s) envoyée(s)`, 'success');
+        
+        // Afficher les détails des invitations
+        if (res.data.data.invitations) {
+          console.log('📋 DÉTAIL DES INVITATIONS:');
+          res.data.data.invitations.forEach((inv, idx) => {
+            console.log(`   ${idx + 1}. Email: ${inv.email}, Statut: ${inv.status || 'pending'}, UserId: ${inv.userId || 'non associé'}`);
+          });
+        }
+        
         return true;
       }
       return false;
     } catch (error) {
-      console.error('Erreur invitation:', error);
+      console.error('❌ ERREUR INVITATION DÉTAILLÉE:');
+      console.error('   - Message:', error.message);
+      console.error('   - Status:', error.response?.status);
+      console.error('   - Code erreur:', error.response?.data?.code);
+      console.error('   - Message serveur:', error.response?.data?.message);
+      console.error('   - Détails complets:', error.response?.data);
+      
       const msg = error.response?.data?.message || 'Erreur lors de l\'envoi des invitations';
       showMessage(`❌ ${msg}`, 'error');
       return false;
     }
-  }, [selectedSession, showMessage, sendSystemNotification]);
+  }, [selectedSession, showMessage, sendSystemNotification, currentUserId, currentUserEmail]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // REJOINDRE UNE SESSION AVEC CODE
+  // REJOINDRE UNE SESSION (AVEC LOGS DÉTAILLÉS)
   // ══════════════════════════════════════════════════════════════════════════
   const joinRoom = useCallback(async (session, code = null) => {
+    console.log('═══════════════════════════════════════════════════════════');
+    console.log('🚪 TENTATIVE DE REJOINDRE LA SESSION:');
+    console.log('   - Session ID:', session.id || session._id);
+    console.log('   - Session Title:', session.title);
+    console.log('   - Access Type:', session.accessType);
+    console.log('   - Status:', session.status);
+    console.log('   - Code fourni:', code || 'aucun');
+    console.log('   - Utilisateur ID:', currentUserId);
+    console.log('   - Utilisateur Email:', currentUserEmail);
+    console.log('   - Utilisateur Type:', currentUserType);
+    console.log('═══════════════════════════════════════════════════════════');
+
     setIsConnecting(true);
     try {
       const authToken = localStorage.getItem('token');
@@ -1492,16 +1561,19 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       const joinBody = { userRole };
       if (code) {
         joinBody.code = code;
-        console.log(`🔑 Envoi du code: ${code} pour la session ${session.sessionId || session.id}`);
+        console.log(`🔑 Code inclus dans le body: ${code}`);
       }
 
-      console.log(`📡 Tentative de jointure:`, { sessionId: session.id, hasCode: !!code });
+      console.log('📡 Envoi de la requête JOIN à:', `${API_BASE_URL}/communications/sessions/${session.id || session._id}/join`);
+      console.log('📦 Body de la requête:', joinBody);
 
-      await axios.post(
+      const response = await axios.post(
         `${API_BASE_URL}/communications/sessions/${session.id || session._id}/join`,
         joinBody,
         { headers: { Authorization: `Bearer ${authToken}` }, timeout: 10000 }
       );
+
+      console.log('✅ RÉPONSE JOIN SUCCÈS:', response.data);
 
       const roomName = session.sessionId || session.id || session._id;
       if (!roomName) throw new Error('sessionId introuvable');
@@ -1511,6 +1583,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
       const displayName = `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Participant';
 
+      console.log('🎥 Demande de token LiveKit pour:', { roomName, userId, displayName });
+
       const res = await axios.post(
         `${API_BASE_URL}/livekit/token`,
         { roomName, participantId: userId, participantName: displayName },
@@ -1518,6 +1592,8 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       );
 
       if (!res.data.success) throw new Error(res.data.message || 'Token invalide');
+
+      console.log('✅ Token LiveKit reçu');
 
       currentSessionRef.current = session;
       setSelectedSession(session);
@@ -1530,21 +1606,39 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setSessionCreatorId(null);
       rightsTransferProcessedRef.current = false;
 
+      console.log('✅ Session rejointe avec succès!');
+
     } catch (error) {
-      console.error('❌ Erreur joinRoom:', error);
-      console.error('📋 Détails erreur:', error.response?.data);
+      console.error('❌ ERREUR JOIN ROOM DÉTAILLÉE:');
+      console.error('   - Message:', error.message);
+      console.error('   - Status:', error.response?.status);
+      console.error('   - Code erreur:', error.response?.data?.code);
+      console.error('   - Message serveur:', error.response?.data?.message);
+      console.error('   - Détails complets:', error.response?.data);
       
       const status = error.response?.status;
       const errorCode = error.response?.data?.code;
+      const errorMessage = error.response?.data?.message;
       
-      if (status === 403 && errorCode === 'INVALID_JOIN_CODE') {
+      // Messages d'erreur personnalisés selon le code
+      if (status === 403 && errorCode === 'COMM_PRIVATE_SESSION') {
+        console.error('🔒 SESSION PRIVÉE - ACCÈS REFUSÉ:');
+        console.error('   Cause probable: L\'utilisateur n\'est pas invité ou l\'invitation n\'a pas été correctement enregistrée');
+        console.error('   Solutions:');
+        console.error('     1. Vérifier que l\'email invité correspond à un compte existant');
+        console.error('     2. Vérifier dans la base de données que invitedParticipants contient bien l\'utilisateur');
+        console.error('     3. Réinviter l\'utilisateur avec son email exact');
+        showMessage('❌ Session privée - Vous n\'êtes pas invité. Contactez l\'organisateur.', 'error');
+      } else if (status === 403 && errorCode === 'INVALID_JOIN_CODE') {
         showMessage('Code d\'accès invalide ou expiré', 'error');
         setPendingLinkSession(session);
         setEnteredCode('');
         setCodeError('');
         setShowCodeModal(true);
+      } else if (status === 403 && errorMessage?.includes('pleine')) {
+        showMessage('Session pleine', 'error');
       } else if (status === 403) {
-        showMessage('Session pleine ou accès refusé', 'error');
+        showMessage(`Accès refusé: ${errorMessage || 'Vous n\'avez pas les droits'}`, 'error');
       } else if (status === 410) {
         showMessage('Session expirée', 'error');
       } else {
@@ -1554,7 +1648,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     } finally {
       setIsConnecting(false);
     }
-  }, [user, userRole, showMessage]);
+  }, [user, userRole, showMessage, currentUserId, currentUserEmail, currentUserType]);
 
   // ── Quitter la salle
   const leaveRoom = useCallback(async () => {
@@ -1998,7 +2092,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               </button>
             )}
 
-            {/* ✅ BOUTON INVITER */}
+            {/* BOUTON INVITER */}
             {(userRole === 'host' || currentUserType === 'admin' || (rightsTransferred && effectiveAdminId === currentUserId)) && (
               <button 
                 onClick={() => setShowInviteModal(true)} 

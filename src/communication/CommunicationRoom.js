@@ -1,5 +1,5 @@
 // communication/CommunicationRoom.js
-// VERSION 3.2 - CORRECTION MUTE ALL - LOGIQUE AMÉLIORÉE
+// VERSION 3.2 - CORRECTION MUTE ALL - LOGIQUE AMÉLIORÉE - CORRECTION JOIN CODE
 
 import React, {
   useState, useEffect, useRef, useCallback, useMemo
@@ -1357,15 +1357,26 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
   useEffect(() => { if (!isInRoom) fetchSessions(); }, [isInRoom, fetchSessions]);
 
-  // ── Rejoindre une session
-  const joinRoom = useCallback(async (session) => {
+  // ══════════════════════════════════════════════════════════════════════════
+  // ✅ CORRECTION : Rejoindre une session AVEC CODE (paramètre optionnel)
+  // ══════════════════════════════════════════════════════════════════════════
+  const joinRoom = useCallback(async (session, code = null) => {
     setIsConnecting(true);
     try {
       const authToken = localStorage.getItem('token');
 
+      // ✅ Construire le body avec le code si fourni
+      const joinBody = { userRole };
+      if (code) {
+        joinBody.code = code;
+        console.log(`🔑 Envoi du code: ${code} pour la session ${session.sessionId || session.id}`);
+      }
+
+      console.log(`📡 Tentative de jointure:`, { sessionId: session.id, hasCode: !!code });
+
       await axios.post(
         `${API_BASE_URL}/communications/sessions/${session.id || session._id}/join`,
-        { userRole },
+        joinBody,
         { headers: { Authorization: `Bearer ${authToken}` }, timeout: 10000 }
       );
 
@@ -1397,11 +1408,27 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       rightsTransferProcessedRef.current = false;
 
     } catch (error) {
-      console.error('Erreur joinRoom:', error);
-      const msg = error.response?.data?.message || error.message || '';
-      if (error.response?.status === 403) showMessage('Session pleine ou accès refusé', 'error');
-      else if (error.response?.status === 410) showMessage('Session expirée', 'error');
-      else showMessage(`Impossible de rejoindre. ${msg}`, 'error');
+      console.error('❌ Erreur joinRoom:', error);
+      console.error('📋 Détails erreur:', error.response?.data);
+      
+      const status = error.response?.status;
+      const errorCode = error.response?.data?.code;
+      
+      if (status === 403 && errorCode === 'INVALID_JOIN_CODE') {
+        showMessage('Code d\'accès invalide ou expiré', 'error');
+        // Remettre le modal de code
+        setPendingLinkSession(session);
+        setEnteredCode('');
+        setCodeError('');
+        setShowCodeModal(true);
+      } else if (status === 403) {
+        showMessage('Session pleine ou accès refusé', 'error');
+      } else if (status === 410) {
+        showMessage('Session expirée', 'error');
+      } else {
+        const msg = error.response?.data?.message || error.message || '';
+        showMessage(`Impossible de rejoindre. ${msg}`, 'error');
+      }
     } finally {
       setIsConnecting(false);
     }
@@ -1719,7 +1746,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const isCreatorPatient = selectedSession?.creator?.userType === 'patient' || selectedSession?.createdByPatient === true;
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RENDU MODE SALLE
+  // RENDU MODE SALLE (inchangé)
   // ══════════════════════════════════════════════════════════════════════════
   if (isInRoom && selectedSession) {
     return (
@@ -1738,7 +1765,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       >
         <style>{globalStyles}</style>
 
-        {/* EN-TÊTE */}
+        {/* EN-TÊTE - inchangé */}
         <div style={{
           background: 'linear-gradient(135deg,rgba(59,130,246,.9),rgba(37,99,235,.9))',
           padding: isFullscreen ? '.75rem 1.25rem' : '1rem 1.5rem',
@@ -2241,6 +2268,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     );
   };
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // ✅ CORRECTION : JoinCodeModal - Passage du code à joinRoom
+  // ══════════════════════════════════════════════════════════════════════════
   const JoinCodeModal = () => {
     if (!showCodeModal || !pendingLinkSession) return null;
     const handleVerify = async () => {
@@ -2254,8 +2284,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           { headers: { Authorization: `Bearer ${authToken}` } }
         );
         if (res.data.verified) {
-          setShowCodeModal(false); setEnteredCode('');
-          joinRoom(pendingLinkSession); setPendingLinkSession(null);
+          setShowCodeModal(false); 
+          setEnteredCode('');
+          // ✅ CORRECTION : Passer le code à joinRoom
+          joinRoom(pendingLinkSession, enteredCode.trim());
+          setPendingLinkSession(null);
         }
       } catch (err) {
         const c = err.response?.data?.code;
@@ -2421,6 +2454,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                     </div>
                   )}
 
+                  {/* ✅ CORRECTION : Bouton "Rejoindre" - TOUJOURS demander le code pour link_only */}
                   <button
                     style={{
                       width:'100%',padding:'.75rem',
@@ -2435,14 +2469,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                       setSelectedSession(session);
                       currentSessionRef.current = session;
                       if (session.accessType === 'link_only') {
-                        const myId      = user?._id?.toString() || user?.id?.toString();
-                        const creatorId = session.creator?._id?.toString() || session.creator?.id?.toString();
-                        if (myId !== creatorId) {
-                          setPendingLinkSession(session);
-                          setEnteredCode(''); setCodeError('');
-                          setShowCodeModal(true);
-                          return;
-                        }
+                        // ✅ TOUJOURS demander le code, même pour le créateur
+                        setPendingLinkSession(session);
+                        setEnteredCode('');
+                        setCodeError('');
+                        setShowCodeModal(true);
+                        return;
                       }
                       joinRoom(session);
                     }}

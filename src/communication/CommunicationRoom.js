@@ -1,14 +1,17 @@
 // communication/CommunicationRoom.js
-// VERSION 3.0 - AVEC GESTION DE L'EXPIRATION INTELLIGENTE
+// VERSION 3.0 - AVEC GESTION DES SESSIONS EN PAUSE ET EXPIRATION LINK_ONLY
 //
-// AMÉLIORATIONS INTÉGRÉES :
-// ✅ Gestion des sessions en pause (affichage, réactivation)
-// ✅ Gestion de l'expiration des codes link_only
-// ✅ Récupération des sessions créées (codes perdus)
-// ✅ Régénération des codes d'accès
-// ✅ Notifications pour les événements session:paused, session:resumed
-// ✅ Affichage de l'état 'isPaused' dans la liste des sessions
-// ✅ Support de la réactivation automatique
+// NOUVEAUTÉS INTÉGRÉES :
+// ✅ Écoute des événements session:paused, session:resumed, session:code-regenerated
+// ✅ Gestion des sessions en pause dans le lobby
+// ✅ Réactivation explicite des sessions en pause
+// ✅ Régénération des codes link_only
+// ✅ Affichage du message "était seul" en quittant
+// ✅ Gestion de l'expiration des codes
+// ✅ Transfert auto des droits d'admin au premier médecin
+// ✅ Politique de mute configurable avec logs de debug
+// ✅ Layouts multiples (grille, spotlight, présentateur, speaker view)
+// ✅ Enregistrement vidéo avec consentement
 
 import React, {
   useState, useEffect, useRef, useCallback, useMemo
@@ -21,6 +24,12 @@ import ParticipantVideo   from './ParticipantVideo';
 import SessionControls    from './SessionControls';
 import useCommunicationSync from './useCommunicationSync';
 import { API_BASE_URL, LIVEKIT_URL } from '../config';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CONFIGURATION DES DÉLAIS (doivent correspondre au backend)
+// ─────────────────────────────────────────────────────────────────────────────
+const LINK_ONLY_MAX_AGE_MS = 30 * 60 * 1000; // 30 minutes
+const PAUSE_DELAY_MS = 10 * 60 * 1000; // 10 minutes
 
 // ─────────────────────────────────────────────────────────────────────────────
 // OPTIONS ROOM LIVEKIT
@@ -94,7 +103,7 @@ const LiveKitVideo = ({ participant, style = {} }) => (
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// HOOK useLiveKitRoom (simplifié)
+// HOOK useLiveKitRoom (simplifié pour éviter les boucles)
 // ─────────────────────────────────────────────────────────────────────────────
 const useLiveKitRoom = ({
   token,
@@ -388,7 +397,6 @@ const globalStyles = `
   @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
   @keyframes pulse  { 0%,100%{opacity:1} 50%{opacity:.6} }
   @keyframes spin   { to{transform:rotate(360deg)} }
-  @keyframes pulse-slow { 0%,100%{opacity:1} 50%{opacity:0.5} }
 
   .btn-tertiary {
     background:rgba(255,255,255,.1);color:white;
@@ -451,11 +459,6 @@ const globalStyles = `
     box-shadow:0 2px 8px rgba(0,0,0,.06);
   }
   .comm-card:hover{transform:translateY(-4px);box-shadow:0 12px 32px rgba(0,0,0,.12)}
-  .comm-card-paused {
-    opacity: 0.8;
-    border-left: 4px solid #F59E0B;
-    background: linear-gradient(135deg, #FFFBEB, #FFFFFF);
-  }
   .comm-empty{text-align:center;padding:4rem 2rem;color:#9CA3AF}
   .comm-field{margin-bottom:1rem}
   .comm-label{display:block;font-size:.875rem;font-weight:600;color:#374151;margin-bottom:.5rem}
@@ -532,109 +535,13 @@ const globalStyles = `
 `;
 
 // ════════════════════════════════════════════════════════════════════════════
-// MODAL "MES SESSIONS CRÉÉES"
-// ════════════════════════════════════════════════════════════════════════════
-const MySessionsModal = ({ sessions, onClose, onJoin, onRegenerateCode, onCopyCode }) => {
-  if (!sessions.length) return null;
-
-  return (
-    <div className="comm-modal-overlay" onClick={e => { if(e.target === e.currentTarget) onClose(); }}>
-      <div className="comm-modal" style={{ maxWidth: '600px' }}>
-        <div className="comm-modal-handle"></div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
-          <div style={{ width: 42, height: 42, borderRadius: 12, background: 'linear-gradient(135deg,#8B5CF6,#7C3AED)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <i className="fas fa-key" style={{ color: 'white', fontSize: '1.1rem' }}></i>
-          </div>
-          <div>
-            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#1F2937' }}>Mes sessions créées</h3>
-            <p style={{ margin: 0, fontSize: '.8rem', color: '#6B7280' }}>Retrouvez vos codes d'accès perdus</p>
-          </div>
-        </div>
-
-        <div style={{ maxHeight: '400px', overflowY: 'auto' }}>
-          {sessions.map(session => (
-            <div key={session.id} style={{
-              marginBottom: '1rem',
-              padding: '1rem',
-              background: session.isPaused ? '#FFFBEB' : '#F9FAFB',
-              borderRadius: '12px',
-              border: session.isPaused ? '1px solid #F59E0B' : '1px solid #E5E7EB'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
-                <div>
-                  <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: '#1F2937' }}>{session.title}</h4>
-                  <span style={{ fontSize: '0.7rem', color: session.isPaused ? '#F59E0B' : '#6B7280' }}>
-                    {session.isPaused ? '⏸️ En pause' : session.status === 'active' ? '🟢 Active' : '⏳ Programmée'}
-                  </span>
-                </div>
-                <button
-                  onClick={() => onJoin(session)}
-                  className="btn-tertiary"
-                  style={{ padding: '4px 12px', fontSize: '0.7rem', background: '#3B82F6', color: 'white', border: 'none' }}
-                >
-                  <i className="fas fa-sign-in-alt"></i> Rejoindre
-                </button>
-              </div>
-              
-              {session.accessType === 'link_only' && session.joinCode && (
-                <div style={{
-                  background: '#1F2937',
-                  borderRadius: '8px',
-                  padding: '0.5rem',
-                  marginTop: '0.5rem',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '0.5rem'
-                }}>
-                  <code style={{ color: '#F59E0B', fontSize: '1.1rem', fontWeight: 'bold', letterSpacing: '2px' }}>
-                    {session.joinCode}
-                  </code>
-                  <div style={{ display: 'flex', gap: '0.5rem' }}>
-                    <button
-                      onClick={() => onCopyCode(session.joinCode)}
-                      style={{ background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: '6px', padding: '4px 8px', color: '#9CA3AF', cursor: 'pointer' }}
-                    >
-                      <i className="fas fa-copy"></i>
-                    </button>
-                    {session.canRegenerateCode && (
-                      <button
-                        onClick={() => onRegenerateCode(session)}
-                        style={{ background: 'rgba(245,158,11,0.2)', border: 'none', borderRadius: '6px', padding: '4px 8px', color: '#F59E0B', cursor: 'pointer' }}
-                      >
-                        <i className="fas fa-sync-alt"></i>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-              
-              <div style={{ fontSize: '0.7rem', color: '#9CA3AF', marginTop: '0.5rem' }}>
-                Créée le {new Date(session.createdAt).toLocaleDateString()}
-                {session.currentParticipants > 0 && ` • ${session.currentParticipants} participant(s)`}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="comm-modal-actions" style={{ marginTop: '1rem' }}>
-          <button onClick={onClose} className="comm-modal-cancel">
-            Fermer
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// ════════════════════════════════════════════════════════════════════════════
 // COMPOSANT PRINCIPAL
 // ════════════════════════════════════════════════════════════════════════════
 const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
   // ── États principaux ──────────────────────────────────────────────────────
   const [sessions,        setSessions]        = useState([]);
+  const [createdSessions, setCreatedSessions] = useState([]);
   const [selectedSession, setSelectedSession] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [isInRoom,        setIsInRoom]        = useState(false);
@@ -657,9 +564,12 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const [codeError,          setCodeError]          = useState('');
   const [isVerifyingCode,    setIsVerifyingCode]    = useState(false);
 
-  // ✅ NOUVEAU : États pour "Mes sessions créées"
-  const [myCreatedSessions, setMyCreatedSessions] = useState([]);
-  const [showMySessionsModal, setShowMySessionsModal] = useState(false);
+  // ✅ NOUVEAU : États pour les sessions en pause et régénération
+  const [pausedSessions, setPausedSessions] = useState(new Set());
+  const [expiringSessions, setExpiringSessions] = useState({});
+  const [showRegenerateModal, setShowRegenerateModal] = useState(false);
+  const [selectedSessionForRegen, setSelectedSessionForRegen] = useState(null);
+  const [newGeneratedCode, setNewGeneratedCode] = useState(null);
 
   // États UI salle
   const [isChatOpen,           setIsChatOpen]           = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
@@ -675,15 +585,15 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const [isMutedAll,           setIsMutedAll]           = useState(false);
   const [isRaiseHand,          setIsRaiseHand]          = useState(false);
   
-  // Politique de mute
+  // Politique de mute (configurable)
   const [mutePolicy, setMutePolicy] = useState(DEFAULT_MUTE_POLICY);
   const [showMuteConfig, setShowMuteConfig] = useState(false);
   
-  // Logs pour debug
+  // 🔥 LOGS POUR DEBUG DU MUTE
   const [muteLogs, setMuteLogs] = useState([]);
   const [showMuteLogs, setShowMuteLogs] = useState(false);
 
-  // États pour le transfert de droits
+  // 🔥 ÉTATS POUR LE TRANSFERT DE DROITS D'ADMIN
   const [sessionCreatorId, setSessionCreatorId] = useState(null);
   const [rightsTransferred, setRightsTransferred] = useState(false);
 
@@ -709,8 +619,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const fullscreenRef     = useRef(null);
   const chatContainerRef  = useRef(null);
   const currentSessionRef = useRef(null);
+  const socketRef         = useRef(null);
+  
+  // Ref pour éviter les appels multiples
   const rightsTransferProcessedRef = useRef(false);
-  const socketRef = useRef(null);
 
   // Détection mobile
   const [isMobile, setIsMobile] = useState(() =>
@@ -723,6 +635,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const currentUserId   = user?._id?.toString() || user?.id?.toString();
   const currentUserType = user?.userType;
 
+  // 🔥 Fonction pour ajouter un log de débogage
   const addMuteLog = useCallback((level, message, data = null) => {
     setMuteLogs(prev => {
       const newLogs = [{
@@ -805,6 +718,89 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const toggleFullscreen = useCallback(() => {
     if (!document.fullscreenElement) fullscreenRef.current?.requestFullscreen?.();
     else document.exitFullscreen?.();
+  }, []);
+
+  // ✅ NOUVEAU : Fonction pour récupérer les sessions créées par l'utilisateur
+  const fetchMyCreatedSessions = useCallback(async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.get(`${API_BASE_URL}/communications/sessions/my-created-sessions`, {
+        headers: { Authorization: `Bearer ${token}` },
+        timeout: 10000,
+      });
+      
+      if (res.data.success) {
+        setCreatedSessions(res.data.data.sessions);
+      }
+    } catch (error) {
+      console.error('Erreur récupération sessions créées:', error);
+    }
+  }, []);
+
+  // ✅ NOUVEAU : Fonction pour régénérer le code d'une session link_only
+  const regenerateCode = useCallback(async (session) => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.post(
+        `${API_BASE_URL}/communications/sessions/${session.sessionId || session.id}/regenerate-code`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      
+      if (res.data.success) {
+        setNewGeneratedCode(res.data.data.joinCode);
+        showMessage('✅ Code d\'accès régénéré avec succès', 'success');
+        
+        setCreatedSessions(prev => prev.map(s => 
+          (s.sessionId === session.sessionId || s.id === session.id)
+            ? { ...s, joinCode: res.data.data.joinCode }
+            : s
+        ));
+        
+        // Rafraîchir la liste des sessions
+        fetchSessions();
+      }
+    } catch (error) {
+      console.error('Erreur régénération code:', error);
+      showMessage('❌ Erreur lors de la régénération du code', 'error');
+    }
+  }, [fetchSessions]);
+
+  // ✅ NOUVEAU : Fonction pour réactiver une session en pause
+  const resumeSession = useCallback(async (session) => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.post(
+        `${API_BASE_URL}/communications/sessions/${session.sessionId || session.id}/resume`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      
+      if (res.data.success) {
+        showMessage(`▶️ Session "${session.title}" réactivée avec succès`, 'success');
+        
+        setPausedSessions(prev => {
+          const newSet = new Set(prev);
+          newSet.delete(session.sessionId || session.id);
+          return newSet;
+        });
+        
+        setExpiringSessions(prev => {
+          const newObj = { ...prev };
+          delete newObj[session.sessionId || session.id];
+          return newObj;
+        });
+        
+        setSessions(prev => prev.map(s => 
+          (s.sessionId === session.sessionId || s.id === session.id)
+            ? { ...s, status: 'active', isPaused: false }
+            : s
+        ));
+      }
+    } catch (error) {
+      console.error('Erreur réactivation session:', error);
+      showMessage('❌ Erreur lors de la réactivation de la session', 'error');
+    }
   }, []);
 
   // ── LiveKit hook
@@ -894,8 +890,9 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   }, [sendSystemNotification]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // MISE À JOUR DES MÉDECINS DANS LA SALLE
+  // 🔥 MISE À JOUR DES MÉDECINS DANS LA SALLE
   // ══════════════════════════════════════════════════════════════════════════
+  
   const lastDoctorsRef = useRef(new Set());
   
   useEffect(() => {
@@ -917,18 +914,37 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     if (hasChanged) {
       lastDoctorsRef.current = new Set(doctors);
       setDoctorsInRoom(doctors);
+      
+      addMuteLog('debug', '👨‍⚕️ Mise à jour médecins dans la salle', {
+        doctorsInRoom: Array.from(doctors),
+        currentUserId,
+        currentUserType,
+        participantsCount: Object.keys(participantsInfo).length
+      });
     }
-  }, [participantsInfo, currentUserType, currentUserId]);
+    
+  }, [participantsInfo, currentUserType, currentUserId, addMuteLog]);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // TRANSFERT AUTO DES DROITS D'ADMIN
+  // 🔥 TRANSFERT AUTO DES DROITS D'ADMIN
   // ══════════════════════════════════════════════════════════════════════════
+  
   useEffect(() => {
     if (!selectedSession || !isInRoom || rightsTransferProcessedRef.current) return;
     
     const creatorType = selectedSession?.creator?.userType || selectedSession?.creatorType;
     const isCreatorPatient = creatorType === 'patient' || selectedSession?.createdByPatient === true;
     const hasDoctorInRoom = doctorsInRoom.size > 0;
+    
+    addMuteLog('debug', '🔍 Vérification transfert droits', {
+      isCreatorPatient,
+      hasDoctorInRoom,
+      doctorsInRoom: Array.from(doctorsInRoom),
+      rightsTransferred,
+      currentUserId,
+      currentUserType,
+      processed: rightsTransferProcessedRef.current
+    });
     
     if (isCreatorPatient && hasDoctorInRoom && !rightsTransferred) {
       rightsTransferProcessedRef.current = true;
@@ -937,7 +953,15 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       const firstDoctorName = participantsInfo[firstDoctorId]?.userName || 
                               (firstDoctorId === currentUserId ? `${user?.firstname || ''} ${user?.lastname || ''}`.trim() || 'Médecin' : 'Le médecin');
       
+      addMuteLog('info', `🔄 Transfert des droits d'admin au médecin: ${firstDoctorName}`, {
+        creatorType: 'patient',
+        doctorId: firstDoctorId,
+        doctorName: firstDoctorName,
+        isCurrentUser: firstDoctorId === currentUserId
+      });
+      
       sendSystemNotification(`🔄 Les droits d'administration ont été transférés à ${firstDoctorName}`, 'warning');
+      
       setSessionCreatorId(firstDoctorId);
       setRightsTransferred(true);
       
@@ -954,7 +978,98 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       }));
     }
   }, [selectedSession, isInRoom, doctorsInRoom, participantsInfo, rightsTransferred, 
-      sendSystemNotification, currentUserId, currentUserType, user]);
+      sendSystemNotification, addMuteLog, currentUserId, currentUserType, user]);
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // 📍 ÉCOUTEURS D'ÉVÉNEMENTS SOCKET.IO (PAUSE, REPRISE, CODE, SUPPRESSION)
+  // ══════════════════════════════════════════════════════════════════════════
+  
+  useEffect(() => {
+    if (!socketRef.current) return;
+    
+    const handleSessionPaused = (data) => {
+      console.log('⏸️ Session mise en pause:', data);
+      
+      setPausedSessions(prev => new Set([...prev, data.sessionId]));
+      
+      if (data.expiresIn) {
+        const expiryTime = Date.now() + data.expiresIn;
+        setExpiringSessions(prev => ({
+          ...prev,
+          [data.sessionId]: expiryTime
+        }));
+      }
+      
+      showMessage(`⏸️ ${data.title || 'La session'} a été mise en pause - rejoignable pendant ${data.expiresIn ? (data.expiresIn / 60000) : 60} minutes`, 'warning');
+      
+      setSessions(prev => prev.map(s => 
+        (s.sessionId === data.sessionId || s.id === data.sessionId) 
+          ? { ...s, status: 'paused', isPaused: true } 
+          : s
+      ));
+      
+      if (selectedSession && (selectedSession.sessionId === data.sessionId || selectedSession.id === data.sessionId)) {
+        showMessage('⚠️ Session mise en pause - vous allez être déconnecté', 'warning');
+        setTimeout(() => leaveRoom(), 2000);
+      }
+    };
+    
+    const handleSessionResumed = (data) => {
+      console.log('▶️ Session réactivée:', data);
+      
+      setPausedSessions(prev => {
+        const newSet = new Set(prev);
+        newSet.delete(data.sessionId);
+        return newSet;
+      });
+      
+      setExpiringSessions(prev => {
+        const newObj = { ...prev };
+        delete newObj[data.sessionId];
+        return newObj;
+      });
+      
+      showMessage(`▶️ ${data.title || 'La session'} a été réactivée`, 'success');
+      
+      setSessions(prev => prev.map(s => 
+        (s.sessionId === data.sessionId || s.id === data.sessionId) 
+          ? { ...s, status: 'active', isPaused: false } 
+          : s
+      ));
+    };
+    
+    const handleCodeRegenerated = (data) => {
+      console.log('🔑 Code régénéré:', data);
+      showMessage(`🔑 Le code d'accès pour "${data.title}" a été régénéré`, 'info');
+      fetchMyCreatedSessions();
+      fetchSessions();
+    };
+    
+    const handleSessionDeleted = (data) => {
+      console.log('🗑️ Session supprimée:', data);
+      setSessions(prev => prev.filter(s => 
+        s.sessionId !== data.sessionId && s.id !== data.sessionId
+      ));
+      
+      if (selectedSession && (selectedSession.sessionId === data.sessionId || selectedSession.id === data.sessionId)) {
+        showMessage('🗑️ La session a été terminée par l\'organisateur', 'error');
+        setTimeout(() => leaveRoom(), 1000);
+      }
+    };
+    
+    const socket = socketRef.current;
+    socket.on('session:paused', handleSessionPaused);
+    socket.on('session:resumed', handleSessionResumed);
+    socket.on('session:code-regenerated', handleCodeRegenerated);
+    socket.on('session:deleted', handleSessionDeleted);
+    
+    return () => {
+      socket.off('session:paused', handleSessionPaused);
+      socket.off('session:resumed', handleSessionResumed);
+      socket.off('session:code-regenerated', handleCodeRegenerated);
+      socket.off('session:deleted', handleSessionDeleted);
+    };
+  }, [socketRef, selectedSession, leaveRoom, showMessage, fetchMyCreatedSessions, fetchSessions]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // GESTION DES COMMANDES DE MUTE
@@ -1043,6 +1158,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             force: true,
           });
           successCount++;
+          addMuteLog('success', `✅ Mute envoyé à ${p.name}`);
           
           setParticipantsInfo(prev => ({
             ...prev,
@@ -1111,6 +1227,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           timestamp: Date.now(),
         });
         successCount++;
+        addMuteLog('success', `✅ Unmute envoyé à ${p.name}`);
         
         setParticipantsInfo(prev => ({
           ...prev,
@@ -1135,18 +1252,27 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   useEffect(() => {
     livekit.onDataRef.current = (data) => {
       if (data.type === 'mute_command') {
+        addMuteLog('debug', `📨 Commande mute reçue`, { action: data.action, from: data.senderName });
+        
         if (data.targetUserId === currentUserId) {
-          if (currentUserType === 'medecin' && !data.force) return;
+          if (currentUserType === 'medecin' && !data.force) {
+            addMuteLog('debug', '⏭️ Commande ignorée (médecin protégé)');
+            return;
+          }
           setTimeout(async () => {
             try {
               if (data.action === 'mute' && livekit.isAudioEnabled) {
                 await livekit.toggleAudio();
+                addMuteLog('info', `🔇 Micro coupé par ${data.senderName}`);
                 showMessage(`${data.senderName} a coupé votre micro`, 'warning');
               } else if (data.action === 'unmute' && !livekit.isAudioEnabled) {
                 await livekit.toggleAudio();
+                addMuteLog('info', `🎤 Micro réactivé par ${data.senderName}`);
                 showMessage(`${data.senderName} a réactivé votre micro`, 'info');
               }
-            } catch (error) {}
+            } catch (error) {
+              addMuteLog('error', `❌ Erreur commande mute: ${error.message}`);
+            }
           }, 100);
         }
         return;
@@ -1187,10 +1313,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         }
       }
     };
-  }, [livekit.onDataRef, currentUserId, currentUserType, livekit.isAudioEnabled, livekit.toggleAudio, showMessage]);
+  }, [livekit.onDataRef, currentUserId, currentUserType, livekit.isAudioEnabled, livekit.toggleAudio, showMessage, addMuteLog]);
 
   // ── Sync temps-réel sessions
-  useCommunicationSync({
+  const sync = useCommunicationSync({
     autoConnect: !isInRoom,
     debug: false,
     onSessionCreated: (session) => {
@@ -1219,6 +1345,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     },
   });
 
+  // Mettre à jour la référence du socket
+  useEffect(() => {
+    socketRef.current = sync.socket;
+  }, [sync.socket]);
+
   // ── Chargement sessions
   const fetchSessions = useCallback(async () => {
     try {
@@ -1234,77 +1365,31 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
     }
   }, [showMessage]);
 
-  // ✅ NOUVEAU : Récupérer les sessions créées par l'utilisateur (codes perdus)
-  const fetchMyCreatedSessions = useCallback(async () => {
-    try {
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/communications/sessions/my-created-sessions`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      
-      const mySessions = res.data.data.sessions;
-      setMyCreatedSessions(mySessions);
-      setShowMySessionsModal(true);
-      
-      if (mySessions.length === 0) {
-        showMessage('Vous n\'avez aucune session active', 'info');
-      }
-    } catch (error) {
-      console.error('Erreur récupération sessions:', error);
-      showMessage('Erreur lors de la récupération de vos sessions', 'error');
-    }
-  }, [showMessage]);
-
-  // ✅ NOUVEAU : Régénérer un code d'accès
-  const regenerateCode = useCallback(async (session) => {
-    try {
-      const token = localStorage.getItem('token');
-      const res = await axios.post(
-        `${API_BASE_URL}/communications/sessions/${session.sessionId || session.id}/regenerate-code`,
-        {},
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      
-      if (res.data.success) {
-        const newCode = res.data.data.joinCode;
-        showMessage(`✅ Nouveau code généré: ${newCode}`, 'success');
-        
-        // Mettre à jour la session dans la liste
-        setMyCreatedSessions(prev => prev.map(s => 
-          (s.sessionId === session.sessionId || s.id === session.id)
-            ? { ...s, joinCode: newCode }
-            : s
-        ));
-        
-        // Copier automatiquement dans le presse-papier
-        navigator.clipboard.writeText(newCode);
-        showMessage(`📋 Code copié dans le presse-papier`, 'success');
-      }
-    } catch (error) {
-      console.error('Erreur régénération code:', error);
-      showMessage('Erreur lors de la régénération du code', 'error');
-    }
-  }, [showMessage]);
-
-  // ✅ NOUVEAU : Copier un code
-  const copyCode = useCallback((code) => {
-    navigator.clipboard.writeText(code);
-    showMessage(`📋 Code ${code} copié !`, 'success');
-  }, [showMessage]);
-
   useEffect(() => { if (!isInRoom) fetchSessions(); }, [isInRoom, fetchSessions]);
 
-  // ── Rejoindre une session
+  // ── Rejoindre une session (version améliorée)
   const joinRoom = useCallback(async (session) => {
     setIsConnecting(true);
     try {
       const authToken = localStorage.getItem('token');
+      
+      const isPaused = session.status === 'paused' || pausedSessions.has(session.sessionId || session.id);
+      
+      if (isPaused) {
+        showMessage('⏸️ Session en pause - réactivation en cours...', 'info');
+      }
 
       await axios.post(
         `${API_BASE_URL}/communications/sessions/${session.id || session._id}/join`,
         { userRole },
         { headers: { Authorization: `Bearer ${authToken}` }, timeout: 10000 }
-      );
+      ).catch(err => {
+        if (err.response?.status === 410 && err.response?.data?.code === 'LINK_CODE_EXPIRED') {
+          throw new Error('LINK_CODE_EXPIRED');
+        }
+        if (err.response?.status !== 401) throw err;
+        showMessage('En attente d\'autorisation du médecin...', 'warning');
+      });
 
       const roomName = session.sessionId || session.id || session._id;
       if (!roomName) throw new Error('sessionId introuvable');
@@ -1335,16 +1420,19 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
     } catch (error) {
       console.error('Erreur joinRoom:', error);
-      const msg = error.response?.data?.message || error.message || '';
-      if (error.response?.status === 403) showMessage('Session pleine ou accès refusé', 'error');
-      else if (error.response?.status === 410) showMessage('Session expirée', 'error');
-      else showMessage(`Impossible de rejoindre. ${msg}`, 'error');
+      if (error.message === 'LINK_CODE_EXPIRED') {
+        showMessage('🔗 Le code d\'accès a expiré après 30 minutes d\'inactivité. Demandez un nouveau code au créateur.', 'error');
+      } else {
+        const msg = error.response?.data?.message || error.message || '';
+        if (error.response?.status === 403) showMessage('Session pleine ou accès refusé', 'error');
+        else showMessage(`Impossible de rejoindre. ${msg}`, 'error');
+      }
     } finally {
       setIsConnecting(false);
     }
-  }, [user, userRole, showMessage]);
+  }, [user, userRole, showMessage, pausedSessions]);
 
-  // ── Quitter la salle
+  // ── Quitter la salle (version améliorée)
   const leaveRoom = useCallback(async () => {
     if (isRecording && mediaRecorderRef.current) {
       if (mediaRecorderRef.current.state === 'recording') {
@@ -1359,12 +1447,21 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       const authToken = localStorage.getItem('token');
       const session   = currentSessionRef.current;
       if (session) {
-        await axios.post(
+        const response = await axios.post(
           `${API_BASE_URL}/communications/sessions/${session.id || session._id}/leave`,
           {},
           { headers: { Authorization: `Bearer ${authToken}` } }
-        ).catch(() => {});
+        );
+        
+        if (response.data.data?.wasAlone) {
+          showMessage('👋 Vous étiez le dernier participant - la session a été mise en pause', 'info');
+        }
+        if (response.data.data?.wasPaused) {
+          showMessage('⏸️ Session mise en pause - rejoignable dans l\'heure', 'info');
+        }
       }
+    } catch (error) {
+      console.error('Erreur leaveRoom:', error);
     } finally {
       setLivekitToken(null);
       setIsInRoom(false);
@@ -1377,7 +1474,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       setSessionCreatorId(null);
       rightsTransferProcessedRef.current = false;
     }
-  }, [isRecording]);
+  }, [isRecording, showMessage]);
 
   // ── Créer une session
   const createSession = useCallback(async () => {
@@ -1408,13 +1505,14 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       }
       showMessage('Session créée avec succès', 'success');
       await fetchSessions();
+      await fetchMyCreatedSessions();
     } catch (e) {
       console.error('Erreur création session:', e);
       showMessage('Erreur lors de la création', 'error');
     } finally {
       setIsCreating(false);
     }
-  }, [newSessionTitle, newSessionType, newSessionDescription, newSessionAccessType, fetchSessions, showMessage]);
+  }, [newSessionTitle, newSessionType, newSessionDescription, newSessionAccessType, fetchSessions, fetchMyCreatedSessions, showMessage]);
 
   // ── Chat
   const sendChatMessage = useCallback(() => {
@@ -1678,7 +1776,72 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
   const isCreatorPatient = selectedSession?.creator?.userType === 'patient' || selectedSession?.createdByPatient === true;
 
   // ══════════════════════════════════════════════════════════════════════════
-  // RENDU MODE SALLE (version simplifiée)
+  // MODAL CODE RÉGÉNÉRÉ
+  // ══════════════════════════════════════════════════════════════════════════
+  const RegeneratedCodeModal = () => {
+    if (!showRegenerateModal || !newGeneratedCode) return null;
+    
+    return (
+      <div style={{
+        position: 'fixed', inset: 0, background: 'rgba(0,0,0,.85)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000
+      }}>
+        <div style={{
+          background: '#1F2937', borderRadius: 20, padding: '2rem',
+          maxWidth: 400, width: '90%', textAlign: 'center',
+          border: '1px solid #10B981', boxShadow: '0 30px 70px rgba(0,0,0,.6)'
+        }}>
+          <div style={{ fontSize: '3rem', marginBottom: '.75rem' }}>🔑</div>
+          <h3 style={{ color: 'white', fontSize: '1.3rem', margin: '0 0 .5rem' }}>
+            Nouveau code généré
+          </h3>
+          <p style={{ color: '#9CA3AF', fontSize: '.85rem', marginBottom: '1.5rem' }}>
+            Le code précédent n'est plus valide. Partagez ce nouveau code.
+          </p>
+          <div style={{
+            background: '#111827', borderRadius: 14, padding: '1.5rem',
+            marginBottom: '1.5rem', border: '2px dashed #10B981'
+          }}>
+            <div style={{
+              fontSize: '2.5rem', fontWeight: 900, letterSpacing: '.5em',
+              color: '#10B981', fontFamily: 'monospace', textIndent: '.5em'
+            }}>
+              {newGeneratedCode}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '.75rem', justifyContent: 'center' }}>
+            <button
+              onClick={() => navigator.clipboard.writeText(newGeneratedCode)}
+              style={{
+                background: 'rgba(16,185,129,.15)', color: '#10B981',
+                border: '1px solid #10B981', borderRadius: 10,
+                padding: '.65rem 1.2rem', cursor: 'pointer'
+              }}
+            >
+              📋 Copier
+            </button>
+            <button
+              onClick={() => {
+                setShowRegenerateModal(false);
+                setNewGeneratedCode(null);
+                setSelectedSessionForRegen(null);
+              }}
+              style={{
+                background: 'linear-gradient(135deg,#3B82F6,#1D4ED8)',
+                color: 'white', border: 'none', borderRadius: 10,
+                padding: '.65rem 1.4rem', cursor: 'pointer'
+              }}
+            >
+              Fermer
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // RENDU MODE SALLE
   // ══════════════════════════════════════════════════════════════════════════
   if (isInRoom && selectedSession) {
     return (
@@ -1697,7 +1860,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
       >
         <style>{globalStyles}</style>
 
-        {/* EN-TÊTE */}
+        {/* ── EN-TÊTE ── */}
         <div style={{
           background: 'linear-gradient(135deg,rgba(59,130,246,.9),rgba(37,99,235,.9))',
           padding: isFullscreen ? '.75rem 1.25rem' : '1rem 1.5rem',
@@ -1727,11 +1890,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                 <span style={{ background:'#10B981',borderRadius:10,padding:'0 8px',fontSize:'.7rem',fontWeight:700 }}>
                   🔴 EN DIRECT
                 </span>
-                {selectedSession?.isPaused && (
-                  <span style={{ background:'#F59E0B',borderRadius:10,padding:'0 8px',fontSize:'.7rem',fontWeight:700 }}>
-                    ⏸️ EN PAUSE
-                  </span>
-                )}
                 {doctorsInRoom.size > 1 && (
                   <span style={{ background:'#8B5CF6',borderRadius:10,padding:'0 8px',fontSize:'.7rem',fontWeight:700 }}>
                     👨‍⚕️ {doctorsInRoom.size} médecins présents
@@ -1797,57 +1955,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </div>
 
           <div style={{ display: 'flex', gap: '.5rem', flexShrink: 0 }}>
-            {(userRole === 'host' || currentUserType === 'admin' || (rightsTransferred && effectiveAdminId === currentUserId)) && (
-              <button 
-                onClick={() => setShowMuteConfig(!showMuteConfig)} 
-                className="btn-tertiary"
-                style={{ padding: '.5rem .75rem', fontSize: '.75rem', position: 'relative' }}
-                title="Configurer la politique de coupure des micros"
-              >
-                <i className="fas fa-sliders-h"></i>
-                {!isMobile && <span style={{ marginLeft: 4 }}>Config mute</span>}
-              </button>
-            )}
-
-            {debug && (
-              <button 
-                onClick={() => setShowMuteLogs(!showMuteLogs)} 
-                className="btn-tertiary"
-                style={{ 
-                  padding: '.5rem .75rem', 
-                  fontSize: '.75rem',
-                  background: showMuteLogs ? 'rgba(59,130,246,.4)' : 'rgba(255,255,255,.1)',
-                  position: 'relative'
-                }}
-                title="Logs de débogage - Couper tous"
-              >
-                <i className="fas fa-list-alt"></i>
-                {!isMobile && <span style={{ marginLeft: 4 }}>Logs Mute</span>}
-                {muteLogs.length > 0 && (
-                  <span style={{
-                    position: 'absolute',
-                    top: '-5px',
-                    right: '-5px',
-                    background: '#EF4444',
-                    borderRadius: '10px',
-                    padding: '0 4px',
-                    fontSize: '9px',
-                    fontWeight: 'bold'
-                  }}>
-                    {muteLogs.length}
-                  </span>
-                )}
-              </button>
-            )}
-
-            {userRole === 'host' && waitingRoomUsers.length > 0 && (
-              <button onClick={() => setShowWaitingRoomModal(true)} className="btn-warning"
-                style={{ padding: '.5rem .75rem', fontSize: '.75rem', animation: 'pulse 1s infinite' }}>
-                <i className="fas fa-user-clock"></i>
-                {!isMobile && ` (${waitingRoomUsers.length})`}
-              </button>
-            )}
-
             <button onClick={toggleFullscreen} className="btn-tertiary"
               style={{ padding: '.5rem .75rem', fontSize: '.75rem' }}>
               <i className={`fas fa-${isFullscreen ? 'compress' : 'expand'}`}></i>
@@ -1873,145 +1980,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           </div>
         </div>
 
-        {/* Modal de configuration mute */}
-        {showMuteConfig && (userRole === 'host' || currentUserType === 'admin' || (rightsTransferred && effectiveAdminId === currentUserId)) && (
-          <div style={{
-            position: 'fixed', top: '80px', right: '20px', zIndex: 10000,
-            background: '#1E293B', borderRadius: '12px', padding: '1rem',
-            border: '1px solid rgba(59,130,246,0.3)', minWidth: '250px',
-            boxShadow: '0 10px 40px rgba(0,0,0,0.3)'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h4 style={{ color: 'white', margin: 0, fontSize: '0.9rem' }}>
-                <i className="fas fa-microphone-slash" style={{ marginRight: '8px' }} />
-                Politique de coupure
-              </h4>
-              <button onClick={() => setShowMuteConfig(false)} style={{ background: 'none', border: 'none', color: '#9CA3AF', cursor: 'pointer' }}>
-                <i className="fas fa-times"></i>
-              </button>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#E5E7EB', fontSize: '0.8rem' }}>
-                <input type="checkbox" checked={mutePolicy.MUTE_PATIENTS} onChange={e => setMutePolicy(prev => ({ ...prev, MUTE_PATIENTS: e.target.checked }))} />
-                Couper les patients
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#E5E7EB', fontSize: '0.8rem' }}>
-                <input type="checkbox" checked={mutePolicy.MUTE_SECONDARY_DOCTORS} onChange={e => setMutePolicy(prev => ({ ...prev, MUTE_SECONDARY_DOCTORS: e.target.checked }))} />
-                Couper les autres médecins
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#E5E7EB', fontSize: '0.8rem' }}>
-                <input type="checkbox" checked={mutePolicy.KEEP_CREATOR_UNMUTED} onChange={e => setMutePolicy(prev => ({ ...prev, KEEP_CREATOR_UNMUTED: e.target.checked }))} />
-                Protéger le créateur
-              </label>
-            </div>
-          </div>
-        )}
-
-        {/* Panneau de logs Mute */}
-        {showMuteLogs && (
-          <div style={{
-            position: 'fixed',
-            bottom: '100px',
-            right: '20px',
-            width: '450px',
-            maxWidth: 'calc(100vw - 40px)',
-            maxHeight: '350px',
-            background: '#1E293B',
-            borderRadius: '12px',
-            border: '1px solid #3B82F6',
-            zIndex: 10000,
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-            boxShadow: '0 10px 40px rgba(0,0,0,0.5)'
-          }}>
-            <div style={{
-              padding: '10px 12px',
-              background: '#0F172A',
-              borderBottom: '1px solid #334155',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <i className="fas fa-microphone-slash" style={{ color: '#F59E0B', fontSize: '12px' }} />
-                <span style={{ color: 'white', fontWeight: 'bold', fontSize: '13px' }}>Logs - Couper tous</span>
-                <span style={{ color: '#64748B', fontSize: '10px' }}>{muteLogs.length} logs</span>
-              </div>
-              <button onClick={() => setShowMuteLogs(false)} style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer' }}>
-                <i className="fas fa-times" />
-              </button>
-            </div>
-            
-            <div style={{ flex: 1, overflowY: 'auto', padding: '8px', fontSize: '11px', fontFamily: 'monospace' }}>
-              {muteLogs.length === 0 ? (
-                <div style={{ textAlign: 'center', color: '#64748B', padding: '20px' }}>
-                  Cliquez sur "Couper tous" pour voir les logs
-                </div>
-              ) : (
-                muteLogs.map(log => {
-                  const levelColors = {
-                    info: '#3B82F6',
-                    warning: '#F59E0B',
-                    error: '#EF4444',
-                    success: '#10B981',
-                    debug: '#8B5CF6'
-                  };
-                  return (
-                    <div key={log.id} style={{
-                      marginBottom: '6px',
-                      padding: '6px 8px',
-                      background: '#0F172A',
-                      borderRadius: '6px',
-                      borderLeft: `3px solid ${levelColors[log.level] || '#64748B'}`
-                    }}>
-                      <div style={{ display: 'flex', gap: '8px', marginBottom: '4px' }}>
-                        <span style={{ color: '#64748B', fontSize: '9px' }}>{log.time}</span>
-                        <span style={{ color: levelColors[log.level], fontWeight: 'bold', fontSize: '9px' }}>{log.level.toUpperCase()}</span>
-                      </div>
-                      <div style={{ color: '#E2E8F0', fontSize: '10px', wordBreak: 'break-word' }}>{log.message}</div>
-                      {log.data && (
-                        <pre style={{
-                          margin: '4px 0 0 0',
-                          padding: '4px',
-                          background: '#000',
-                          borderRadius: '4px',
-                          color: '#A78BFA',
-                          fontSize: '8px',
-                          overflow: 'auto',
-                          maxHeight: '80px'
-                        }}>
-                          {JSON.stringify(log.data, null, 2)}
-                        </pre>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-            
-            <div style={{ padding: '8px', borderTop: '1px solid #334155', display: 'flex', gap: '8px' }}>
-              <button 
-                onClick={() => {
-                  const logsText = muteLogs.map(l => `[${l.time}] [${l.level.toUpperCase()}] ${l.message}`).join('\n');
-                  navigator.clipboard.writeText(logsText);
-                  showMessage('Logs copiés !', 'success');
-                }}
-                style={{ flex: 1, background: '#3B82F6', border: 'none', borderRadius: '6px', padding: '6px', color: 'white', cursor: 'pointer', fontSize: '11px' }}
-              >
-                <i className="fas fa-copy" /> Copier
-              </button>
-              <button 
-                onClick={() => setMuteLogs([])}
-                style={{ flex: 1, background: '#334155', border: 'none', borderRadius: '6px', padding: '6px', color: 'white', cursor: 'pointer', fontSize: '11px' }}
-              >
-                <i className="fas fa-trash" /> Effacer
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ZONE PRINCIPALE : vidéos + chat */}
+        {/* ── ZONE PRINCIPALE : vidéos + chat ── */}
         <div style={{
           flex: 1,
           minHeight: 0,
@@ -2137,7 +2106,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
           )}
         </div>
 
-        {/* CONTRÔLES BAS DE PAGE */}
+        {/* ── CONTRÔLES BAS DE PAGE ── */}
         <SessionControls
           isAudioEnabled={livekit.isAudioEnabled}
           isVideoEnabled={livekit.isVideoEnabled}
@@ -2219,10 +2188,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
         }
       } catch (err) {
         const c = err.response?.data?.code;
-        if (c === 'WRONG_CODE') setCodeError('Code incorrect. Réessayez.');
-        else if (c === 'LINK_CODE_EXPIRED') setCodeError('Code expiré (30min). Contactez l\'organisateur.');
-        else if (c === 'SESSION_LOCKED') setCodeError('Salle verrouillée.');
-        else setCodeError('Erreur serveur.');
+        if (c === 'LINK_CODE_EXPIRED') {
+          setCodeError('Le code a expiré après 30 minutes d\'inactivité.');
+        } else {
+          setCodeError(c === 'WRONG_CODE' ? 'Code incorrect. Réessayez.' : c === 'SESSION_LOCKED' ? 'Salle verrouillée.' : 'Erreur serveur.');
+        }
       } finally { setIsVerifyingCode(false); }
     };
     return (
@@ -2287,11 +2257,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               style={{ background:'white',border:'1.5px solid #E5E7EB',borderRadius:10,padding:'.65rem 1rem',cursor:'pointer',fontWeight:600,fontSize:'.875rem',color:'#374151' }}>
               <i className="fas fa-sync-alt"></i> Actualiser
             </button>
-            {/* ✅ NOUVEAU : Bouton "Mes sessions" pour récupérer les codes perdus */}
-            <button onClick={fetchMyCreatedSessions}
-              style={{ background:'white',border:'1.5px solid #E5E7EB',borderRadius:10,padding:'.65rem 1rem',cursor:'pointer',fontWeight:600,fontSize:'.875rem',color:'#374151' }}>
-              <i className="fas fa-key"></i> Mes sessions
-            </button>
             <button className="comm-btn-create" onClick={() => setShowCreateModal(true)}>
               <i className="fas fa-plus-circle"></i>
               {userRole === 'host' ? 'Nouvelle consultation' : 'Créer une session'}
@@ -2304,7 +2269,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
             {sessions.map(session => {
               const isFull  = session.currentParticipants >= session.maxParticipants;
               const isEnded = session.status === 'ended';
-              const isPaused = session.isPaused || session.status === 'paused';
               const canJoin = !isFull && !isEnded;
               const t       = session.sessionType || 'group';
               const typeIcon  = { 'one-to-one':'fa-user-md', group:'fa-users', conference:'fa-chalkboard-teacher' };
@@ -2313,9 +2277,11 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
               
               const isPatientCreator = session.creator?.userType === 'patient' || session.createdByPatient === true;
               const patientCreatorMessage = isPatientCreator ? "⏳ En attente d'un médecin - Droits auto-transférés" : null;
+              
+              const isCreator = session.creator?._id?.toString() === currentUserId;
 
               return (
-                <div key={session.id || session._id || session.sessionId} className={`comm-card ${isPaused ? 'comm-card-paused' : ''}`}>
+                <div key={session.id || session._id || session.sessionId} className="comm-card">
                   <div style={{ display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:'1rem' }}>
                     <div style={{ display:'flex',alignItems:'center',gap:'.75rem' }}>
                       <div style={{ width:44,height:44,borderRadius:12,background:`linear-gradient(135deg,${typeColor[t]}22,${typeColor[t]}44)`,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0 }}>
@@ -2333,10 +2299,10 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                     </div>
                     <span style={{
                       padding:'.25rem .65rem',borderRadius:20,fontSize:'.7rem',fontWeight:700,
-                      background:isEnded?'#F3F4F6':isPaused?'#FEF3C7':session.status==='active'?'#D1FAE5':'#FEF3C7',
-                      color:isEnded?'#9CA3AF':isPaused?'#92400E':session.status==='active'?'#065F46':'#92400E',
+                      background:isEnded?'#F3F4F6':session.status==='active'?'#D1FAE5':session.status==='paused'?'#FEF3C7':'#FEF3C7',
+                      color:isEnded?'#9CA3AF':session.status==='active'?'#065F46':session.status==='paused'?'#92400E':'#92400E',
                     }}>
-                      {isEnded?'Terminée':isPaused?'⏸️ En pause':session.status==='active'?'🟢 En cours':'⏳ En attente'}
+                      {isEnded?'Terminée':session.status==='active'?'🟢 En cours':session.status==='paused'?'⏸️ En pause':'⏳ En attente'}
                     </span>
                   </div>
 
@@ -2354,21 +2320,99 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                     </span>
                   </div>
 
-                  {isPaused && (
+                  {/* ✅ Session en pause - badge et bouton réactivation */}
+                  {session.isPaused && (
                     <div style={{
-                      background:'rgba(245,158,11,.1)',
+                      background:'rgba(245,158,11,.15)',
                       borderLeft:'3px solid #F59E0B',
                       padding:'0.5rem',
                       borderRadius:'8px',
                       fontSize:'.7rem',
                       color:'#F59E0B',
-                      marginBottom:'1rem'
+                      marginBottom:'0.75rem',
+                      display:'flex',
+                      alignItems:'center',
+                      justifyContent:'space-between'
                     }}>
-                      <i className="fas fa-hourglass-half"></i> Session en pause - expirera dans 1 heure si personne ne rejoint
+                      <span>
+                        <i className="fas fa-pause-circle"></i> Session en pause
+                      </span>
+                      {isCreator && (
+                        <button
+                          onClick={() => resumeSession(session)}
+                          style={{
+                            background: 'none',
+                            border: '1px solid #F59E0B',
+                            borderRadius: '6px',
+                            padding: '0.2rem 0.5rem',
+                            color: '#F59E0B',
+                            cursor: 'pointer',
+                            fontSize: '.65rem'
+                          }}
+                        >
+                          <i className="fas fa-play"></i> Réactiver
+                        </button>
+                      )}
                     </div>
                   )}
 
-                  {patientCreatorMessage && !isPaused && (
+                  {/* ✅ Code d'accès pour les sessions link_only du créateur */}
+                  {session.accessType === 'link_only' && isCreator && session.joinCode && (
+                    <div style={{
+                      background: 'rgba(139,92,246,.1)',
+                      borderRadius: '8px',
+                      padding: '0.5rem',
+                      marginBottom: '0.75rem',
+                      textAlign: 'center'
+                    }}>
+                      <span style={{ fontSize: '.7rem', color: '#8B5CF6' }}>
+                        <i className="fas fa-key"></i> Code: 
+                        <strong style={{ fontSize: '1rem', marginLeft: '0.5rem', letterSpacing: '2px' }}>
+                          {session.joinCode}
+                        </strong>
+                      </span>
+                      <button
+                        onClick={() => navigator.clipboard.writeText(session.joinCode)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#8B5CF6',
+                          cursor: 'pointer',
+                          marginLeft: '0.5rem',
+                          fontSize: '.7rem'
+                        }}
+                      >
+                        <i className="fas fa-copy"></i>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* ✅ Bouton régénération code pour link_only */}
+                  {session.accessType === 'link_only' && isCreator && session.status !== 'ended' && (
+                    <div style={{ marginTop: '0.5rem', marginBottom: '0.75rem' }}>
+                      <button
+                        onClick={() => {
+                          setSelectedSessionForRegen(session);
+                          regenerateCode(session);
+                          setShowRegenerateModal(true);
+                        }}
+                        style={{
+                          background: 'none',
+                          border: '1px solid #8B5CF6',
+                          borderRadius: '6px',
+                          padding: '0.3rem 0.6rem',
+                          color: '#8B5CF6',
+                          cursor: 'pointer',
+                          fontSize: '.7rem',
+                          width: '100%'
+                        }}
+                      >
+                        <i className="fas fa-sync-alt"></i> Régénérer le code
+                      </button>
+                    </div>
+                  )}
+
+                  {patientCreatorMessage && (
                     <div style={{
                       background:'rgba(245,158,11,.1)',
                       borderLeft:'3px solid #F59E0B',
@@ -2444,13 +2488,7 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
       <CreatorCodeModal />
       <JoinCodeModal />
-      <MySessionsModal 
-        sessions={myCreatedSessions}
-        onClose={() => setShowMySessionsModal(false)}
-        onJoin={joinRoom}
-        onRegenerateCode={regenerateCode}
-        onCopyCode={copyCode}
-      />
+      <RegeneratedCodeModal />
 
       {showCreateModal && (
         <div className="comm-modal-overlay"
@@ -2514,7 +2552,6 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
                   <div className="comm-info-box comm-info-link">
                     <i className="fas fa-info-circle" style={{ marginTop:'.1rem',flexShrink:0 }}></i>
                     Un lien de partage sera généré. Seules les personnes avec ce lien pourront rejoindre.
-                    <strong style={{ display:'block', marginTop:'0.25rem' }}>⚠️ Le code expirera après 30 minutes d'inactivité.</strong>
                   </div>
                 )}
                 {newSessionAccessType === 'private' && (

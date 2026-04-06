@@ -521,10 +521,11 @@ const globalStyles = `
 `;
 
 // ════════════════════════════════════════════════════════════════════════════
-// MODAL "MES SESSIONS CRÉÉES"
+// MODAL "MES SESSIONS CRÉÉES" (CORRIGÉ)
 // ════════════════════════════════════════════════════════════════════════════
-const MySessionsModal = ({ sessions, onClose, onJoin, onRegenerateCode, onCopyCode }) => {
-  if (!sessions.length) return null;
+const MySessionsModal = ({ isOpen, sessions, onClose, onJoin, onRegenerateCode, onCopyCode }) => {
+  if (!isOpen) return null;
+  if (!sessions || !sessions.length) return null;
 
   return (
     <div className="comm-modal-overlay" onClick={e => { if(e.target === e.currentTarget) onClose(); }}>
@@ -2482,13 +2483,18 @@ const CommunicationRoom = ({ user, onEnterRoom, onLeaveRoom }) => {
 
       <CreatorCodeModal />
       <JoinCodeModal />
-      <MySessionsModal 
-        sessions={myCreatedSessions}
-        onClose={() => setShowMySessionsModal(false)}
-        onJoin={joinRoom}
-        onRegenerateCode={regenerateCode}
-        onCopyCode={copyCode}
-      />
+      
+      {/* CORRECTION : Le modal "Mes sessions" est maintenant conditionné par showMySessionsModal */}
+      {showMySessionsModal && (
+        <MySessionsModal 
+          isOpen={showMySessionsModal}
+          sessions={myCreatedSessions}
+          onClose={() => setShowMySessionsModal(false)}
+          onJoin={joinRoom}
+          onRegenerateCode={regenerateCode}
+          onCopyCode={copyCode}
+        />
+      )}
 
       {showCreateModal && (
         <div className="comm-modal-overlay"

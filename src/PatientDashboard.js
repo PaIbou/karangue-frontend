@@ -895,7 +895,7 @@ const PatientDashboard = () => {
   // Rendu des rendez-vous
   const renderAppointmentList = useCallback((appointmentsList, title) => (
     <>
-      <h3 style={{ color: '#38d6c7', marginBottom: '1rem' }}>{title} ({appointmentsList.length})</h3>
+      <h3 style={{ color: '#3B82F6', marginBottom: '1rem' }}>{title} ({appointmentsList.length})</h3>
       <div className="appointments-list">
         {appointmentsList.length === 0 ? (
           <p style={{ color: '#6B7280', padding: '1rem', textAlign: 'center' }}>
@@ -983,33 +983,33 @@ const PatientDashboard = () => {
         {/* Statistiques rapides */}
         <div className="stats-grid">
           <div className="stat-card">
-            <div style={{ color: '#4fa8e8', fontSize: '1.5rem' }}><i className="fas fa-calendar-check"></i></div>
+            <div style={{ color: '#3B82F6', fontSize: '1.5rem' }}><i className="fas fa-calendar-check"></i></div>
             <div>
-              <p style={{ color: '#90aac8', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous à venir</p>
-              <h3 style={{ color: '#e8f0fe' }}>{futureAppointments.length}</h3>
+              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous à venir</p>
+              <h3 style={{ color: '#1E293B' }}>{futureAppointments.length}</h3>
             </div>
           </div>
           <div className="stat-card">
-            <div style={{ color: '#48bb78', fontSize: '1.5rem' }}><i className="fas fa-history"></i></div>
+            <div style={{ color: '#10B981', fontSize: '1.5rem' }}><i className="fas fa-history"></i></div>
             <div>
-              <p style={{ color: '#90aac8', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous terminés</p>
-              <h3 style={{ color: '#e8f0fe' }}>{pastAppointments.length}</h3>
+              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous terminés</p>
+              <h3 style={{ color: '#1E293B' }}>{pastAppointments.length}</h3>
             </div>
           </div>
           <div className="stat-card">
-            <div style={{ color: '#f59e42', fontSize: '1.5rem' }}><i className="fas fa-user-md"></i></div>
+            <div style={{ color: '#F59E0B', fontSize: '1.5rem' }}><i className="fas fa-user-md"></i></div>
             <div>
-              <p style={{ color: '#90aac8', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Prochain rendez-vous</p>
-              <h3 style={{ color: '#e8f0fe' }}>
+              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Prochain rendez-vous</p>
+              <h3 style={{ color: '#1E293B' }}>
                 {nextAppointment ? formatDate(nextAppointment.date).split(' à ')[0] : 'Aucun'}
               </h3>
             </div>
           </div>
           <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('documents')}>
-            <div style={{ color: '#7c7df8', fontSize: '1.5rem' }}><i className="fas fa-folder-open"></i></div>
+            <div style={{ color: '#8B5CF6', fontSize: '1.5rem' }}><i className="fas fa-folder-open"></i></div>
             <div>
-              <p style={{ color: '#90aac8', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Documents</p>
-              <h3 style={{ color: '#e8f0fe' }}>
+              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Documents</p>
+              <h3 style={{ color: '#1E293B' }}>
                 <i className="fas fa-external-link-alt" style={{ fontSize: '0.8rem', marginRight: '0.25rem' }}></i>
                 Voir
               </h3>
@@ -1020,13 +1020,13 @@ const PatientDashboard = () => {
         {/* Prochain rendez-vous détaillé */}
         {nextAppointment && (
           <div className="tab-content" style={{ marginBottom: '2rem' }}>
-            <h3 style={{ color: '#38d6c7', marginBottom: '1rem' }}>Prochain Rendez-vous</h3>
-            <div className="appointment-card" style={{ border: '1px solid rgba(56, 214, 199, 0.4)', backgroundColor: 'rgba(56, 214, 199, 0.06)' }}>
+            <h3 style={{ color: '#3B82F6', marginBottom: '1rem' }}>Prochain Rendez-vous</h3>
+            <div className="appointment-card" style={{ border: '2px solid #3B82F6', backgroundColor: '#EBF4FF' }}>
               <div className="appointment-info">
-                <h4 style={{ color: '#e8f0fe', fontWeight: '700', marginBottom: '0.5rem' }}>
+                <h4 style={{ color: '#1E293B', fontWeight: '700', marginBottom: '0.5rem' }}>
                   Consultation avec Dr. {nextAppointment.doctor?.firstname} {nextAppointment.doctor?.lastname}
                 </h4>
-                <p style={{ color: '#38d6c7', fontSize: '1rem', fontWeight: '600' }}>
+                <p style={{ color: '#3B82F6', fontSize: '1rem', fontWeight: '600' }}>
                   <i className="fas fa-calendar-day" style={{ marginRight: '0.5rem' }}></i>
                   {formatDate(nextAppointment.date)}
                 </p>
@@ -1303,7 +1303,7 @@ const PatientDashboard = () => {
     return (
       <div style={{ 
         minHeight: '100vh', 
-        backgroundColor: '#0b1628', 
+        backgroundColor: '#F9FAFB', 
         display: 'flex', 
         alignItems: 'center', 
         justifyContent: 'center',
@@ -1315,11 +1315,11 @@ const PatientDashboard = () => {
             borderRadius: '50%',
             height: '48px',
             width: '48px',
-            border: '3px solid #38d6c7',
+            border: '3px solid #3B82F6',
             borderTopColor: 'transparent',
             margin: '0 auto'
           }}></div>
-          <p style={{ marginTop: '1rem', color: '#90aac8' }}>
+          <p style={{ marginTop: '1rem', color: '#6B7280' }}>
             Chargement de votre tableau de bord...
           </p>
         </div>
@@ -1331,81 +1331,17 @@ const PatientDashboard = () => {
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
         @import url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css');
-
-        :root {
-          --bg-primary: #0b1628;
-          --bg-secondary: #0f1f3a;
-          --bg-card: #142040;
-          --bg-card-hover: #1a2d55;
-          --border-color: rgba(99, 179, 237, 0.12);
-          --border-hover: rgba(99, 179, 237, 0.35);
-          --accent-teal: #38d6c7;
-          --accent-blue: #4fa8e8;
-          --accent-indigo: #7c7df8;
-          --accent-amber: #f59e42;
-          --accent-red: #f56565;
-          --accent-green: #48bb78;
-          --text-primary: #e8f0fe;
-          --text-secondary: #90aac8;
-          --text-muted: #4d6989;
-        }
-
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-        @keyframes fadeSlideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes pulseGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(56, 214, 199, 0.0); } 50% { box-shadow: 0 0 18px 2px rgba(56, 214, 199, 0.18); } }
+        .dashboard-container { min-height: 100vh; background-color: #F9FAFB; font-family: 'Inter', sans-serif; }
+        .dashboard-header { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white; padding: 1rem 0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
 
-        * { box-sizing: border-box; }
-
-        .dashboard-container {
-          min-height: 100vh;
-          background-color: var(--bg-primary);
-          font-family: 'Inter', sans-serif;
-          color: var(--text-primary);
-        }
-
-        /* ─── HEADER ─── */
-        .dashboard-header {
-          background: var(--bg-secondary);
-          border-bottom: 1px solid var(--border-color);
-          color: var(--text-primary);
-          padding: 0.85rem 0;
-          position: sticky;
-          top: 0;
-          z-index: 100;
-          backdrop-filter: blur(12px);
-        }
-        .header-content { max-width: 1280px; margin: 0 auto; padding: 0 1.5rem; display: flex; justify-content: space-between; align-items: center; }
-        .logo {
-          display: flex; align-items: center; gap: 0.6rem;
-          font-family: 'Space Grotesk', sans-serif;
-          font-size: 1.25rem; font-weight: 700;
-          color: var(--accent-teal);
-          letter-spacing: 0.02em;
-        }
-        .logo i { color: var(--accent-teal); font-size: 1.1rem; }
-        .user-menu { display: flex; align-items: center; gap: 1rem; }
-        .avatar {
-          width: 38px; height: 38px; border-radius: 50%;
-          background: linear-gradient(135deg, var(--accent-teal), var(--accent-blue));
-          color: #0b1628; display: flex; align-items: center;
-          justify-content: center; font-weight: 700; font-size: 0.8rem;
-        }
-        .logout-btn {
-          background: rgba(56, 214, 199, 0.08);
-          border: 1px solid rgba(56, 214, 199, 0.25);
-          color: var(--accent-teal); padding: 0.45rem 1rem;
-          border-radius: 8px; cursor: pointer; transition: all 0.25s ease;
-          font-size: 0.875rem; font-weight: 500;
-        }
-        .logout-btn:hover { background: rgba(56, 214, 199, 0.18); border-color: var(--accent-teal); }
-
-        /* ─── APPEL / CONFERENCE HIDE ─── */
+        /* ── Masquer header + tabs pendant l'appel vidéo sur mobile ── */
         @media (max-width: 768px) {
           .call-active .dashboard-header   { display: none !important; }
           .call-active .tab-navigation     { display: none !important; }
           .call-active .dashboard-main     { padding: 0 !important; margin: 0 !important; }
+          
           .conference-active .dashboard-header { display: none !important; }
           .conference-active .tab-navigation { display: none !important; }
           .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
@@ -1413,169 +1349,85 @@ const PatientDashboard = () => {
           .conference-active .tab-content { padding: 0 !important; margin: 0 !important; flex: 1 !important; min-height: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
           .conference-active .tab-content > div { flex: 1 !important; min-height: 0 !important; height: 100% !important; }
         }
+        
+        /* Version desktop aussi */
         .conference-active .dashboard-header { display: none !important; }
         .conference-active .tab-navigation { display: none !important; }
         .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
         .conference-active .dashboard-main > div:first-child { flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
         .conference-active .tab-content { padding: 0 !important; margin: 0 !important; flex: 1 !important; min-height: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
         .conference-active .tab-content > div { flex: 1 !important; min-height: 0 !important; height: 100% !important; }
-
-        /* ─── MAIN ─── */
-        .dashboard-main { max-width: 1280px; margin: 0 auto; padding: 2rem 1.5rem; }
+        
+        .header-content { max-width: 1200px; margin: 0 auto; padding: 0 1rem; display: flex; justify-content: space-between; align-items: center; }
+        .logo { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; font-weight: 700; }
+        .user-menu { display: flex; align-items: center; gap: 1rem; }
+        .avatar { width: 40px; height: 40px; border-radius: 50%; background-color: white; color: #3B82F6; display: flex; align-items: center; justify-content: center; font-weight: 600; } 
+        .logout-btn { background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.3); color: white; padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; transition: all 0.3s ease; } 
+        .logout-btn:hover { background: rgba(255, 255, 255, 0.3); }
+        
+        .dashboard-main { max-width: 1200px; margin: 0 auto; padding: 2rem 1rem; }
         .dashboard-main.teleconsult-mobile { padding: 0 !important; }
-
-        /* ─── WELCOME BANNER ─── */
-        .welcome-section {
-          background: linear-gradient(135deg, rgba(79, 168, 232, 0.12) 0%, rgba(56, 214, 199, 0.08) 100%);
-          border: 1px solid var(--border-color);
-          padding: 2rem 2.5rem;
-          border-radius: 16px;
-          margin-bottom: 2rem;
-          animation: fadeSlideIn 0.4s ease;
-        }
-        .welcome-section h2 { color: var(--text-primary); font-family: 'Space Grotesk', sans-serif; font-size: 1.5rem; margin-bottom: 0.4rem; }
-        .welcome-section p { color: var(--text-secondary); margin: 0; }
-
-        /* ─── STATS CARDS ─── */
-        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.25rem; margin-bottom: 2rem; }
-        .stat-card {
-          background: var(--bg-card);
-          border: 1px solid var(--border-color);
-          padding: 1.4rem 1.5rem;
-          border-radius: 14px;
-          display: flex; align-items: center; gap: 1rem;
-          transition: all 0.25s ease;
-          animation: fadeSlideIn 0.4s ease;
-        }
-        .stat-card:hover { transform: translateY(-3px); border-color: var(--border-hover); background: var(--bg-card-hover); animation: pulseGlow 2s ease infinite; }
-        .stat-card h3 { color: var(--text-primary); font-size: 1.5rem; font-family: 'Space Grotesk', sans-serif; margin: 0; }
-        .stat-card p { color: var(--text-secondary); font-size: 0.8rem; margin: 0 0 0.2rem; }
-
-        /* ─── TAB NAVIGATION ─── */
-        .tab-navigation {
-          display: flex; gap: 0.25rem; margin-bottom: 2rem;
-          border-bottom: 1px solid var(--border-color);
-          overflow-x: auto; padding-bottom: 0;
-          scrollbar-width: none;
-        }
-        .tab-navigation::-webkit-scrollbar { display: none; }
-        .tab-button {
-          flex-shrink: 0; padding: 0.85rem 1.25rem;
-          background: none; border: none; cursor: pointer;
-          font-weight: 500; font-size: 0.85rem;
-          color: var(--text-muted);
-          border-bottom: 2px solid transparent;
-          transition: all 0.2s ease;
-          display: flex; align-items: center; gap: 0.45rem;
-          white-space: nowrap;
-        }
-        .tab-button:hover { color: var(--text-secondary); background: rgba(255,255,255,0.03); }
-        .tab-button.active { color: var(--accent-teal); border-bottom-color: var(--accent-teal); }
-
-        /* ─── TAB CONTENT CARD ─── */
-        .tab-content {
-          background: var(--bg-card);
-          border: 1px solid var(--border-color);
-          border-radius: 14px;
-          padding: 2rem;
-          animation: fadeSlideIn 0.3s ease;
-        }
-        .tab-content h3 { color: var(--accent-teal) !important; border-bottom-color: rgba(56, 214, 199, 0.18) !important; }
-        .tab-content h4 { color: var(--text-primary) !important; }
-        .tab-content label { color: var(--text-secondary) !important; }
-        .tab-content input, .tab-content textarea, .tab-content select {
-          background: var(--bg-secondary) !important;
-          border-color: var(--border-color) !important;
-          color: var(--text-primary) !important;
-        }
-        .tab-content input::placeholder, .tab-content textarea::placeholder { color: var(--text-muted) !important; }
-        .tab-content input:focus, .tab-content textarea:focus, .tab-content select:focus {
-          outline: none !important;
-          border-color: var(--accent-teal) !important;
-          box-shadow: 0 0 0 3px rgba(56, 214, 199, 0.12) !important;
-        }
-        .tab-content select option { background: var(--bg-secondary); color: var(--text-primary); }
-
-        /* ─── SEARCH CONTAINER ─── */
-        .search-container {
-          background: var(--bg-card);
-          border: 1px solid var(--border-color);
-          border-radius: 14px; padding: 2rem;
-          margin-bottom: 2rem;
-          animation: fadeSlideIn 0.3s ease;
-        }
-        .search-container h3 { color: var(--accent-teal) !important; }
-        .search-steps { display: flex; justify-content: space-between; margin-bottom: 2rem; position: relative; padding: 0 1rem; }
-        .search-steps::before { content: ''; position: absolute; top: 20px; left: 1rem; right: 1rem; height: 2px; background: var(--border-color); z-index: 1; }
-        .step { display: flex; flex-direction: column; align-items: center; position: relative; z-index: 2; }
-        .step-number { width: 40px; height: 40px; border-radius: 50%; background: var(--bg-secondary); color: var(--text-muted); border: 1px solid var(--border-color); display: flex; align-items: center; justify-content: center; font-weight: 600; margin-bottom: 0.5rem; transition: all 0.2s ease; }
-        .step.active .step-number { background: var(--accent-teal); color: #0b1628; border-color: var(--accent-teal); }
-        .step-label { font-size: 0.8rem; color: var(--text-muted); }
-        .step.active .step-label { color: var(--accent-teal); font-weight: 600; }
+        
+        .welcome-section { background: linear-gradient(135deg, #EBF4FF 0%, #ECFDF5 100%); padding: 2rem; border-radius: 12px; margin-bottom: 2rem; text-align: center; } 
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; } 
+        .stat-card { background: white; padding: 1.5rem; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); display: flex; align-items: center; gap: 1rem; transition: transform 0.3s ease; } 
+        .stat-card:hover { transform: translateY(-2px); }
+        .tab-navigation { display: flex; gap: 0.5rem; margin-bottom: 2rem; border-bottom: 1px solid #E5E7EB; overflow-x: auto; padding-bottom: 2px; }
+        .tab-button { flex-shrink: 0; padding: 1rem 1.5rem; background: none; border: none; cursor: pointer; font-weight: 500; color: #6B7280; border-bottom: 2px solid transparent; transition: all 0.3s ease; display: flex; align-items: center; gap: 0.5rem; } 
+        .tab-button.active { color: #3B82F6; border-bottom-color: #3B82F6; } 
+        .tab-content { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); } 
+        .search-container { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); margin-bottom: 2rem; }
+        .search-steps { display: flex; justify-content: space-between; margin-bottom: 2rem; position: relative; padding: 0 1rem; } 
+        .search-steps::before { content: ''; position: absolute; top: 20px; left: 1rem; right: 1rem; height: 2px; background: #E5E7EB; z-index: 1; } 
+        .step { display: flex; flex-direction: column; align-items: center; position: relative; z-index: 2; } 
+        .step-number { width: 40px; height: 40px; border-radius: 50%; background: #E5E7EB; color: #6B7280; display: flex; align-items: center; justify-content: center; font-weight: 600; margin-bottom: 0.5rem; } 
+        .step.active .step-number { background: #3B82F6; color: white; } 
+        .step-label { font-size: 0.875rem; color: #6B7280; } 
+        .step.active .step-label { color: #3B82F6; font-weight: 600; } 
         .specialty-grid, .doctors-grid, .slots-grid { display: grid; gap: 1rem; margin-top: 1rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-        .specialty-card, .doctor-card {
-          padding: 1.25rem; border-radius: 12px;
-          border: 1px solid var(--border-color);
-          background: var(--bg-secondary);
-          color: var(--text-primary); font-weight: 600;
-          cursor: pointer; transition: all 0.2s ease; text-align: center;
-        }
-        .specialty-card:hover, .doctor-card:hover { border-color: var(--accent-teal); color: var(--accent-teal); background: rgba(56, 214, 199, 0.06); }
-        .slots-grid button:hover { background: rgba(56, 214, 199, 0.12) !important; border-color: var(--accent-teal) !important; color: var(--accent-teal) !important; }
-
-        /* ─── APPOINTMENTS ─── */
+        .specialty-card, .doctor-card { padding: 1.5rem; border-radius: 12px; border: 1px solid #E5E7EB; background-color: #F9FAFB; color: #1E293B; font-weight: 600; cursor: pointer; transition: all 0.2s ease; text-align: center; }
+        .specialty-card:hover, .doctor-card:hover { border-color: #3B82F6; background-color: #EBF4FF; color: #3B82F6; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
+        .slots-grid button:hover { background-color: #C3DAFF !important; }
         .appointments-list { display: flex; flex-direction: column; gap: 1rem; }
-        .appointment-card {
-          background: var(--bg-secondary);
-          border: 1px solid var(--border-color);
-          border-radius: 10px; padding: 1.25rem 1.5rem;
-          display: flex; justify-content: space-between; align-items: center;
-          transition: all 0.25s ease;
-        }
-        .appointment-card:hover { border-color: var(--border-hover); background: var(--bg-card-hover); }
-        .appointment-info { flex: 1; }
-        .appointment-info h4 { color: var(--text-primary) !important; }
-        .appointment-info p { color: var(--text-secondary) !important; }
 
-        /* ─── MESSAGERIE ─── */
-        .messaging-fullscreen-wrapper { height: calc(100vh - 180px); min-height: 500px; border-radius: 14px; overflow: hidden; border: 1px solid var(--border-color); }
+        /* ── Messagerie : structure Telegram ── */
+        .messaging-fullscreen-wrapper {
+          /* Desktop : hauteur fixe dans le dashboard */
+          height: calc(100vh - 180px);
+          min-height: 500px;
+          border-radius: 12px;
+          overflow: hidden;
+        }
         @media (max-width: 768px) {
-          .messaging-fullscreen-wrapper { height: calc(100vh - 160px); min-height: 400px; border-radius: 8px; overflow: hidden; }
-          .messaging-fullscreen-wrapper--active { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; height: 100% !important; width: 100% !important; z-index: 9999 !important; border-radius: 0 !important; }
+          /* Mobile liste : hauteur normale, dashboard accessible */
+          .messaging-fullscreen-wrapper {
+            height: calc(100vh - 160px);
+            min-height: 400px;
+            border-radius: 8px;
+            overflow: hidden;
+          }
+          /* Mobile conversation ouverte : plein écran comme Telegram */
+          .messaging-fullscreen-wrapper--active {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            height: 100% !important;
+            width: 100% !important;
+            z-index: 9999 !important;
+            border-radius: 0 !important;
+          }
         }
-
-        /* ─── MODAL ─── */
-        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(5, 12, 28, 0.85); display: flex; justify-content: center; align-items: center; z-index: 1000; backdrop-filter: blur(4px); }
-        .modal-content {
-          background: var(--bg-card);
-          border: 1px solid var(--border-color);
-          padding: 2.5rem; border-radius: 16px;
-          max-width: 450px; width: 90%;
-          text-align: center;
-        }
-        .modal-content h3 { color: var(--text-primary) !important; }
-        .modal-content p { color: var(--text-secondary) !important; }
-        .modal-actions { margin-top: 1.5rem; display: flex; justify-content: center; gap: 1rem; }
-        .btn-secondary { padding: 0.75rem 1.5rem; border-radius: 8px; background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--text-secondary); font-weight: 600; cursor: pointer; transition: all 0.2s; }
-        .btn-secondary:hover { border-color: var(--border-hover); color: var(--text-primary); }
-        .btn-danger { padding: 0.75rem 1.5rem; border-radius: 8px; border: none; background: var(--accent-red); color: white; font-weight: 600; cursor: pointer; transition: all 0.2s; }
-        .btn-danger:hover { background: #e53e3e; }
-        .btn-danger-outline:disabled { border-color: rgba(245, 101, 101, 0.3) !important; color: rgba(245, 101, 101, 0.3) !important; cursor: not-allowed !important; }
-
-        /* ─── FORM SECTIONS ─── */
-        .tab-content > div[style*="F9FAFB"], .tab-content > form > div[style*="F9FAFB"] { background: var(--bg-secondary) !important; border: 1px solid var(--border-color) !important; border-radius: 10px !important; }
-        .tab-content .card-section { background: var(--bg-secondary) !important; border-color: var(--border-color) !important; }
-        .tab-content .section-title { color: var(--text-primary) !important; border-bottom-color: var(--border-color) !important; }
-        .tab-content .info-label { color: var(--text-muted) !important; }
-        .tab-content .info-value { color: var(--text-primary) !important; border-bottom-color: var(--border-color) !important; }
-        .tab-content .medical-highlight { color: #fc8181 !important; }
-        .tab-content .info-textarea { background: var(--bg-primary) !important; border-color: var(--border-color) !important; color: var(--text-secondary) !important; }
-
-        /* ─── SCROLLBAR GLOBAL ─── */
-        ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-track { background: var(--bg-primary); }
-        ::-webkit-scrollbar-thumb { background: var(--bg-card-hover); border-radius: 4px; }
-        ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+        .appointment-card { background: white; border: 1px solid #E5E7EB; border-radius: 8px; padding: 1.5rem; display: flex; justify-content: space-between; align-items: center; transition: all 0.3s ease; } 
+        .appointment-card:hover { box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
+        .appointment-info { flex: 1; }
+        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.6); display: flex; justify-content: center; align-items: center; z-index: 1000; } 
+        .modal-content { background: white; padding: 2rem; border-radius: 12px; max-width: 450px; width: 90%; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); text-align: center; } 
+        .modal-actions { margin-top: 1.5rem; display: flex; justify-content: center; gap: 1rem; } 
+        .btn-secondary { padding: 0.75rem 1.5rem; border-radius: 8px; background-color: #E5E7EB; border: none; color: #374151; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
+        .btn-danger { padding: 0.75rem 1.5rem; border-radius: 8px; border: none; background-color: #EF4444; color: white; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
+        .btn-danger-outline:disabled { border-color: #FCA5A5 !important; color: #FCA5A5 !important; cursor: not-allowed !important; }
       `}</style>
       
       <div className={`dashboard-container${callActive ? ' call-active' : ''}${isConferenceActive ? ' conference-active' : ''}`}>

@@ -1,4 +1,4 @@
-// PatientDashboard.js - VERSION OPTIMISÉE PRODUCTION AVEC ONGLET CONFÉRENCE PLEIN ÉCRAN
+// PatientDashboard.js - VERSION AVEC MENU LATÉRAL VERTICAL
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -37,18 +37,14 @@ const PatientDashboard = () => {
     return localStorage.getItem('patientActiveTab') || 'dashboard';
   });
   
-  // ── Masque navbar + tabs quand l'appel vidéo est actif (PC + Mobile) ──
-  // PatientCalling appelle onCallStatusChange(status) à chaque changement.
-  // On masque seulement quand status === 'connected' (pas idle, calling, ended).
+  // États pour l'appel vidéo et la conférence
   const [callActive, setCallActive] = useState(false);
   const [chatFullscreen, setChatFullscreen] = useState(false);
-  
-  // ✅ MODIFICATION 1: Ajouter un état pour détecter si l'utilisateur est DANS une salle de conférence
   const [isInConferenceRoom, setIsInConferenceRoom] = useState(false);
-  
-  // ✅ MODIFICATION 2: Détecter si on doit masquer header et onglets
-  // Masquer uniquement quand l'onglet conférence est actif ET que l'utilisateur est dans une salle
   const [isConferenceActive, setIsConferenceActive] = useState(false);
+  
+  // État pour les messages non lus
+  const [unreadCount, setUnreadCount] = useState(0);
   
   const handleCallStatusChange = useCallback((status) => {
     setCallActive(status === 'connected');
@@ -91,8 +87,8 @@ const PatientDashboard = () => {
     firstname: false,
     lastname: false,
     email: false,
-    phone: true, // Optionnel donc true par défaut
-    weight: true, // Optionnel donc true par défaut
+    phone: true,
+    weight: true,
   });
 
   // Référence pour vérifier si le composant est monté
@@ -106,9 +102,8 @@ const PatientDashboard = () => {
     localStorage.setItem('patientActiveTab', activeTab);
   }, [activeTab]);
 
-  // ✅ MODIFICATION 3: Détecter l'onglet conférence et l'état dans la salle
+  // Détection de l'état conférence
   useEffect(() => {
-    // Masquer header et onglets uniquement si on est sur l'onglet conférence ET dans une salle
     setIsConferenceActive(activeTab === 'conference' && isInConferenceRoom);
   }, [activeTab, isInConferenceRoom]);
 
@@ -120,7 +115,7 @@ const PatientDashboard = () => {
     };
   }, []);
 
-  // Chargement initial des données (parallélisé)
+  // Chargement initial des données
   useEffect(() => {
     const token = localStorage.getItem('token');
     const userType = localStorage.getItem('userType');
@@ -133,7 +128,6 @@ const PatientDashboard = () => {
     const loadInitialData = async () => {
       setIsLoading(true);
       try {
-        // Exécution parallèle des deux appels principaux
         await Promise.all([
           fetchUserData(),
           fetchPatientAppointments()
@@ -158,7 +152,6 @@ const PatientDashboard = () => {
       if (isMountedRef.current) {
         setUser(res.data.user);
         
-        // Initialise les données du profil avec tous les champs
         setProfileData({
           firstname: res.data.user.firstname || '',
           lastname: res.data.user.lastname || '',
@@ -171,7 +164,6 @@ const PatientDashboard = () => {
           medicalHistoryNotes: res.data.user.medicalHistoryNotes || ''
         });
 
-        // Initialise l'état de validation
         setValidation({
           firstname: !!res.data.user.firstname,
           lastname: !!res.data.user.lastname,
@@ -202,7 +194,7 @@ const PatientDashboard = () => {
     }
   }, []);
 
-  // Fonctions de recherche optimisées
+  // Fonctions de recherche
   const fetchSpecialties = useCallback(async () => {
     try {
       const res = await api.get('/appointments/specialties');
@@ -246,7 +238,7 @@ const PatientDashboard = () => {
     }
   }, []);
 
-  // Handlers de recherche avec useCallback
+  // Handlers de recherche
   const handleSpecialtySelect = useCallback(async (specialty) => {
     setSelectedSpecialty(specialty);
     await fetchDoctorsBySpecialty(specialty);
@@ -266,7 +258,6 @@ const PatientDashboard = () => {
       alert('Rendez-vous réservé avec succès !');
       await fetchPatientAppointments();
       
-      // Réinitialiser la recherche
       setSearchStep(1);
       setSelectedSpecialty('');
       setSelectedDoctor('');
@@ -346,7 +337,6 @@ const PatientDashboard = () => {
   const handleProfileUpdate = useCallback(async (e) => {
     e.preventDefault();
     
-    // Vérifie si tous les champs requis sont valides
     if (!validation.firstname || !validation.lastname || !validation.email || !validation.phone || !validation.weight) {
       setProfileMessage('Veuillez corriger les erreurs dans le formulaire.');
       return;
@@ -356,7 +346,6 @@ const PatientDashboard = () => {
     setProfileMessage('');
 
     try {
-      // Prépare les données à envoyer
       const dataToSend = {
         ...profileData,
         weight: profileData.weight === '' ? null : parseFloat(profileData.weight),
@@ -370,7 +359,6 @@ const PatientDashboard = () => {
         setUser(res.data.user);
         setProfileMessage('Profil mis à jour avec succès ! ✅');
         
-        // Réinitialise le message après 3 secondes
         setTimeout(() => {
           if (isMountedRef.current) {
             setProfileMessage('');
@@ -396,11 +384,11 @@ const PatientDashboard = () => {
   const handleLogout = useCallback(() => {
     localStorage.removeItem('token');
     localStorage.removeItem('userType');
-    localStorage.removeItem('patientActiveTab'); // Nettoyage
+    localStorage.removeItem('patientActiveTab');
     navigate('/');
   }, [navigate]);
 
-  // Fonctions utilitaires memoïsées
+  // Fonctions utilitaires
   const formatDate = useCallback((dateString) => {
     return new Date(dateString).toLocaleDateString('fr-FR', {
       weekday: 'long',
@@ -425,7 +413,7 @@ const PatientDashboard = () => {
     return hoursDiff >= 24;
   }, []);
 
-  // Statistiques memoïsées des rendez-vous
+  // Statistiques des rendez-vous
   const appointmentStats = useMemo(() => {
     const futureAppointments = appointments
       .filter(apt => new Date(apt.date) > new Date())
@@ -440,7 +428,7 @@ const PatientDashboard = () => {
     return { futureAppointments, pastAppointments, nextAppointment };
   }, [appointments]);
 
-  // ✅ MODIFICATION 4: Handlers pour la conférence
+  // Handlers pour la conférence
   const handleEnterConferenceRoom = useCallback(() => {
     setIsInConferenceRoom(true);
   }, []);
@@ -449,14 +437,18 @@ const PatientDashboard = () => {
     setIsInConferenceRoom(false);
   }, []);
 
+  // Callback pour les messages non lus
+  const handleUnreadCountChange = useCallback((count) => {
+    setUnreadCount(count);
+  }, []);
+
   // Rendu de la fiche patient
   const renderPatientCardTab = useCallback(() => (
-    <div className="tab-content patient-card" style={{ maxWidth: '800px', margin: '0 auto' }}>
-      <h3 style={{ color: '#3B82F6', marginBottom: '1.5rem', borderBottom: '2px solid #EBF4FF', paddingBottom: '0.5rem' }}>
-        <i className="fas fa-file-alt" style={{ marginRight: '0.5rem' }}></i> Ma Fiche Patient
+    <div className="tab-content patient-card">
+      <h3 style={{ color: '#1E293B', marginBottom: '1.5rem', borderBottom: '2px solid #E2E8F0', paddingBottom: '0.5rem' }}>
+        <i className="fas fa-file-alt" style={{ marginRight: '0.5rem', color: '#3B82F6' }}></i> Ma Fiche Patient
       </h3>
       
-      {/* Informations de base */}
       <div className="card-section">
         <h4 className="section-title">
           <i className="fas fa-id-card"></i> Informations Personnelles
@@ -487,8 +479,7 @@ const PatientDashboard = () => {
         </div>
       </div>
       
-      {/* Informations médicales */}
-      <div className="card-section" style={{ marginTop: '2rem' }}>
+      <div className="card-section">
         <h4 className="section-title">
           <i className="fas fa-notes-medical"></i> Dossier Médical
         </h4>
@@ -503,7 +494,7 @@ const PatientDashboard = () => {
           </div>
         </div>
         
-        <div className="info-item info-full" style={{ marginTop: '1.5rem' }}>
+        <div className="info-item info-full">
             <span className="info-label">Antécédents / Notes:</span>
             <div className="info-textarea">
               {user?.medicalHistoryNotes || "Aucune note d'antécédents médicaux enregistrée."}
@@ -516,274 +507,138 @@ const PatientDashboard = () => {
           onClick={() => setActiveTab('profile')}
           style={{ 
             padding: '0.75rem 1.5rem', 
-            borderRadius: '8px', 
+            borderRadius: '10px', 
             border: 'none', 
             backgroundColor: '#F59E0B', 
             color: 'white', 
             fontWeight: '600', 
             cursor: 'pointer',
-            transition: 'background-color 0.3s ease',
-            fontSize: '1rem'
+            transition: 'all 0.3s ease'
           }}
         >
           <i className="fas fa-edit" style={{ marginRight: '0.5rem' }}></i> Modifier les informations
         </button>
       </div>
-
-      <style>{`
-        .card-section {
-          padding: 1.5rem;
-          background-color: #F9FAFB;
-          border-radius: 8px;
-          border: 1px solid #E5E7EB;
-          margin-bottom: 1.5rem;
-        }
-        .section-title {
-          color: #1E293B;
-          margin-bottom: 1.5rem;
-          font-size: 1.1rem;
-          font-weight: 600;
-          border-bottom: 1px dashed #D1D5DB;
-          padding-bottom: 0.5rem;
-        }
-        .section-title i {
-          color: #3B82F6;
-          margin-right: 0.5rem;
-        }
-        .info-grid {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 1rem 2rem;
-        }
-        .info-grid-medical {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 1rem;
-        }
-        .info-item {
-          display: flex;
-          flex-direction: column;
-        }
-        .info-full {
-          grid-column: 1 / -1;
-        }
-        .info-label {
-          font-weight: 600;
-          color: #6B7280;
-          font-size: 0.875rem;
-          margin-bottom: 0.25rem;
-        }
-        .info-value {
-          color: #1F2937;
-          font-weight: 500;
-          padding: 0.5rem 0;
-          border-bottom: 1px dotted #E5E7EB;
-        }
-        .medical-highlight {
-          color: #DC2626;
-          font-weight: 700;
-        }
-        .info-textarea {
-          background-color: white;
-          border: 1px solid #D1D5DB;
-          border-radius: 4px;
-          padding: 1rem;
-          color: #1F2937;
-          min-height: 80px;
-          white-space: pre-wrap;
-          font-style: ${!user?.medicalHistoryNotes ? 'italic' : 'normal'};
-          color: ${!user?.medicalHistoryNotes ? '#9CA3AF' : '#1F2937'};
-        }
-      `}</style>
     </div>
   ), [user]);
 
   // Rendu du formulaire de profil
   const renderProfileTab = useCallback(() => (
-    <div className="tab-content" style={{ maxWidth: '800px', margin: '0 auto' }}>
-      <h3 style={{ color: '#3B82F6', marginBottom: '1.5rem', borderBottom: '2px solid #EBF4FF', paddingBottom: '0.5rem' }}>
-        <i className="fas fa-user-edit" style={{ marginRight: '0.5rem' }}></i> Modifier mon Profil Patient
+    <div className="tab-content">
+      <h3 style={{ color: '#1E293B', marginBottom: '1.5rem', borderBottom: '2px solid #E2E8F0', paddingBottom: '0.5rem' }}>
+        <i className="fas fa-user-edit" style={{ marginRight: '0.5rem', color: '#3B82F6' }}></i> Modifier mon Profil Patient
       </h3>
       
       {profileMessage && (
         <div style={{ 
           padding: '0.75rem', 
-          borderRadius: '8px', 
+          borderRadius: '10px', 
           marginBottom: '1rem', 
           backgroundColor: profileMessage.includes('succès') ? '#ECFDF5' : '#FEF2F2', 
           color: profileMessage.includes('succès') ? '#065F46' : '#EF4444', 
-          border: `1px solid ${profileMessage.includes('succès') ? '#A7F3D0' : '#FECACA'}`,
-          fontWeight: '500'
+          border: `1px solid ${profileMessage.includes('succès') ? '#A7F3D0' : '#FECACA'}`
         }}>
           {profileMessage}
         </div>
       )}
 
       <form onSubmit={handleProfileUpdate}>
-        {/* Section Informations de base */}
-        <div style={{ marginBottom: '2rem', padding: '1.5rem', backgroundColor: '#F9FAFB', borderRadius: '8px' }}>
-          <h4 style={{ color: '#1E293B', marginBottom: '1rem', fontSize: '1.1rem', fontWeight: '600' }}>
+        <div style={{ marginBottom: '2rem', padding: '1.5rem', backgroundColor: '#F8FAFC', borderRadius: '12px' }}>
+          <h4 style={{ marginBottom: '1rem', fontSize: '1rem', fontWeight: '600', color: '#1E293B' }}>
             <i className="fas fa-id-card" style={{ marginRight: '0.5rem', color: '#3B82F6' }}></i>
             Informations de base
           </h4>
           
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
             <div>
-              <label htmlFor="firstname" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151' }}>
-                Prénom <span style={{ color: '#EF4444' }}>*</span>
-              </label>
+              <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '500', color: '#374151' }}>Prénom <span style={{ color: '#EF4444' }}>*</span></label>
               <input
                 type="text"
-                id="firstname"
                 name="firstname"
                 value={profileData.firstname}
                 onChange={handleProfileChange}
                 required
-                style={{ 
-                  width: '100%', 
-                  padding: '0.75rem', 
-                  borderRadius: '8px', 
-                  border: `1px solid ${validation.firstname ? '#D1D5DB' : '#EF4444'}`,
-                  boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.05)',
-                }}
+                style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: `1px solid ${validation.firstname ? '#CBD5E1' : '#EF4444'}` }}
               />
-              {!validation.firstname && <p style={{ color: '#EF4444', fontSize: '0.75rem', marginTop: '0.25rem' }}>Le prénom est requis.</p>}
             </div>
-
             <div>
-              <label htmlFor="lastname" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151' }}>
-                Nom <span style={{ color: '#EF4444' }}>*</span>
-              </label>
+              <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '500', color: '#374151' }}>Nom <span style={{ color: '#EF4444' }}>*</span></label>
               <input
                 type="text"
-                id="lastname"
                 name="lastname"
                 value={profileData.lastname}
                 onChange={handleProfileChange}
                 required
-                style={{ 
-                  width: '100%', 
-                  padding: '0.75rem', 
-                  borderRadius: '8px', 
-                  border: `1px solid ${validation.lastname ? '#D1D5DB' : '#EF4444'}`,
-                  boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.05)',
-                }}
+                style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: `1px solid ${validation.lastname ? '#CBD5E1' : '#EF4444'}` }}
               />
-              {!validation.lastname && <p style={{ color: '#EF4444', fontSize: '0.75rem', marginTop: '0.25rem' }}>Le nom est requis.</p>}
             </div>
           </div>
 
           <div style={{ marginTop: '1rem' }}>
-            <label htmlFor="email" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151' }}>
-              Email <span style={{ color: '#EF4444' }}>*</span>
-            </label>
+            <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '500', color: '#374151' }}>Email <span style={{ color: '#EF4444' }}>*</span></label>
             <input
               type="email"
-              id="email"
               name="email"
               value={profileData.email}
               onChange={handleProfileChange}
               required
-              style={{ 
-                width: '100%', 
-                padding: '0.75rem', 
-                borderRadius: '8px', 
-                border: `1px solid ${validation.email ? '#D1D5DB' : '#EF4444'}`,
-                boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.05)',
-              }}
+              style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: `1px solid ${validation.email ? '#CBD5E1' : '#EF4444'}` }}
             />
-            {!validation.email && <p style={{ color: '#EF4444', fontSize: '0.75rem', marginTop: '0.25rem' }}>Veuillez entrer une adresse email valide.</p>}
           </div>
         </div>
 
-        {/* Section Coordonnées */}
-        <div style={{ marginBottom: '2rem', padding: '1.5rem', backgroundColor: '#F9FAFB', borderRadius: '8px' }}>
-          <h4 style={{ color: '#1E293B', marginBottom: '1rem', fontSize: '1.1rem', fontWeight: '600' }}>
+        <div style={{ marginBottom: '2rem', padding: '1.5rem', backgroundColor: '#F8FAFC', borderRadius: '12px' }}>
+          <h4 style={{ marginBottom: '1rem', fontSize: '1rem', fontWeight: '600', color: '#1E293B' }}>
             <i className="fas fa-address-book" style={{ marginRight: '0.5rem', color: '#3B82F6' }}></i>
             Coordonnées
           </h4>
           
           <div style={{ marginBottom: '1rem' }}>
-            <label htmlFor="phone" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151' }}>
-              Téléphone
-            </label>
+            <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '500', color: '#374151' }}>Téléphone</label>
             <input
               type="tel"
-              id="phone"
               name="phone"
               value={profileData.phone}
               onChange={handleProfileChange}
               placeholder="+221 77 123 45 67"
-              style={{ 
-                width: '100%', 
-                padding: '0.75rem', 
-                borderRadius: '8px', 
-                border: `1px solid ${validation.phone ? '#D1D5DB' : '#EF4444'}`,
-                boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.05)',
-              }}
+              style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: `1px solid ${validation.phone ? '#CBD5E1' : '#EF4444'}` }}
             />
-            {!validation.phone && <p style={{ color: '#EF4444', fontSize: '0.75rem', marginTop: '0.25rem' }}>Format de téléphone invalide.</p>}
           </div>
 
           <div>
-            <label htmlFor="address" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151' }}>
-              Adresse
-            </label>
+            <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '500', color: '#374151' }}>Adresse</label>
             <textarea
-              id="address"
               name="address"
               value={profileData.address}
               onChange={handleProfileChange}
               rows="2"
               placeholder="Votre adresse complète"
-              style={{ 
-                width: '100%', 
-                padding: '0.75rem', 
-                borderRadius: '8px', 
-                border: '1px solid #D1D5DB',
-                boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.05)',
-                fontFamily: 'inherit',
-                resize: 'vertical'
-              }}
+              style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontFamily: 'inherit', resize: 'vertical' }}
             />
           </div>
         </div>
 
-        {/* Section Informations médicales */}
-        <div style={{ marginBottom: '2rem', padding: '1.5rem', backgroundColor: '#F9FAFB', borderRadius: '8px' }}>
-          <h4 style={{ color: '#1E293B', marginBottom: '1rem', fontSize: '1.1rem', fontWeight: '600' }}>
+        <div style={{ marginBottom: '2rem', padding: '1.5rem', backgroundColor: '#F8FAFC', borderRadius: '12px' }}>
+          <h4 style={{ marginBottom: '1rem', fontSize: '1rem', fontWeight: '600', color: '#1E293B' }}>
             <i className="fas fa-heartbeat" style={{ marginRight: '0.5rem', color: '#3B82F6' }}></i>
             Informations médicales
           </h4>
           
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
             <div>
-              <label htmlFor="dateOfBirth" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151' }}>
-                Date de naissance
-              </label>
+              <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '500', color: '#374151' }}>Date de naissance</label>
               <input
                 type="date"
-                id="dateOfBirth"
                 name="dateOfBirth"
                 value={profileData.dateOfBirth}
                 onChange={handleProfileChange}
-                style={{ 
-                  width: '100%', 
-                  padding: '0.75rem', 
-                  borderRadius: '8px', 
-                  border: '1px solid #D1D5DB',
-                  boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.05)',
-                }}
+                style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid #CBD5E1' }}
               />
             </div>
-
             <div>
-              <label htmlFor="weight" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151' }}>
-                Poids (kg)
-              </label>
+              <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '500', color: '#374151' }}>Poids (kg)</label>
               <input
                 type="number"
-                id="weight"
                 name="weight"
                 value={profileData.weight}
                 onChange={handleProfileChange}
@@ -791,34 +646,16 @@ const PatientDashboard = () => {
                 max="500"
                 step="0.1"
                 placeholder="70"
-                style={{ 
-                  width: '100%', 
-                  padding: '0.75rem', 
-                  borderRadius: '8px', 
-                  border: `1px solid ${validation.weight ? '#D1D5DB' : '#EF4444'}`,
-                  boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.05)',
-                }}
+                style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: `1px solid ${validation.weight ? '#CBD5E1' : '#EF4444'}` }}
               />
-              {!validation.weight && <p style={{ color: '#EF4444', fontSize: '0.75rem', marginTop: '0.25rem' }}>Poids invalide (1-500 kg).</p>}
             </div>
-
             <div>
-              <label htmlFor="bloodType" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151' }}>
-                Groupe sanguin
-              </label>
+              <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '500', color: '#374151' }}>Groupe sanguin</label>
               <select
-                id="bloodType"
                 name="bloodType"
                 value={profileData.bloodType}
                 onChange={handleProfileChange}
-                style={{ 
-                  width: '100%', 
-                  padding: '0.75rem', 
-                  borderRadius: '8px', 
-                  border: '1px solid #D1D5DB',
-                  boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.05)',
-                  backgroundColor: 'white'
-                }}
+                style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: 'white' }}
               >
                 <option value="">Sélectionner</option>
                 <option value="A+">A+</option>
@@ -835,29 +672,15 @@ const PatientDashboard = () => {
           </div>
 
           <div>
-            <label htmlFor="medicalHistoryNotes" style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151' }}>
-              Antécédents médicaux / Notes pour les médecins
-            </label>
+            <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '500', color: '#374151' }}>Antécédents médicaux / Notes pour les médecins</label>
             <textarea
-              id="medicalHistoryNotes"
               name="medicalHistoryNotes"
               value={profileData.medicalHistoryNotes}
               onChange={handleProfileChange}
               rows="4"
               placeholder="Allergies, maladies chroniques, traitements en cours, etc."
-              style={{ 
-                width: '100%', 
-                padding: '0.75rem', 
-                borderRadius: '8px', 
-                border: '1px solid #D1D5DB',
-                boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.05)',
-                fontFamily: 'inherit',
-                resize: 'vertical'
-              }}
+              style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontFamily: 'inherit', resize: 'vertical' }}
             />
-            <p style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '0.25rem' }}>
-              <i className="fas fa-info-circle"></i> Ces informations sont confidentielles et accessibles uniquement à vos médecins.
-            </p>
           </div>
         </div>
 
@@ -867,25 +690,20 @@ const PatientDashboard = () => {
           style={{ 
             width: '100%', 
             padding: '1rem', 
-            borderRadius: '8px', 
+            borderRadius: '10px', 
             border: 'none', 
             backgroundColor: '#3B82F6', 
             color: 'white', 
             fontWeight: '600', 
             cursor: 'pointer',
             opacity: (!validation.firstname || !validation.lastname || !validation.email || !validation.phone || !validation.weight || isProfileSaving) ? 0.6 : 1,
-            transition: 'all 0.3s ease',
-            fontSize: '1rem'
+            transition: 'all 0.3s ease'
           }}
         >
           {isProfileSaving ? (
-            <>
-              <i className="fas fa-spinner fa-spin" style={{ marginRight: '0.5rem' }}></i> Enregistrement...
-            </>
+            <><i className="fas fa-spinner fa-spin" style={{ marginRight: '0.5rem' }}></i> Enregistrement...</>
           ) : (
-            <>
-              <i className="fas fa-save" style={{ marginRight: '0.5rem' }}></i> Enregistrer les modifications
-            </>
+            <><i className="fas fa-save" style={{ marginRight: '0.5rem' }}></i> Enregistrer les modifications</>
           )}
         </button>
       </form>
@@ -895,26 +713,21 @@ const PatientDashboard = () => {
   // Rendu des rendez-vous
   const renderAppointmentList = useCallback((appointmentsList, title) => (
     <>
-      <h3 style={{ color: '#3B82F6', marginBottom: '1rem' }}>{title} ({appointmentsList.length})</h3>
+      <h3 style={{ color: '#1E293B', marginBottom: '1rem' }}>{title} ({appointmentsList.length})</h3>
       <div className="appointments-list">
         {appointmentsList.length === 0 ? (
-          <p style={{ color: '#6B7280', padding: '1rem', textAlign: 'center' }}>
-            {title.includes("passés") ? "Aucun rendez-vous passé." : "Aucun rendez-vous à venir."}
-          </p>
+          <p style={{ color: '#64748B', padding: '1rem', textAlign: 'center' }}>{title.includes("passés") ? "Aucun rendez-vous passé." : "Aucun rendez-vous à venir."}</p>
         ) : (
           appointmentsList.map(appointment => {
-            const appointmentDate = new Date(appointment.date);
-            const isFuture = appointmentDate > new Date();
+            const isFuture = new Date(appointment.date) > new Date();
             const canCancel = isFuture && canCancelAppointment(appointment.date);
             const doctorFullName = appointment.doctor ? `Dr. ${appointment.doctor.firstname} ${appointment.doctor.lastname}` : 'Médecin Inconnu';
             
             return (
               <div key={appointment._id} className="appointment-card">
                 <div className="appointment-info">
-                  <h4 style={{ color: '#1E293B', fontWeight: '600', marginBottom: '0.25rem' }}>
-                    Consultation avec {doctorFullName}
-                  </h4>
-                  <p style={{ color: '#6B7280', fontSize: '0.875rem' }}>
+                  <h4 style={{ fontWeight: '600', marginBottom: '0.25rem' }}>Consultation avec {doctorFullName}</h4>
+                  <p style={{ color: '#64748B', fontSize: '0.875rem' }}>
                     <i className="fas fa-calendar-alt" style={{ marginRight: '0.4rem' }}></i>
                     {formatDate(appointment.date)}
                   </p>
@@ -922,40 +735,20 @@ const PatientDashboard = () => {
                 
                 {isFuture && (
                   <div className="action-buttons">
-                    <span 
-                      style={{ 
-                        padding: '0.25rem 0.75rem', 
-                        borderRadius: '20px', 
-                        fontSize: '0.75rem', 
-                        fontWeight: '500',
-                        backgroundColor: canCancel ? '#FEF3C7' : '#FEE2E2',
-                        color: canCancel ? '#B45309' : '#DC2626',
-                        marginRight: '0.5rem'
-                      }}
-                    >
-                      {canCancel ? 'Annulable' : 'Non annulable (moins de 24h)'}
+                    <span style={{ padding: '0.25rem 0.75rem', borderRadius: '20px', fontSize: '0.75rem', fontWeight: '500', backgroundColor: canCancel ? '#FEF3C7' : '#FEE2E2', color: canCancel ? '#B45309' : '#DC2626', marginRight: '0.5rem' }}>
+                      {canCancel ? 'Annulable' : 'Non annulable'}
                     </span>
                     <button 
                       className="btn-danger-outline" 
                       onClick={() => openCancelModal(appointment)}
                       disabled={!canCancel}
-                      style={{ 
-                        padding: '0.5rem 1rem', 
-                        borderRadius: '8px', 
-                        border: `1px solid ${canCancel ? '#EF4444' : '#FCA5A5'}`,
-                        backgroundColor: 'white',
-                        color: canCancel ? '#EF4444' : '#FCA5A5',
-                        cursor: canCancel ? 'pointer' : 'not-allowed',
-                        transition: 'all 0.2s ease',
-                      }}
+                      style={{ padding: '0.5rem 1rem', borderRadius: '8px', border: `1px solid ${canCancel ? '#EF4444' : '#FCA5A5'}`, backgroundColor: 'white', color: canCancel ? '#EF4444' : '#FCA5A5', cursor: canCancel ? 'pointer' : 'not-allowed' }}
                     >
                       <i className="fas fa-times"></i> Annuler
                     </button>
                   </div>
                 )}
-                {!isFuture && (
-                  <span style={{ color: '#6B7280', fontSize: '0.875rem' }}>Terminé</span>
-                )}
+                {!isFuture && <span style={{ color: '#64748B', fontSize: '0.875rem' }}>Terminé</span>}
               </div>
             );
           })
@@ -970,37 +763,31 @@ const PatientDashboard = () => {
 
     return (
       <>
-        {/* Section de bienvenue */}
         <div className="welcome-section">
-          <h2 style={{ color: '#1E293B', marginBottom: '0.5rem' }}>
-            Bienvenue, {user?.firstname} {user?.lastname} !
-          </h2>
-          <p style={{ color: '#374151' }}>
-            Gérez vos rendez-vous, vos documents et votre profil patient facilement.
-          </p>
+          <h2 style={{ color: '#1E293B', marginBottom: '0.5rem' }}>Bienvenue, {user?.firstname} {user?.lastname} !</h2>
+          <p style={{ color: '#475569' }}>Gérez vos rendez-vous, vos documents et votre profil patient facilement.</p>
         </div>
 
-        {/* Statistiques rapides */}
         <div className="stats-grid">
           <div className="stat-card">
             <div style={{ color: '#3B82F6', fontSize: '1.5rem' }}><i className="fas fa-calendar-check"></i></div>
             <div>
-              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous à venir</p>
+              <p style={{ color: '#64748B', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous à venir</p>
               <h3 style={{ color: '#1E293B' }}>{futureAppointments.length}</h3>
             </div>
           </div>
           <div className="stat-card">
             <div style={{ color: '#10B981', fontSize: '1.5rem' }}><i className="fas fa-history"></i></div>
             <div>
-              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous terminés</p>
+              <p style={{ color: '#64748B', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Rendez-vous terminés</p>
               <h3 style={{ color: '#1E293B' }}>{pastAppointments.length}</h3>
             </div>
           </div>
           <div className="stat-card">
             <div style={{ color: '#F59E0B', fontSize: '1.5rem' }}><i className="fas fa-user-md"></i></div>
             <div>
-              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Prochain rendez-vous</p>
-              <h3 style={{ color: '#1E293B' }}>
+              <p style={{ color: '#64748B', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Prochain rendez-vous</p>
+              <h3 style={{ color: '#1E293B', fontSize: '0.9rem' }}>
                 {nextAppointment ? formatDate(nextAppointment.date).split(' à ')[0] : 'Aucun'}
               </h3>
             </div>
@@ -1008,22 +795,18 @@ const PatientDashboard = () => {
           <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('documents')}>
             <div style={{ color: '#8B5CF6', fontSize: '1.5rem' }}><i className="fas fa-folder-open"></i></div>
             <div>
-              <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Documents</p>
-              <h3 style={{ color: '#1E293B' }}>
-                <i className="fas fa-external-link-alt" style={{ fontSize: '0.8rem', marginRight: '0.25rem' }}></i>
-                Voir
-              </h3>
+              <p style={{ color: '#64748B', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Documents</p>
+              <h3 style={{ color: '#1E293B' }}><i className="fas fa-external-link-alt" style={{ fontSize: '0.8rem', marginRight: '0.25rem' }}></i> Voir</h3>
             </div>
           </div>
         </div>
 
-        {/* Prochain rendez-vous détaillé */}
         {nextAppointment && (
           <div className="tab-content" style={{ marginBottom: '2rem' }}>
-            <h3 style={{ color: '#3B82F6', marginBottom: '1rem' }}>Prochain Rendez-vous</h3>
+            <h3 style={{ color: '#1E293B', marginBottom: '1rem' }}>Prochain Rendez-vous</h3>
             <div className="appointment-card" style={{ border: '2px solid #3B82F6', backgroundColor: '#EBF4FF' }}>
               <div className="appointment-info">
-                <h4 style={{ color: '#1E293B', fontWeight: '700', marginBottom: '0.5rem' }}>
+                <h4 style={{ fontWeight: '700', marginBottom: '0.5rem' }}>
                   Consultation avec Dr. {nextAppointment.doctor?.firstname} {nextAppointment.doctor?.lastname}
                 </h4>
                 <p style={{ color: '#3B82F6', fontSize: '1rem', fontWeight: '600' }}>
@@ -1045,43 +828,18 @@ const PatientDashboard = () => {
   // Rendu de l'onglet de recherche
   const renderSearchAppointmentTab = useCallback(() => (
     <div className="search-container">
-      <h3 style={{ color: '#3B82F6', marginBottom: '1.5rem' }}>
-        <i className="fas fa-search" style={{ marginRight: '0.5rem' }}></i> Trouver un Rendez-vous
+      <h3 style={{ color: '#1E293B', marginBottom: '1.5rem' }}>
+        <i className="fas fa-search" style={{ marginRight: '0.5rem', color: '#3B82F6' }}></i> Trouver un Rendez-vous
       </h3>
       
-      {/* Bouton Nouvelle recherche / Annuler */}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
         {!isSearching && (
-          <button 
-            onClick={startNewAppointmentSearch}
-            style={{ 
-              padding: '0.75rem 1.5rem', 
-              borderRadius: '8px', 
-              border: 'none', 
-              backgroundColor: '#10B981', 
-              color: 'white', 
-              fontWeight: '600', 
-              cursor: 'pointer',
-              transition: 'background-color 0.3s ease',
-            }}
-          >
+          <button onClick={startNewAppointmentSearch} style={{ padding: '0.75rem 1.5rem', borderRadius: '10px', border: 'none', backgroundColor: '#10B981', color: 'white', fontWeight: '600', cursor: 'pointer' }}>
             <i className="fas fa-plus-circle" style={{ marginRight: '0.5rem' }}></i> Commencer une nouvelle recherche
           </button>
         )}
         {isSearching && (
-          <button 
-            onClick={cancelSearch}
-            style={{ 
-              padding: '0.75rem 1.5rem', 
-              borderRadius: '8px', 
-              border: '1px solid #D1D5DB', 
-              backgroundColor: 'white', 
-              color: '#6B7280', 
-              fontWeight: '600', 
-              cursor: 'pointer',
-              transition: 'background-color 0.3s ease',
-            }}
-          >
+          <button onClick={cancelSearch} style={{ padding: '0.75rem 1.5rem', borderRadius: '10px', border: '1px solid #CBD5E1', backgroundColor: 'white', color: '#64748B', fontWeight: '600', cursor: 'pointer' }}>
             <i className="fas fa-undo" style={{ marginRight: '0.5rem' }}></i> Annuler la recherche
           </button>
         )}
@@ -1090,135 +848,55 @@ const PatientDashboard = () => {
       {isSearching && (
         <>
           <div className="search-steps">
-            <div className={`step ${searchStep >= 1 ? 'active' : ''}`}>
-              <div className="step-number">1</div>
-              <div className="step-label">Spécialité</div>
-            </div>
-            <div className={`step ${searchStep >= 2 ? 'active' : ''}`}>
-              <div className="step-number">2</div>
-              <div className="step-label">Médecin</div>
-            </div>
-            <div className={`step ${searchStep >= 3 ? 'active' : ''}`}>
-              <div className="step-number">3</div>
-              <div className="step-label">Créneau</div>
-            </div>
+            <div className={`step ${searchStep >= 1 ? 'active' : ''}`}><div className="step-number">1</div><div className="step-label">Spécialité</div></div>
+            <div className={`step ${searchStep >= 2 ? 'active' : ''}`}><div className="step-number">2</div><div className="step-label">Médecin</div></div>
+            <div className={`step ${searchStep >= 3 ? 'active' : ''}`}><div className="step-number">3</div><div className="step-label">Créneau</div></div>
           </div>
 
-          {/* Étape 1: Sélection de Spécialité */}
           {searchStep === 1 && (
             <div className="tab-content" style={{ marginTop: '2rem' }}>
-              <h4 style={{ color: '#1E293B', marginBottom: '1rem' }}>Sélectionnez une Spécialité:</h4>
+              <h4 style={{ marginBottom: '1rem' }}>Sélectionnez une Spécialité:</h4>
               <div className="specialty-grid">
                 {specialties.map(specialty => (
-                  <button 
-                    key={specialty} 
-                    onClick={() => handleSpecialtySelect(specialty)}
-                    className="specialty-card"
-                  >
-                    {specialty}
-                  </button>
+                  <button key={specialty} onClick={() => handleSpecialtySelect(specialty)} className="specialty-card">{specialty}</button>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Étape 2: Sélection du Médecin */}
           {searchStep === 2 && (
             <div className="tab-content" style={{ marginTop: '2rem' }}>
-              <button 
-                onClick={() => setSearchStep(1)} 
-                style={{ 
-                  marginBottom: '1rem', 
-                  padding: '0.5rem 1rem', 
-                  borderRadius: '8px', 
-                  border: '1px solid #D1D5DB', 
-                  backgroundColor: '#F3F4F6', 
-                  color: '#4B5563', 
-                  cursor: 'pointer', 
-                  fontSize: '0.875rem' 
-                }}
-              >
+              <button onClick={() => setSearchStep(1)} style={{ marginBottom: '1rem', padding: '0.5rem 1rem', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#F1F5F9', cursor: 'pointer', fontSize: '0.875rem' }}>
                 ← Changer de Spécialité
               </button>
-              <h4 style={{ color: '#1E293B', marginBottom: '1rem' }}>Médecins en {selectedSpecialty}:</h4>
+              <h4 style={{ marginBottom: '1rem' }}>Médecins en {selectedSpecialty}:</h4>
               {isSearchLoading ? (
-                <div style={{ textAlign: 'center', padding: '2rem' }}>
-                  <i className="fas fa-spinner fa-spin" style={{ fontSize: '2rem', color: '#3B82F6' }}></i>
-                  <p style={{ marginTop: '1rem', color: '#6B7280' }}>Chargement des médecins...</p>
-                </div>
+                <div style={{ textAlign: 'center', padding: '2rem' }}><i className="fas fa-spinner fa-spin" style={{ fontSize: '2rem', color: '#3B82F6' }}></i><p>Chargement...</p></div>
               ) : (
                 <div className="doctors-grid">
                   {doctors.map(doctor => (
-                    <button 
-                      key={doctor._id} 
-                      onClick={() => handleDoctorSelect(doctor._id)}
-                      className="doctor-card"
-                    >
-                      Dr. {doctor.firstname} {doctor.lastname}
-                    </button>
+                    <button key={doctor._id} onClick={() => handleDoctorSelect(doctor._id)} className="doctor-card">Dr. {doctor.firstname} {doctor.lastname}</button>
                   ))}
-                  {doctors.length === 0 && (
-                    <p style={{ color: '#EF4444', fontStyle: 'italic' }}>
-                      Aucun médecin trouvé pour cette spécialité.
-                    </p>
-                  )}
                 </div>
               )}
             </div>
           )}
 
-          {/* Étape 3: Sélection du Créneau */}
           {searchStep === 3 && (
             <div className="tab-content" style={{ marginTop: '2rem' }}>
-              <button 
-                onClick={() => setSearchStep(2)} 
-                style={{ 
-                  marginBottom: '1rem', 
-                  padding: '0.5rem 1rem', 
-                  borderRadius: '8px', 
-                  border: '1px solid #D1D5DB', 
-                  backgroundColor: '#F3F4F6', 
-                  color: '#4B5563', 
-                  cursor: 'pointer', 
-                  fontSize: '0.875rem' 
-                }}
-              >
+              <button onClick={() => setSearchStep(2)} style={{ marginBottom: '1rem', padding: '0.5rem 1rem', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#F1F5F9', cursor: 'pointer', fontSize: '0.875rem' }}>
                 ← Changer de Médecin
               </button>
-              <h4 style={{ color: '#1E293B', marginBottom: '1rem' }}>Créneaux disponibles avec {getDoctorName(selectedDoctor)}:</h4>
+              <h4 style={{ marginBottom: '1rem' }}>Créneaux disponibles avec {getDoctorName(selectedDoctor)}:</h4>
               {isSearchLoading ? (
-                <div style={{ textAlign: 'center', padding: '2rem' }}>
-                  <i className="fas fa-spinner fa-spin" style={{ fontSize: '2rem', color: '#3B82F6' }}></i>
-                  <p style={{ marginTop: '1rem', color: '#6B7280' }}>Chargement des créneaux...</p>
-                </div>
+                <div style={{ textAlign: 'center', padding: '2rem' }}><i className="fas fa-spinner fa-spin" style={{ fontSize: '2rem', color: '#3B82F6' }}></i><p>Chargement...</p></div>
               ) : (
                 <div className="slots-grid">
-                  {availableSlots.length > 0 ? (
-                    availableSlots.map(slot => (
-                      <button 
-                        key={slot._id} 
-                        onClick={() => handleReserveAppointment(slot._id)}
-                        className="slot-button"
-                        style={{
-                          padding: '1rem',
-                          borderRadius: '8px',
-                          border: '1px solid #3B82F6',
-                          backgroundColor: '#EBF4FF',
-                          color: '#1E3A8A',
-                          fontWeight: '600',
-                          cursor: 'pointer',
-                          textAlign: 'center',
-                          transition: 'background-color 0.2s ease',
-                        }}
-                      >
-                        {formatDate(slot.date)}
-                      </button>
-                    ))
-                  ) : (
-                    <p style={{ color: '#EF4444', fontStyle: 'italic' }}>
-                      Aucun créneau disponible pour ce médecin.
-                    </p>
-                  )}
+                  {availableSlots.length > 0 ? availableSlots.map(slot => (
+                    <button key={slot._id} onClick={() => handleReserveAppointment(slot._id)} className="slot-button" style={{ padding: '1rem', borderRadius: '8px', border: '1px solid #3B82F6', backgroundColor: '#EBF4FF', color: '#1E3A8A', fontWeight: '600', cursor: 'pointer' }}>
+                      {formatDate(slot.date)}
+                    </button>
+                  )) : <p style={{ color: '#EF4444' }}>Aucun créneau disponible.</p>}
                 </div>
               )}
             </div>
@@ -1228,335 +906,677 @@ const PatientDashboard = () => {
     </div>
   ), [isSearching, searchStep, specialties, doctors, availableSlots, selectedSpecialty, selectedDoctor, isSearchLoading, startNewAppointmentSearch, cancelSearch, handleSpecialtySelect, handleDoctorSelect, handleReserveAppointment, getDoctorName, formatDate]);
 
-  // Rendu des onglets standards
+  // Rendu des onglets
   const renderMessagingTab = useCallback(() => (
     <div className={`messaging-fullscreen-wrapper${chatFullscreen ? ' messaging-fullscreen-wrapper--active' : ''}`}>
-      <PatientMessaging onChatOpen={(isOpen) => setChatFullscreen(isOpen)} />
+      <PatientMessaging onChatOpen={(isOpen) => setChatFullscreen(isOpen)} onUnreadCountChange={handleUnreadCountChange} />
     </div>
-  ), [chatFullscreen]);
+  ), [chatFullscreen, handleUnreadCountChange]);
 
-  // Rendu de l'onglet téléconsultation
-  const renderTeleconsultationTab = useCallback(() => {
-    return <PatientCalling setActiveTab={setActiveTab} onCallStatusChange={handleCallStatusChange} />;
-  }, [setActiveTab, handleCallStatusChange]);
+  const renderTeleconsultationTab = useCallback(() => <PatientCalling setActiveTab={setActiveTab} onCallStatusChange={handleCallStatusChange} />, [setActiveTab, handleCallStatusChange]);
 
-  // ✅ MODIFICATION 5: Onglet Conférence avec callbacks pour gérer l'état plein écran
   const renderConferenceTab = useCallback(() => (
     <div className="tab-content" style={{ padding: 0, margin: 0, borderRadius: 0, boxShadow: 'none' }}>
-      <CommunicationRoom 
-        user={user} 
-        onEnterRoom={handleEnterConferenceRoom}
-        onLeaveRoom={handleLeaveConferenceRoom}
-      />
+      <CommunicationRoom user={user} onEnterRoom={handleEnterConferenceRoom} onLeaveRoom={handleLeaveConferenceRoom} />
     </div>
   ), [user, handleEnterConferenceRoom, handleLeaveConferenceRoom]);
 
-  const renderPrescriptionsTab = useCallback(() => (
-    <div className="tab-content">
-      <PatientPrescriptions />
-    </div>
-  ), []);
+  const renderPrescriptionsTab = useCallback(() => <div className="tab-content"><PatientPrescriptions /></div>, []);
+  const renderDocumentsTab = useCallback(() => <div className="tab-content"><PatientDocuments /></div>, []);
+  const renderMedicalRecordTab = useCallback(() => <div className="tab-content"><PatientMedicalDossier user={user} /></div>, [user]);
 
-  const renderDocumentsTab = useCallback(() => (
-    <div className="tab-content">
-      <PatientDocuments />
-    </div>
-  ), []);
-
-  // NOUVEAU : Rendu du dossier médical complet
-  const renderMedicalRecordTab = useCallback(() => (
-    <div className="tab-content">
-      <PatientMedicalDossier user={user} />
-    </div>
-  ), [user]);
-
-  // Sélection du contenu à afficher
+  // Sélection du contenu
   const renderTabContent = useCallback(() => {
     switch (activeTab) {
-      case 'dashboard':
-        return renderDashboardTab();
-      case 'search':
-        return renderSearchAppointmentTab();
-      case 'profile-card':
-        return renderPatientCardTab();
-      case 'profile':
-        return renderProfileTab();
-      case 'messaging':
-        return renderMessagingTab();
-      case 'teleconsultation':
-        return renderTeleconsultationTab();
-      case 'conference':
-        return renderConferenceTab();
-      case 'prescriptions':
-        return renderPrescriptionsTab();
-      case 'documents':
-        return renderDocumentsTab();
-      case 'medical-record':
-        return renderMedicalRecordTab();
-      default:
-        return renderDashboardTab();
+      case 'dashboard': return renderDashboardTab();
+      case 'search': return renderSearchAppointmentTab();
+      case 'profile-card': return renderPatientCardTab();
+      case 'profile': return renderProfileTab();
+      case 'messaging': return renderMessagingTab();
+      case 'teleconsultation': return renderTeleconsultationTab();
+      case 'conference': return renderConferenceTab();
+      case 'prescriptions': return renderPrescriptionsTab();
+      case 'documents': return renderDocumentsTab();
+      case 'medical-record': return renderMedicalRecordTab();
+      default: return renderDashboardTab();
     }
   }, [activeTab, renderDashboardTab, renderSearchAppointmentTab, renderPatientCardTab, renderProfileTab, renderMessagingTab, renderTeleconsultationTab, renderConferenceTab, renderPrescriptionsTab, renderDocumentsTab, renderMedicalRecordTab]);
 
   // Rendu de chargement
   if (isLoading) {
     return (
-      <div style={{ 
-        minHeight: '100vh', 
-        backgroundColor: '#F9FAFB', 
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'center',
-        fontFamily: 'Inter, sans-serif'
-      }}>
+      <div style={{ minHeight: '100vh', backgroundColor: '#F1F5F9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ 
-            animation: 'spin 1s linear infinite',
-            borderRadius: '50%',
-            height: '48px',
-            width: '48px',
-            border: '3px solid #3B82F6',
-            borderTopColor: 'transparent',
-            margin: '0 auto'
-          }}></div>
-          <p style={{ marginTop: '1rem', color: '#6B7280' }}>
-            Chargement de votre tableau de bord...
-          </p>
+          <div style={{ animation: 'spin 1s linear infinite', borderRadius: '50%', height: '48px', width: '48px', border: '3px solid #3B82F6', borderTopColor: 'transparent', margin: '0 auto' }}></div>
+          <p style={{ marginTop: '1rem', color: '#64748B' }}>Chargement de votre tableau de bord...</p>
         </div>
       </div>
     );
   }
 
+  // STYLES CSS COMPLETS
+  const styles = `
+    @import url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css');
+    
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    
+    .dashboard-container {
+      display: flex;
+      min-height: 100vh;
+      background-color: #F1F5F9;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    
+    /* SIDEBAR */
+    .sidebar {
+      width: 280px;
+      background: linear-gradient(180deg, #1E293B 0%, #0F172A 100%);
+      color: #94A3B8;
+      display: flex;
+      flex-direction: column;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      box-shadow: 4px 0 20px rgba(0, 0, 0, 0.08);
+      z-index: 100;
+    }
+    
+    .sidebar-logo {
+      padding: 24px 20px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      margin-bottom: 20px;
+    }
+    
+    .sidebar-logo h2 {
+      color: white;
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    
+    .sidebar-logo h2 i {
+      color: #3B82F6;
+      font-size: 1.5rem;
+    }
+    
+    .sidebar-logo p {
+      color: #64748B;
+      font-size: 0.75rem;
+      margin: 8px 0 0 0;
+    }
+    
+    .sidebar-nav {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 0 12px;
+    }
+    
+    .nav-category {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #475569;
+      padding: 16px 12px 8px 12px;
+    }
+    
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border: none;
+      background: transparent;
+      color: #94A3B8;
+      font-size: 0.875rem;
+      font-weight: 500;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-align: left;
+      width: 100%;
+    }
+    
+    .nav-item i {
+      width: 20px;
+      font-size: 1rem;
+      color: #64748B;
+      transition: all 0.2s ease;
+    }
+    
+    .nav-item:hover {
+      background: rgba(59, 130, 246, 0.1);
+      color: #E2E8F0;
+    }
+    
+    .nav-item:hover i {
+      color: #3B82F6;
+    }
+    
+    .nav-item.active {
+      background: #3B82F6;
+      color: white;
+      box-shadow: 0 4px 6px -1px rgba(59, 130, 246, 0.3);
+    }
+    
+    .nav-item.active i {
+      color: white;
+    }
+    
+    .nav-badge {
+      margin-left: auto;
+      background: #EF4444;
+      color: white;
+      font-size: 0.7rem;
+      padding: 2px 6px;
+      border-radius: 20px;
+      font-weight: 600;
+    }
+    
+    .sidebar-footer {
+      padding: 20px 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      margin-top: auto;
+    }
+    
+    .user-info-sidebar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    
+    .user-avatar-sidebar {
+      width: 40px;
+      height: 40px;
+      background: #3B82F6;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      color: white;
+    }
+    
+    .user-details-sidebar {
+      flex: 1;
+    }
+    
+    .user-name-sidebar {
+      color: white;
+      font-weight: 600;
+      font-size: 0.875rem;
+    }
+    
+    .user-role-sidebar {
+      color: #64748B;
+      font-size: 0.7rem;
+    }
+    
+    .logout-btn-sidebar {
+      width: 100%;
+      padding: 10px;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #FCA5A5;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 500;
+      transition: all 0.2s ease;
+    }
+    
+    .logout-btn-sidebar:hover {
+      background: #EF4444;
+      color: white;
+      border-color: #EF4444;
+    }
+    
+    /* MAIN CONTENT */
+    .main-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 32px;
+    }
+    
+    .welcome-section {
+      background: linear-gradient(135deg, #EBF4FF 0%, #ECFDF5 100%);
+      padding: 2rem;
+      border-radius: 16px;
+      margin-bottom: 2rem;
+    }
+    
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
+    
+    .stat-card {
+      background: white;
+      padding: 1.5rem;
+      border-radius: 16px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      transition: all 0.3s ease;
+      border: 1px solid #E2E8F0;
+    }
+    
+    .stat-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 25px rgba(0, 0, 0, 0.08);
+    }
+    
+    .tab-content {
+      background: white;
+      border-radius: 16px;
+      padding: 2rem;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+      border: 1px solid #E2E8F0;
+    }
+    
+    .search-container {
+      background: white;
+      border-radius: 16px;
+      padding: 2rem;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+      border: 1px solid #E2E8F0;
+    }
+    
+    .search-steps {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 2rem;
+      position: relative;
+      padding: 0 1rem;
+    }
+    
+    .search-steps::before {
+      content: '';
+      position: absolute;
+      top: 20px;
+      left: 1rem;
+      right: 1rem;
+      height: 2px;
+      background: #E2E8F0;
+      z-index: 1;
+    }
+    
+    .step {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+      z-index: 2;
+    }
+    
+    .step-number {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: #E2E8F0;
+      color: #64748B;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+    }
+    
+    .step.active .step-number {
+      background: #3B82F6;
+      color: white;
+    }
+    
+    .step-label {
+      font-size: 0.875rem;
+      color: #64748B;
+    }
+    
+    .step.active .step-label {
+      color: #3B82F6;
+      font-weight: 600;
+    }
+    
+    .specialty-grid, .doctors-grid, .slots-grid {
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    }
+    
+    .specialty-card, .doctor-card {
+      padding: 1rem;
+      border-radius: 12px;
+      border: 1px solid #E2E8F0;
+      background: #F8FAFC;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-align: center;
+      font-weight: 500;
+    }
+    
+    .specialty-card:hover, .doctor-card:hover {
+      border-color: #3B82F6;
+      background: #EBF4FF;
+      color: #3B82F6;
+    }
+    
+    .appointments-list {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    
+    .appointment-card {
+      background: white;
+      border: 1px solid #E2E8F0;
+      border-radius: 12px;
+      padding: 1.25rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      transition: all 0.2s ease;
+    }
+    
+    .appointment-card:hover {
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+    }
+    
+    .appointment-info {
+      flex: 1;
+    }
+    
+    .messaging-fullscreen-wrapper {
+      height: calc(100vh - 180px);
+      min-height: 500px;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    
+    @media (max-width: 768px) {
+      .messaging-fullscreen-wrapper {
+        height: calc(100vh - 140px);
+      }
+      
+      .messaging-fullscreen-wrapper--active {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        height: 100% !important;
+        width: 100% !important;
+        z-index: 9999 !important;
+        border-radius: 0 !important;
+      }
+      
+      .teleconsult-mobile {
+        padding: 0 !important;
+      }
+    }
+    
+    .conference-active .sidebar {
+      display: none !important;
+    }
+    
+    .conference-active .main-content {
+      padding: 0 !important;
+    }
+    
+    .modal-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.6);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      z-index: 1000;
+    }
+    
+    .modal-content {
+      background: white;
+      padding: 2rem;
+      border-radius: 16px;
+      max-width: 450px;
+      width: 90%;
+      text-align: center;
+    }
+    
+    .card-section {
+      padding: 1.5rem;
+      background-color: #F8FAFC;
+      border-radius: 12px;
+      border: 1px solid #E2E8F0;
+      margin-bottom: 1.5rem;
+    }
+    
+    .section-title {
+      color: #1E293B;
+      margin-bottom: 1rem;
+      font-size: 1rem;
+      font-weight: 600;
+      border-bottom: 1px dashed #CBD5E1;
+      padding-bottom: 0.5rem;
+    }
+    
+    .section-title i {
+      color: #3B82F6;
+      margin-right: 0.5rem;
+    }
+    
+    .info-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem 2rem;
+    }
+    
+    .info-grid-medical {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+    
+    .info-item {
+      display: flex;
+      flex-direction: column;
+    }
+    
+    .info-full {
+      grid-column: 1 / -1;
+    }
+    
+    .info-label {
+      font-weight: 600;
+      color: #64748B;
+      font-size: 0.75rem;
+      margin-bottom: 0.25rem;
+    }
+    
+    .info-value {
+      color: #1E293B;
+      font-weight: 500;
+      padding: 0.5rem 0;
+      border-bottom: 1px dotted #CBD5E1;
+    }
+    
+    .medical-highlight {
+      color: #DC2626;
+      font-weight: 700;
+    }
+    
+    .info-textarea {
+      background-color: white;
+      border: 1px solid #CBD5E1;
+      border-radius: 8px;
+      padding: 1rem;
+      color: #1E293B;
+      min-height: 80px;
+      white-space: pre-wrap;
+    }
+  `;
+
   // Rendu principal
   return (
     <>
-      <style>{`
-        @import url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css');
-        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-        .dashboard-container { min-height: 100vh; background-color: #F9FAFB; font-family: 'Inter', sans-serif; }
-        .dashboard-header { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white; padding: 1rem 0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
-
-        /* ── Masquer header + tabs pendant l'appel vidéo sur mobile ── */
-        @media (max-width: 768px) {
-          .call-active .dashboard-header   { display: none !important; }
-          .call-active .tab-navigation     { display: none !important; }
-          .call-active .dashboard-main     { padding: 0 !important; margin: 0 !important; }
-          
-          .conference-active .dashboard-header { display: none !important; }
-          .conference-active .tab-navigation { display: none !important; }
-          .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
-          .conference-active .dashboard-main > div:first-child { flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
-          .conference-active .tab-content { padding: 0 !important; margin: 0 !important; flex: 1 !important; min-height: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
-          .conference-active .tab-content > div { flex: 1 !important; min-height: 0 !important; height: 100% !important; }
-        }
-        
-        /* Version desktop aussi */
-        .conference-active .dashboard-header { display: none !important; }
-        .conference-active .tab-navigation { display: none !important; }
-        .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
-        .conference-active .dashboard-main > div:first-child { flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
-        .conference-active .tab-content { padding: 0 !important; margin: 0 !important; flex: 1 !important; min-height: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
-        .conference-active .tab-content > div { flex: 1 !important; min-height: 0 !important; height: 100% !important; }
-        
-        .header-content { max-width: 1200px; margin: 0 auto; padding: 0 1rem; display: flex; justify-content: space-between; align-items: center; }
-        .logo { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; font-weight: 700; }
-        .user-menu { display: flex; align-items: center; gap: 1rem; }
-        .avatar { width: 40px; height: 40px; border-radius: 50%; background-color: white; color: #3B82F6; display: flex; align-items: center; justify-content: center; font-weight: 600; } 
-        .logout-btn { background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.3); color: white; padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; transition: all 0.3s ease; } 
-        .logout-btn:hover { background: rgba(255, 255, 255, 0.3); }
-        
-        .dashboard-main { max-width: 1200px; margin: 0 auto; padding: 2rem 1rem; }
-        .dashboard-main.teleconsult-mobile { padding: 0 !important; }
-        
-        .welcome-section { background: linear-gradient(135deg, #EBF4FF 0%, #ECFDF5 100%); padding: 2rem; border-radius: 12px; margin-bottom: 2rem; text-align: center; } 
-        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; } 
-        .stat-card { background: white; padding: 1.5rem; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); display: flex; align-items: center; gap: 1rem; transition: transform 0.3s ease; } 
-        .stat-card:hover { transform: translateY(-2px); }
-        .tab-navigation { display: flex; gap: 0.5rem; margin-bottom: 2rem; border-bottom: 1px solid #E5E7EB; overflow-x: auto; padding-bottom: 2px; }
-        .tab-button { flex-shrink: 0; padding: 1rem 1.5rem; background: none; border: none; cursor: pointer; font-weight: 500; color: #6B7280; border-bottom: 2px solid transparent; transition: all 0.3s ease; display: flex; align-items: center; gap: 0.5rem; } 
-        .tab-button.active { color: #3B82F6; border-bottom-color: #3B82F6; } 
-        .tab-content { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); } 
-        .search-container { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); margin-bottom: 2rem; }
-        .search-steps { display: flex; justify-content: space-between; margin-bottom: 2rem; position: relative; padding: 0 1rem; } 
-        .search-steps::before { content: ''; position: absolute; top: 20px; left: 1rem; right: 1rem; height: 2px; background: #E5E7EB; z-index: 1; } 
-        .step { display: flex; flex-direction: column; align-items: center; position: relative; z-index: 2; } 
-        .step-number { width: 40px; height: 40px; border-radius: 50%; background: #E5E7EB; color: #6B7280; display: flex; align-items: center; justify-content: center; font-weight: 600; margin-bottom: 0.5rem; } 
-        .step.active .step-number { background: #3B82F6; color: white; } 
-        .step-label { font-size: 0.875rem; color: #6B7280; } 
-        .step.active .step-label { color: #3B82F6; font-weight: 600; } 
-        .specialty-grid, .doctors-grid, .slots-grid { display: grid; gap: 1rem; margin-top: 1rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-        .specialty-card, .doctor-card { padding: 1.5rem; border-radius: 12px; border: 1px solid #E5E7EB; background-color: #F9FAFB; color: #1E293B; font-weight: 600; cursor: pointer; transition: all 0.2s ease; text-align: center; }
-        .specialty-card:hover, .doctor-card:hover { border-color: #3B82F6; background-color: #EBF4FF; color: #3B82F6; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
-        .slots-grid button:hover { background-color: #C3DAFF !important; }
-        .appointments-list { display: flex; flex-direction: column; gap: 1rem; }
-
-        /* ── Messagerie : structure Telegram ── */
-        .messaging-fullscreen-wrapper {
-          /* Desktop : hauteur fixe dans le dashboard */
-          height: calc(100vh - 180px);
-          min-height: 500px;
-          border-radius: 12px;
-          overflow: hidden;
-        }
-        @media (max-width: 768px) {
-          /* Mobile liste : hauteur normale, dashboard accessible */
-          .messaging-fullscreen-wrapper {
-            height: calc(100vh - 160px);
-            min-height: 400px;
-            border-radius: 8px;
-            overflow: hidden;
-          }
-          /* Mobile conversation ouverte : plein écran comme Telegram */
-          .messaging-fullscreen-wrapper--active {
-            position: fixed !important;
-            top: 0 !important;
-            left: 0 !important;
-            right: 0 !important;
-            bottom: 0 !important;
-            height: 100% !important;
-            width: 100% !important;
-            z-index: 9999 !important;
-            border-radius: 0 !important;
-          }
-        }
-        .appointment-card { background: white; border: 1px solid #E5E7EB; border-radius: 8px; padding: 1.5rem; display: flex; justify-content: space-between; align-items: center; transition: all 0.3s ease; } 
-        .appointment-card:hover { box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
-        .appointment-info { flex: 1; }
-        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.6); display: flex; justify-content: center; align-items: center; z-index: 1000; } 
-        .modal-content { background: white; padding: 2rem; border-radius: 12px; max-width: 450px; width: 90%; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); text-align: center; } 
-        .modal-actions { margin-top: 1.5rem; display: flex; justify-content: center; gap: 1rem; } 
-        .btn-secondary { padding: 0.75rem 1.5rem; border-radius: 8px; background-color: #E5E7EB; border: none; color: #374151; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
-        .btn-danger { padding: 0.75rem 1.5rem; border-radius: 8px; border: none; background-color: #EF4444; color: white; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
-        .btn-danger-outline:disabled { border-color: #FCA5A5 !important; color: #FCA5A5 !important; cursor: not-allowed !important; }
-      `}</style>
+      <style>{styles}</style>
       
-      <div className={`dashboard-container${callActive ? ' call-active' : ''}${isConferenceActive ? ' conference-active' : ''}`}>
-        <header className="dashboard-header">
-          <div className="header-content">
-            <div className="logo">
+      <div className={`dashboard-container ${callActive ? 'call-active' : ''} ${isConferenceActive ? 'conference-active' : ''}`}>
+        
+        {/* SIDEBAR MENU VERTICAL */}
+        <aside className="sidebar">
+          <div className="sidebar-logo">
+            <h2>
               <i className="fas fa-heartbeat"></i> Karangue Santé
-            </div>
-            <div className="user-menu">
-              <div className="avatar">
+            </h2>
+            <p>Plateforme Patient</p>
+          </div>
+
+          <nav className="sidebar-nav">
+            <div className="nav-category">GÉNÉRAL</div>
+            
+            <button 
+              className={`nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
+              onClick={() => setActiveTab('dashboard')}
+            >
+              <i className="fas fa-th-large"></i>
+              <span>Tableau de bord</span>
+            </button>
+
+            <button 
+              className={`nav-item ${activeTab === 'search' ? 'active' : ''}`}
+              onClick={() => setActiveTab('search')}
+            >
+              <i className="fas fa-calendar-plus"></i>
+              <span>Prendre RDV</span>
+            </button>
+
+            <div className="nav-category">MÉDICAL</div>
+
+            <button 
+              className={`nav-item ${activeTab === 'medical-record' ? 'active' : ''}`}
+              onClick={() => setActiveTab('medical-record')}
+            >
+              <i className="fas fa-folder-medical"></i>
+              <span>Dossier médical</span>
+            </button>
+
+            <button 
+              className={`nav-item ${activeTab === 'profile-card' ? 'active' : ''}`}
+              onClick={() => setActiveTab('profile-card')}
+            >
+              <i className="fas fa-id-card"></i>
+              <span>Ma fiche patient</span>
+            </button>
+
+            <button 
+              className={`nav-item ${activeTab === 'prescriptions' ? 'active' : ''}`}
+              onClick={() => setActiveTab('prescriptions')}
+            >
+              <i className="fas fa-file-prescription"></i>
+              <span>Ordonnances</span>
+            </button>
+
+            <button 
+              className={`nav-item ${activeTab === 'documents' ? 'active' : ''}`}
+              onClick={() => setActiveTab('documents')}
+            >
+              <i className="fas fa-folder-open"></i>
+              <span>Documents</span>
+            </button>
+
+            <div className="nav-category">COMMUNICATION</div>
+
+            <button 
+              className={`nav-item ${activeTab === 'messaging' ? 'active' : ''}`}
+              onClick={() => setActiveTab('messaging')}
+            >
+              <i className="fas fa-comments"></i>
+              <span>Messagerie</span>
+              {unreadCount > 0 && <span className="nav-badge">{unreadCount}</span>}
+            </button>
+
+            <button 
+              className={`nav-item ${activeTab === 'teleconsultation' ? 'active' : ''}`}
+              onClick={() => setActiveTab('teleconsultation')}
+            >
+              <i className="fas fa-video"></i>
+              <span>Téléconsultation</span>
+            </button>
+
+            <button 
+              className={`nav-item ${activeTab === 'conference' ? 'active' : ''}`}
+              onClick={() => setActiveTab('conference')}
+            >
+              <i className="fas fa-chalkboard-user"></i>
+              <span>Conférence</span>
+            </button>
+
+            <div className="nav-category">COMPTE</div>
+
+            <button 
+              className={`nav-item ${activeTab === 'profile' ? 'active' : ''}`}
+              onClick={() => setActiveTab('profile')}
+            >
+              <i className="fas fa-user-cog"></i>
+              <span>Modifier profil</span>
+            </button>
+          </nav>
+
+          <div className="sidebar-footer">
+            <div className="user-info-sidebar">
+              <div className="user-avatar-sidebar">
                 {user?.firstname?.[0]}{user?.lastname?.[0]}
               </div>
-              <button onClick={handleLogout} className="logout-btn">
-                Déconnexion <i className="fas fa-sign-out-alt"></i>
-              </button>
+              <div className="user-details-sidebar">
+                <div className="user-name-sidebar">
+                  {user?.firstname} {user?.lastname}
+                </div>
+                <div className="user-role-sidebar">Patient</div>
+              </div>
             </div>
+            <button onClick={handleLogout} className="logout-btn-sidebar">
+              <i className="fas fa-sign-out-alt" style={{ marginRight: '8px' }}></i>
+              Déconnexion
+            </button>
           </div>
-        </header>
+        </aside>
 
-        {/* MODIFICATION: Mise à jour de la className du main */}
-        <main className={`dashboard-main ${activeTab === 'teleconsultation' && window.innerWidth <= 768 ? 'teleconsult-mobile' : ''}`}>
-          
-          {/* ✅ MODIFICATION 7: Navigation par onglets - toujours visible sauf quand isConferenceActive est true */}
-          {!isConferenceActive && (
-            <div className="tab-navigation">
-              <button 
-                className={`tab-button ${activeTab === 'dashboard' ? 'active' : ''}`}
-                onClick={() => setActiveTab('dashboard')}
-              >
-                <i className="fas fa-home"></i> Tableau de bord
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'search' ? 'active' : ''}`}
-                onClick={() => setActiveTab('search')}
-              >
-                <i className="fas fa-search"></i> Prendre Rendez-vous
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'profile-card' ? 'active' : ''}`}
-                onClick={() => setActiveTab('profile-card')}
-              >
-                <i className="fas fa-file-alt"></i> Ma Fiche Patient
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'medical-record' ? 'active' : ''}`}
-                onClick={() => setActiveTab('medical-record')}
-              >
-                <i className="fas fa-notes-medical"></i> Dossier Médical
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'profile' ? 'active' : ''}`}
-                onClick={() => {
-                  setActiveTab('profile');
-                  setProfileMessage('');
-                }}
-              >
-                <i className="fas fa-user-edit"></i> Modifier Profil
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'messaging' ? 'active' : ''}`}
-                onClick={() => setActiveTab('messaging')}
-              >
-                <i className="fas fa-comments"></i> Messagerie
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'teleconsultation' ? 'active' : ''}`}
-                onClick={() => setActiveTab('teleconsultation')}
-              >
-                <i className="fas fa-video"></i> Téléconsultation
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'conference' ? 'active' : ''}`}
-                onClick={() => setActiveTab('conference')}
-                style={{
-                  backgroundColor: activeTab === 'conference' ? '#3B82F6' : 'transparent',
-                  color: activeTab === 'conference' ? 'white' : '#6B7280',
-                  borderRadius: activeTab === 'conference' ? '8px' : '0',
-                }}
-              >
-                <span role="img" aria-label="conférence">📹</span> Conférence
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'prescriptions' ? 'active' : ''}`}
-                onClick={() => setActiveTab('prescriptions')}
-              >
-                <i className="fas fa-file-prescription"></i> Ordonnances
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'documents' ? 'active' : ''}`}
-                onClick={() => setActiveTab('documents')}
-              >
-                <i className="fas fa-folder-open"></i> Documents
-              </button>
-            </div>
-          )}
-          
-          {/* Contenu de l'onglet actif */}
+        {/* MAIN CONTENT */}
+        <main className={`main-content ${activeTab === 'teleconsultation' && window.innerWidth <= 768 ? 'teleconsult-mobile' : ''}`}>
           {renderTabContent()}
-
         </main>
 
         {/* Modal de confirmation d'annulation */}
         {cancelModal.isOpen && cancelModal.appointment && (
           <div className="modal-overlay">
             <div className="modal-content">
-              <h3 style={{ marginBottom: '1rem', color: '#1E293B' }}>
-                Confirmer l'annulation
-              </h3>
-              <p style={{ color: '#6B7280' }}>
-                Êtes-vous sûr de vouloir annuler votre rendez-vous du{' '}
-                <strong>{formatDate(cancelModal.appointment?.date)}</strong> avec{' '}
-                <strong>Dr. {cancelModal.appointment?.doctor?.firstname} {cancelModal.appointment?.doctor?.lastname}</strong> ?
+              <h3 style={{ marginBottom: '1rem' }}>Confirmer l'annulation</h3>
+              <p>
+                Annuler le rendez-vous du{' '}
+                <strong>{formatDate(cancelModal.appointment?.date)}</strong> ?
               </p>
-              <p style={{ color: '#EF4444', marginTop: '1rem', fontSize: '0.875rem' }}>
-                <i className="fas fa-exclamation-triangle"></i> Cette action est irréversible.
-              </p>
-              
-              <div className="modal-actions">
+              <div style={{ marginTop: '1.5rem', display: 'flex', gap: '1rem', justifyContent: 'center' }}>
                 <button 
-                  className="btn-secondary"
+                  style={{ padding: '0.5rem 1.5rem', borderRadius: '8px', border: '1px solid #CBD5E1', background: 'white', cursor: 'pointer' }}
                   onClick={() => setCancelModal({ isOpen: false, appointment: null })}
                 >
-                  Annuler
+                  Non
                 </button>
                 <button 
-                  className="btn-danger"
+                  style={{ padding: '0.5rem 1.5rem', borderRadius: '8px', border: 'none', background: '#EF4444', color: 'white', cursor: 'pointer' }}
                   onClick={() => handleCancelAppointment(cancelModal.appointment._id)}
                 >
-                  <i className="fas fa-times"></i> Confirmer l'annulation
+                  Oui, annuler
                 </button>
               </div>
             </div>

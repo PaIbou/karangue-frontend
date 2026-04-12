@@ -1,4 +1,4 @@
-// PatientDashboard.js - VERSION OPTIMISÉE PRODUCTION AVEC ONGLET CONFÉRENCE PLEIN ÉCRAN
+// PatientDashboard.js - VERSION OPTIMISÉE PRODUCTION AVEC NAVIGATION RESPONSIVE INTELLIGENTE
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -29,6 +29,466 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// Hook personnalisé pour la détection responsive
+const useResponsiveMenu = () => {
+  const [windowWidth, setWindowWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
+  const [isMobile, setIsMobile] = useState(windowWidth < 768);
+  const [isTablet, setIsTablet] = useState(windowWidth >= 768 && windowWidth < 1024);
+
+  useEffect(() => {
+    const handleResize = () => {
+      const width = window.innerWidth;
+      setWindowWidth(width);
+      setIsMobile(width < 768);
+      setIsTablet(width >= 768 && width < 1024);
+    };
+    
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  return { isMobile, isTablet, windowWidth };
+};
+
+// Configuration des menus
+const menuItems = [
+  { id: 'dashboard', label: 'Accueil', icon: 'fa-home', priority: 1, group: 'main' },
+  { id: 'search', label: 'Rendez-vous', icon: 'fa-search', priority: 2, group: 'main' },
+  { id: 'profile-card', label: 'Fiche Patient', icon: 'fa-file-alt', priority: 3, group: 'medical' },
+  { id: 'medical-record', label: 'Dossier Médical', icon: 'fa-notes-medical', priority: 4, group: 'medical' },
+  { id: 'messaging', label: 'Messages', icon: 'fa-comments', priority: 5, group: 'communication', badge: true },
+  { id: 'teleconsultation', label: 'Téléconsultation', icon: 'fa-video', priority: 6, group: 'communication' },
+  { id: 'conference', label: 'Conférence', icon: 'fa-video', priority: 7, group: 'communication', special: true },
+  { id: 'prescriptions', label: 'Ordonnances', icon: 'fa-file-prescription', priority: 8, group: 'documents' },
+  { id: 'documents', label: 'Documents', icon: 'fa-folder-open', priority: 9, group: 'documents' },
+  { id: 'profile', label: 'Modifier Profil', icon: 'fa-user-edit', priority: 10, group: 'settings' }
+];
+
+// Composant de navigation intelligent
+const SmartNavigation = ({ activeTab, setActiveTab, unreadMessages = 0 }) => {
+  const { isMobile, isTablet } = useResponsiveMenu();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [showDropdown, setShowDropdown] = useState(false);
+
+  // Détermine combien d'items afficher selon la taille d'écran
+  const getVisibleItemsCount = useCallback(() => {
+    if (isMobile) return 4;
+    if (isTablet) return 6;
+    return 10;
+  }, [isMobile, isTablet]);
+
+  // Sépare les items visibles de ceux dans le menu "Plus"
+  const { visibleItems, moreItems } = useMemo(() => {
+    const visibleCount = getVisibleItemsCount();
+    const prioritizedItems = [...menuItems].sort((a, b) => a.priority - b.priority);
+    
+    if (isMobile) {
+      const essentialIds = ['dashboard', 'search', 'messaging', 'teleconsultation'];
+      const essential = prioritizedItems.filter(item => essentialIds.includes(item.id));
+      const others = prioritizedItems.filter(item => !essentialIds.includes(item.id));
+      return {
+        visibleItems: essential,
+        moreItems: others
+      };
+    }
+    
+    return {
+      visibleItems: prioritizedItems.slice(0, visibleCount),
+      moreItems: prioritizedItems.slice(visibleCount)
+    };
+  }, [getVisibleItemsCount, isMobile]);
+
+  // Version mobile
+  if (isMobile) {
+    return (
+      <>
+        <div className="mobile-nav">
+          <div className="mobile-tabs">
+            {visibleItems.map(item => (
+              <button
+                key={item.id}
+                className={`mobile-tab ${activeTab === item.id ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setIsMenuOpen(false);
+                }}
+              >
+                <i className={`fas ${item.icon}`}></i>
+                <span>{item.label}</span>
+                {item.badge && unreadMessages > 0 && (
+                  <span className="badge">{unreadMessages > 99 ? '99+' : unreadMessages}</span>
+                )}
+              </button>
+            ))}
+            
+            <button 
+              className={`mobile-tab more-btn ${isMenuOpen ? 'active' : ''}`}
+              onClick={() => setIsMenuOpen(!isMenuOpen)}
+            >
+              <i className={`fas ${isMenuOpen ? 'fa-times' : 'fa-ellipsis-h'}`}></i>
+              <span>{isMenuOpen ? 'Fermer' : 'Plus'}</span>
+            </button>
+          </div>
+
+          {isMenuOpen && (
+            <div className="mobile-more-menu">
+              <div className="mobile-more-header">
+                <h4>Toutes les options</h4>
+              </div>
+              {moreItems.map(item => (
+                <button
+                  key={item.id}
+                  className={`mobile-more-item ${activeTab === item.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setIsMenuOpen(false);
+                  }}
+                >
+                  <i className={`fas ${item.icon}`}></i>
+                  <span>{item.label}</span>
+                  {item.badge && unreadMessages > 0 && (
+                    <span className="badge">{unreadMessages > 99 ? '99+' : unreadMessages}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <style>{`
+          .mobile-nav {
+            position: sticky;
+            top: 0;
+            background: white;
+            border-bottom: 1px solid #E5E7EB;
+            z-index: 100;
+          }
+          
+          .mobile-tabs {
+            display: flex;
+            justify-content: space-around;
+            padding: 0.5rem 0;
+            background: white;
+          }
+          
+          .mobile-tab {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.25rem;
+            padding: 0.5rem;
+            background: none;
+            border: none;
+            color: #6B7280;
+            font-size: 0.7rem;
+            cursor: pointer;
+            position: relative;
+            transition: all 0.2s ease;
+          }
+          
+          .mobile-tab i {
+            font-size: 1.25rem;
+          }
+          
+          .mobile-tab.active {
+            color: #3B82F6;
+          }
+          
+          .mobile-tab .badge {
+            position: absolute;
+            top: 0;
+            right: 20%;
+            background: #EF4444;
+            color: white;
+            border-radius: 10px;
+            padding: 0.125rem 0.375rem;
+            font-size: 0.625rem;
+            min-width: 16px;
+          }
+          
+          .mobile-more-menu {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: white;
+            border-radius: 0 0 12px 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            max-height: 60vh;
+            overflow-y: auto;
+            z-index: 101;
+            animation: slideDown 0.3s ease;
+          }
+          
+          @keyframes slideDown {
+            from {
+              opacity: 0;
+              transform: translateY(-10px);
+            }
+            to {
+              opacity: 1;
+              transform: translateY(0);
+            }
+          }
+          
+          .mobile-more-header {
+            padding: 1rem;
+            border-bottom: 1px solid #F3F4F6;
+            background: #F9FAFB;
+          }
+          
+          .mobile-more-header h4 {
+            margin: 0;
+            color: #1E293B;
+            font-size: 0.875rem;
+          }
+          
+          .mobile-more-item {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            width: 100%;
+            padding: 1rem;
+            background: none;
+            border: none;
+            border-bottom: 1px solid #F3F4F6;
+            text-align: left;
+            cursor: pointer;
+            transition: background 0.2s ease;
+            position: relative;
+          }
+          
+          .mobile-more-item:hover {
+            background: #F9FAFB;
+          }
+          
+          .mobile-more-item.active {
+            background: #EBF4FF;
+            color: #3B82F6;
+          }
+          
+          .mobile-more-item i {
+            width: 24px;
+            color: #3B82F6;
+          }
+          
+          .mobile-more-item .badge {
+            margin-left: auto;
+            background: #EF4444;
+            color: white;
+            border-radius: 10px;
+            padding: 0.125rem 0.5rem;
+            font-size: 0.75rem;
+          }
+        `}</style>
+      </>
+    );
+  }
+
+  // Version tablette et desktop
+  return (
+    <div className="tab-navigation-wrapper">
+      <div className="tab-navigation">
+        {visibleItems.map(item => (
+          <button
+            key={item.id}
+            className={`tab-button ${activeTab === item.id ? 'active' : ''}`}
+            onClick={() => setActiveTab(item.id)}
+            style={item.special ? {
+              background: activeTab === item.id ? '#3B82F6' : 'transparent',
+              color: activeTab === item.id ? 'white' : '#6B7280',
+              borderRadius: activeTab === item.id ? '8px' : '0',
+            } : {}}
+          >
+            <i className={`fas ${item.icon}`}></i>
+            <span>{item.label}</span>
+            {item.badge && unreadMessages > 0 && (
+              <span className="nav-badge">{unreadMessages > 99 ? '99+' : unreadMessages}</span>
+            )}
+          </button>
+        ))}
+        
+        {moreItems.length > 0 && (
+          <div 
+            className="dropdown-nav"
+            onMouseEnter={() => setShowDropdown(true)}
+            onMouseLeave={() => setShowDropdown(false)}
+          >
+            <button className="dropdown-trigger">
+              <i className="fas fa-ellipsis-h"></i> Plus
+            </button>
+            {showDropdown && (
+              <div className="dropdown-menu">
+                {moreItems.map(item => (
+                  <button
+                    key={item.id}
+                    className={`dropdown-item ${activeTab === item.id ? 'active' : ''}`}
+                    onClick={() => setActiveTab(item.id)}
+                  >
+                    <i className={`fas ${item.icon}`}></i>
+                    <span>{item.label}</span>
+                    {item.badge && unreadMessages > 0 && (
+                      <span className="badge">{unreadMessages > 99 ? '99+' : unreadMessages}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <style>{`
+        .tab-navigation-wrapper {
+          position: relative;
+        }
+        
+        .tab-navigation {
+          display: flex;
+          gap: 0.5rem;
+          margin-bottom: 2rem;
+          border-bottom: 1px solid #E5E7EB;
+          overflow-x: auto;
+          padding-bottom: 2px;
+          scrollbar-width: thin;
+        }
+        
+        .tab-navigation::-webkit-scrollbar {
+          height: 4px;
+        }
+        
+        .tab-navigation::-webkit-scrollbar-track {
+          background: #F3F4F6;
+        }
+        
+        .tab-navigation::-webkit-scrollbar-thumb {
+          background: #D1D5DB;
+          border-radius: 2px;
+        }
+        
+        .tab-button {
+          flex-shrink: 0;
+          padding: 1rem 1.5rem;
+          background: none;
+          border: none;
+          cursor: pointer;
+          font-weight: 500;
+          color: #6B7280;
+          border-bottom: 2px solid transparent;
+          transition: all 0.3s ease;
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          position: relative;
+        }
+        
+        .tab-button:hover {
+          color: #3B82F6;
+          background: #F9FAFB;
+        }
+        
+        .tab-button.active {
+          color: #3B82F6;
+          border-bottom-color: #3B82F6;
+        }
+        
+        .nav-badge {
+          background: #EF4444;
+          color: white;
+          border-radius: 10px;
+          padding: 0.125rem 0.5rem;
+          font-size: 0.75rem;
+          margin-left: 0.25rem;
+        }
+        
+        .dropdown-nav {
+          position: relative;
+          display: inline-flex;
+        }
+        
+        .dropdown-trigger {
+          padding: 1rem 1.5rem;
+          background: none;
+          border: none;
+          cursor: pointer;
+          font-weight: 500;
+          color: #6B7280;
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          transition: all 0.3s ease;
+        }
+        
+        .dropdown-trigger:hover {
+          color: #3B82F6;
+          background: #F9FAFB;
+        }
+        
+        .dropdown-menu {
+          position: absolute;
+          top: 100%;
+          right: 0;
+          background: white;
+          border-radius: 8px;
+          box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+          min-width: 220px;
+          z-index: 50;
+          animation: fadeIn 0.2s ease;
+        }
+        
+        @keyframes fadeIn {
+          from {
+            opacity: 0;
+            transform: translateY(-10px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+        
+        .dropdown-item {
+          display: flex;
+          align-items: center;
+          gap: 0.75rem;
+          width: 100%;
+          padding: 0.75rem 1rem;
+          background: none;
+          border: none;
+          text-align: left;
+          cursor: pointer;
+          transition: background 0.2s ease;
+          color: #374151;
+        }
+        
+        .dropdown-item:hover {
+          background: #F3F4F6;
+        }
+        
+        .dropdown-item.active {
+          background: #EBF4FF;
+          color: #3B82F6;
+        }
+        
+        .dropdown-item i {
+          width: 20px;
+          color: #3B82F6;
+        }
+        
+        .dropdown-item .badge {
+          margin-left: auto;
+          background: #EF4444;
+          color: white;
+          border-radius: 10px;
+          padding: 0.125rem 0.5rem;
+          font-size: 0.75rem;
+        }
+      `}</style>
+    </div>
+  );
+};
+
 const PatientDashboard = () => {
   const navigate = useNavigate();
   
@@ -37,18 +497,12 @@ const PatientDashboard = () => {
     return localStorage.getItem('patientActiveTab') || 'dashboard';
   });
   
-  // ── Masque navbar + tabs quand l'appel vidéo est actif (PC + Mobile) ──
-  // PatientCalling appelle onCallStatusChange(status) à chaque changement.
-  // On masque seulement quand status === 'connected' (pas idle, calling, ended).
+  // États pour la gestion des appels et conférences
   const [callActive, setCallActive] = useState(false);
   const [chatFullscreen, setChatFullscreen] = useState(false);
-  
-  // ✅ MODIFICATION 1: Ajouter un état pour détecter si l'utilisateur est DANS une salle de conférence
   const [isInConferenceRoom, setIsInConferenceRoom] = useState(false);
-  
-  // ✅ MODIFICATION 2: Détecter si on doit masquer header et onglets
-  // Masquer uniquement quand l'onglet conférence est actif ET que l'utilisateur est dans une salle
   const [isConferenceActive, setIsConferenceActive] = useState(false);
+  const [unreadMessages, setUnreadMessages] = useState(0);
   
   const handleCallStatusChange = useCallback((status) => {
     setCallActive(status === 'connected');
@@ -91,8 +545,8 @@ const PatientDashboard = () => {
     firstname: false,
     lastname: false,
     email: false,
-    phone: true, // Optionnel donc true par défaut
-    weight: true, // Optionnel donc true par défaut
+    phone: true,
+    weight: true,
   });
 
   // Référence pour vérifier si le composant est monté
@@ -106,9 +560,8 @@ const PatientDashboard = () => {
     localStorage.setItem('patientActiveTab', activeTab);
   }, [activeTab]);
 
-  // ✅ MODIFICATION 3: Détecter l'onglet conférence et l'état dans la salle
+  // Détection de l'onglet conférence
   useEffect(() => {
-    // Masquer header et onglets uniquement si on est sur l'onglet conférence ET dans une salle
     setIsConferenceActive(activeTab === 'conference' && isInConferenceRoom);
   }, [activeTab, isInConferenceRoom]);
 
@@ -120,7 +573,7 @@ const PatientDashboard = () => {
     };
   }, []);
 
-  // Chargement initial des données (parallélisé)
+  // Chargement initial des données
   useEffect(() => {
     const token = localStorage.getItem('token');
     const userType = localStorage.getItem('userType');
@@ -133,7 +586,6 @@ const PatientDashboard = () => {
     const loadInitialData = async () => {
       setIsLoading(true);
       try {
-        // Exécution parallèle des deux appels principaux
         await Promise.all([
           fetchUserData(),
           fetchPatientAppointments()
@@ -158,7 +610,6 @@ const PatientDashboard = () => {
       if (isMountedRef.current) {
         setUser(res.data.user);
         
-        // Initialise les données du profil avec tous les champs
         setProfileData({
           firstname: res.data.user.firstname || '',
           lastname: res.data.user.lastname || '',
@@ -171,7 +622,6 @@ const PatientDashboard = () => {
           medicalHistoryNotes: res.data.user.medicalHistoryNotes || ''
         });
 
-        // Initialise l'état de validation
         setValidation({
           firstname: !!res.data.user.firstname,
           lastname: !!res.data.user.lastname,
@@ -246,7 +696,7 @@ const PatientDashboard = () => {
     }
   }, []);
 
-  // Handlers de recherche avec useCallback
+  // Handlers de recherche
   const handleSpecialtySelect = useCallback(async (specialty) => {
     setSelectedSpecialty(specialty);
     await fetchDoctorsBySpecialty(specialty);
@@ -266,7 +716,6 @@ const PatientDashboard = () => {
       alert('Rendez-vous réservé avec succès !');
       await fetchPatientAppointments();
       
-      // Réinitialiser la recherche
       setSearchStep(1);
       setSelectedSpecialty('');
       setSelectedDoctor('');
@@ -346,7 +795,6 @@ const PatientDashboard = () => {
   const handleProfileUpdate = useCallback(async (e) => {
     e.preventDefault();
     
-    // Vérifie si tous les champs requis sont valides
     if (!validation.firstname || !validation.lastname || !validation.email || !validation.phone || !validation.weight) {
       setProfileMessage('Veuillez corriger les erreurs dans le formulaire.');
       return;
@@ -356,7 +804,6 @@ const PatientDashboard = () => {
     setProfileMessage('');
 
     try {
-      // Prépare les données à envoyer
       const dataToSend = {
         ...profileData,
         weight: profileData.weight === '' ? null : parseFloat(profileData.weight),
@@ -370,7 +817,6 @@ const PatientDashboard = () => {
         setUser(res.data.user);
         setProfileMessage('Profil mis à jour avec succès ! ✅');
         
-        // Réinitialise le message après 3 secondes
         setTimeout(() => {
           if (isMountedRef.current) {
             setProfileMessage('');
@@ -396,7 +842,7 @@ const PatientDashboard = () => {
   const handleLogout = useCallback(() => {
     localStorage.removeItem('token');
     localStorage.removeItem('userType');
-    localStorage.removeItem('patientActiveTab'); // Nettoyage
+    localStorage.removeItem('patientActiveTab');
     navigate('/');
   }, [navigate]);
 
@@ -440,7 +886,7 @@ const PatientDashboard = () => {
     return { futureAppointments, pastAppointments, nextAppointment };
   }, [appointments]);
 
-  // ✅ MODIFICATION 4: Handlers pour la conférence
+  // Handlers pour la conférence
   const handleEnterConferenceRoom = useCallback(() => {
     setIsInConferenceRoom(true);
   }, []);
@@ -456,7 +902,6 @@ const PatientDashboard = () => {
         <i className="fas fa-file-alt" style={{ marginRight: '0.5rem' }}></i> Ma Fiche Patient
       </h3>
       
-      {/* Informations de base */}
       <div className="card-section">
         <h4 className="section-title">
           <i className="fas fa-id-card"></i> Informations Personnelles
@@ -487,7 +932,6 @@ const PatientDashboard = () => {
         </div>
       </div>
       
-      {/* Informations médicales */}
       <div className="card-section" style={{ marginTop: '2rem' }}>
         <h4 className="section-title">
           <i className="fas fa-notes-medical"></i> Dossier Médical
@@ -620,7 +1064,6 @@ const PatientDashboard = () => {
       )}
 
       <form onSubmit={handleProfileUpdate}>
-        {/* Section Informations de base */}
         <div style={{ marginBottom: '2rem', padding: '1.5rem', backgroundColor: '#F9FAFB', borderRadius: '8px' }}>
           <h4 style={{ color: '#1E293B', marginBottom: '1rem', fontSize: '1.1rem', fontWeight: '600' }}>
             <i className="fas fa-id-card" style={{ marginRight: '0.5rem', color: '#3B82F6' }}></i>
@@ -696,7 +1139,6 @@ const PatientDashboard = () => {
           </div>
         </div>
 
-        {/* Section Coordonnées */}
         <div style={{ marginBottom: '2rem', padding: '1.5rem', backgroundColor: '#F9FAFB', borderRadius: '8px' }}>
           <h4 style={{ color: '#1E293B', marginBottom: '1rem', fontSize: '1.1rem', fontWeight: '600' }}>
             <i className="fas fa-address-book" style={{ marginRight: '0.5rem', color: '#3B82F6' }}></i>
@@ -749,7 +1191,6 @@ const PatientDashboard = () => {
           </div>
         </div>
 
-        {/* Section Informations médicales */}
         <div style={{ marginBottom: '2rem', padding: '1.5rem', backgroundColor: '#F9FAFB', borderRadius: '8px' }}>
           <h4 style={{ color: '#1E293B', marginBottom: '1rem', fontSize: '1.1rem', fontWeight: '600' }}>
             <i className="fas fa-heartbeat" style={{ marginRight: '0.5rem', color: '#3B82F6' }}></i>
@@ -970,7 +1411,6 @@ const PatientDashboard = () => {
 
     return (
       <>
-        {/* Section de bienvenue */}
         <div className="welcome-section">
           <h2 style={{ color: '#1E293B', marginBottom: '0.5rem' }}>
             Bienvenue, {user?.firstname} {user?.lastname} !
@@ -980,7 +1420,6 @@ const PatientDashboard = () => {
           </p>
         </div>
 
-        {/* Statistiques rapides */}
         <div className="stats-grid">
           <div className="stat-card">
             <div style={{ color: '#3B82F6', fontSize: '1.5rem' }}><i className="fas fa-calendar-check"></i></div>
@@ -1017,7 +1456,6 @@ const PatientDashboard = () => {
           </div>
         </div>
 
-        {/* Prochain rendez-vous détaillé */}
         {nextAppointment && (
           <div className="tab-content" style={{ marginBottom: '2rem' }}>
             <h3 style={{ color: '#3B82F6', marginBottom: '1rem' }}>Prochain Rendez-vous</h3>
@@ -1049,7 +1487,6 @@ const PatientDashboard = () => {
         <i className="fas fa-search" style={{ marginRight: '0.5rem' }}></i> Trouver un Rendez-vous
       </h3>
       
-      {/* Bouton Nouvelle recherche / Annuler */}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
         {!isSearching && (
           <button 
@@ -1104,7 +1541,6 @@ const PatientDashboard = () => {
             </div>
           </div>
 
-          {/* Étape 1: Sélection de Spécialité */}
           {searchStep === 1 && (
             <div className="tab-content" style={{ marginTop: '2rem' }}>
               <h4 style={{ color: '#1E293B', marginBottom: '1rem' }}>Sélectionnez une Spécialité:</h4>
@@ -1122,7 +1558,6 @@ const PatientDashboard = () => {
             </div>
           )}
 
-          {/* Étape 2: Sélection du Médecin */}
           {searchStep === 2 && (
             <div className="tab-content" style={{ marginTop: '2rem' }}>
               <button 
@@ -1167,7 +1602,6 @@ const PatientDashboard = () => {
             </div>
           )}
 
-          {/* Étape 3: Sélection du Créneau */}
           {searchStep === 3 && (
             <div className="tab-content" style={{ marginTop: '2rem' }}>
               <button 
@@ -1235,12 +1669,10 @@ const PatientDashboard = () => {
     </div>
   ), [chatFullscreen]);
 
-  // Rendu de l'onglet téléconsultation
   const renderTeleconsultationTab = useCallback(() => {
     return <PatientCalling setActiveTab={setActiveTab} onCallStatusChange={handleCallStatusChange} />;
   }, [setActiveTab, handleCallStatusChange]);
 
-  // ✅ MODIFICATION 5: Onglet Conférence avec callbacks pour gérer l'état plein écran
   const renderConferenceTab = useCallback(() => (
     <div className="tab-content" style={{ padding: 0, margin: 0, borderRadius: 0, boxShadow: 'none' }}>
       <CommunicationRoom 
@@ -1263,7 +1695,6 @@ const PatientDashboard = () => {
     </div>
   ), []);
 
-  // NOUVEAU : Rendu du dossier médical complet
   const renderMedicalRecordTab = useCallback(() => (
     <div className="tab-content">
       <PatientMedicalDossier user={user} />
@@ -1333,26 +1764,25 @@ const PatientDashboard = () => {
       <style>{`
         @import url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css');
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
         .dashboard-container { min-height: 100vh; background-color: #F9FAFB; font-family: 'Inter', sans-serif; }
         .dashboard-header { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white; padding: 1rem 0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
 
-        /* ── Masquer header + tabs pendant l'appel vidéo sur mobile ── */
         @media (max-width: 768px) {
           .call-active .dashboard-header   { display: none !important; }
           .call-active .tab-navigation     { display: none !important; }
           .call-active .dashboard-main     { padding: 0 !important; margin: 0 !important; }
           
           .conference-active .dashboard-header { display: none !important; }
-          .conference-active .tab-navigation { display: none !important; }
+          .conference-active .tab-navigation-wrapper { display: none !important; }
           .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
           .conference-active .dashboard-main > div:first-child { flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
           .conference-active .tab-content { padding: 0 !important; margin: 0 !important; flex: 1 !important; min-height: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
           .conference-active .tab-content > div { flex: 1 !important; min-height: 0 !important; height: 100% !important; }
         }
         
-        /* Version desktop aussi */
         .conference-active .dashboard-header { display: none !important; }
-        .conference-active .tab-navigation { display: none !important; }
+        .conference-active .tab-navigation-wrapper { display: none !important; }
         .conference-active .dashboard-main { padding: 0 !important; margin: 0 !important; height: 100vh !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
         .conference-active .dashboard-main > div:first-child { flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
         .conference-active .tab-content { padding: 0 !important; margin: 0 !important; flex: 1 !important; min-height: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; }
@@ -1372,9 +1802,7 @@ const PatientDashboard = () => {
         .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; } 
         .stat-card { background: white; padding: 1.5rem; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); display: flex; align-items: center; gap: 1rem; transition: transform 0.3s ease; } 
         .stat-card:hover { transform: translateY(-2px); }
-        .tab-navigation { display: flex; gap: 0.5rem; margin-bottom: 2rem; border-bottom: 1px solid #E5E7EB; overflow-x: auto; padding-bottom: 2px; }
-        .tab-button { flex-shrink: 0; padding: 1rem 1.5rem; background: none; border: none; cursor: pointer; font-weight: 500; color: #6B7280; border-bottom: 2px solid transparent; transition: all 0.3s ease; display: flex; align-items: center; gap: 0.5rem; } 
-        .tab-button.active { color: #3B82F6; border-bottom-color: #3B82F6; } 
+        
         .tab-content { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); } 
         .search-container { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); margin-bottom: 2rem; }
         .search-steps { display: flex; justify-content: space-between; margin-bottom: 2rem; position: relative; padding: 0 1rem; } 
@@ -1390,23 +1818,20 @@ const PatientDashboard = () => {
         .slots-grid button:hover { background-color: #C3DAFF !important; }
         .appointments-list { display: flex; flex-direction: column; gap: 1rem; }
 
-        /* ── Messagerie : structure Telegram ── */
         .messaging-fullscreen-wrapper {
-          /* Desktop : hauteur fixe dans le dashboard */
           height: calc(100vh - 180px);
           min-height: 500px;
           border-radius: 12px;
           overflow: hidden;
         }
+        
         @media (max-width: 768px) {
-          /* Mobile liste : hauteur normale, dashboard accessible */
           .messaging-fullscreen-wrapper {
             height: calc(100vh - 160px);
             min-height: 400px;
             border-radius: 8px;
             overflow: hidden;
           }
-          /* Mobile conversation ouverte : plein écran comme Telegram */
           .messaging-fullscreen-wrapper--active {
             position: fixed !important;
             top: 0 !important;
@@ -1419,6 +1844,7 @@ const PatientDashboard = () => {
             border-radius: 0 !important;
           }
         }
+        
         .appointment-card { background: white; border: 1px solid #E5E7EB; border-radius: 8px; padding: 1.5rem; display: flex; justify-content: space-between; align-items: center; transition: all 0.3s ease; } 
         .appointment-card:hover { box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
         .appointment-info { flex: 1; }
@@ -1447,81 +1873,15 @@ const PatientDashboard = () => {
           </div>
         </header>
 
-        {/* MODIFICATION: Mise à jour de la className du main */}
         <main className={`dashboard-main ${activeTab === 'teleconsultation' && window.innerWidth <= 768 ? 'teleconsult-mobile' : ''}`}>
           
-          {/* ✅ MODIFICATION 7: Navigation par onglets - toujours visible sauf quand isConferenceActive est true */}
+          {/* Navigation intelligente responsive */}
           {!isConferenceActive && (
-            <div className="tab-navigation">
-              <button 
-                className={`tab-button ${activeTab === 'dashboard' ? 'active' : ''}`}
-                onClick={() => setActiveTab('dashboard')}
-              >
-                <i className="fas fa-home"></i> Tableau de bord
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'search' ? 'active' : ''}`}
-                onClick={() => setActiveTab('search')}
-              >
-                <i className="fas fa-search"></i> Prendre Rendez-vous
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'profile-card' ? 'active' : ''}`}
-                onClick={() => setActiveTab('profile-card')}
-              >
-                <i className="fas fa-file-alt"></i> Ma Fiche Patient
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'medical-record' ? 'active' : ''}`}
-                onClick={() => setActiveTab('medical-record')}
-              >
-                <i className="fas fa-notes-medical"></i> Dossier Médical
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'profile' ? 'active' : ''}`}
-                onClick={() => {
-                  setActiveTab('profile');
-                  setProfileMessage('');
-                }}
-              >
-                <i className="fas fa-user-edit"></i> Modifier Profil
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'messaging' ? 'active' : ''}`}
-                onClick={() => setActiveTab('messaging')}
-              >
-                <i className="fas fa-comments"></i> Messagerie
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'teleconsultation' ? 'active' : ''}`}
-                onClick={() => setActiveTab('teleconsultation')}
-              >
-                <i className="fas fa-video"></i> Téléconsultation
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'conference' ? 'active' : ''}`}
-                onClick={() => setActiveTab('conference')}
-                style={{
-                  backgroundColor: activeTab === 'conference' ? '#3B82F6' : 'transparent',
-                  color: activeTab === 'conference' ? 'white' : '#6B7280',
-                  borderRadius: activeTab === 'conference' ? '8px' : '0',
-                }}
-              >
-                <span role="img" aria-label="conférence">📹</span> Conférence
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'prescriptions' ? 'active' : ''}`}
-                onClick={() => setActiveTab('prescriptions')}
-              >
-                <i className="fas fa-file-prescription"></i> Ordonnances
-              </button>
-              <button 
-                className={`tab-button ${activeTab === 'documents' ? 'active' : ''}`}
-                onClick={() => setActiveTab('documents')}
-              >
-                <i className="fas fa-folder-open"></i> Documents
-              </button>
-            </div>
+            <SmartNavigation 
+              activeTab={activeTab} 
+              setActiveTab={setActiveTab}
+              unreadMessages={unreadMessages}
+            />
           )}
           
           {/* Contenu de l'onglet actif */}

@@ -127,7 +127,11 @@ const DossierTab = ({ patientId }) => {
 
   useEffect(() => {
     if (!patientId) return;
-    const safe = p => p.catch(() => null);
+    
+    const safe = p => p.catch(err => {
+      console.warn('API call failed:', err?.response?.status, err?.config?.url);
+      return null;
+    });
 
     Promise.all([
       safe(api.get(`/patients/${patientId}/allergies`)),
@@ -136,12 +140,40 @@ const DossierTab = ({ patientId }) => {
       safe(api.get(`/patients/${patientId}`)),
       safe(api.get(`/prescriptions/patient/${patientId}/history`)),
     ]).then(([aRes, tRes, vsRes, pRes, rxRes]) => {
+      // CORRECTION CRITIQUE : S'assurer que prescriptions est toujours un tableau
+      let prescriptionsData = [];
+      
+      // Gérer différents formats de réponse possibles
+      if (rxRes?.data?.data) {
+        prescriptionsData = rxRes.data.data;
+      } else if (rxRes?.data) {
+        prescriptionsData = rxRes.data;
+      } else if (Array.isArray(rxRes)) {
+        prescriptionsData = rxRes;
+      }
+      
+      // Forcer en tableau si ce n'est pas déjà le cas
+      if (!Array.isArray(prescriptionsData)) {
+        console.warn('Prescriptions data is not an array, forcing empty array');
+        prescriptionsData = [];
+      }
+      
       setData({
         allergies:     aRes?.data?.data?.allergies    || aRes?.data?.allergies || [],
         treatments:    tRes?.data?.patient?.currentTreatments || tRes?.data?.currentTreatments || [],
         vitalSigns:    vsRes?.data?.patient?.vitalSigns || (Array.isArray(vsRes?.data) ? vsRes.data : []),
         history:       pRes?.data?.medicalHistory || [],
-        prescriptions: rxRes?.data?.prescriptions || rxRes?.data || [],
+        prescriptions: prescriptionsData,
+      });
+      setLoading(false);
+    }).catch(err => {
+      console.error('Erreur chargement dossier:', err);
+      setData({
+        allergies: [],
+        treatments: [],
+        vitalSigns: [],
+        history: [],
+        prescriptions: [],
       });
       setLoading(false);
     });
@@ -161,11 +193,12 @@ const DossierTab = ({ patientId }) => {
 
   if (!data) return <Empty msg="Impossible de charger le dossier" />;
 
-  const severeAllergies   = data.allergies.filter(a => a.severity === 'sévère' || a.severity === 'anaphylaxie');
-  const activeTreatments  = data.treatments.filter(t => t.active !== false);
-  const latestVS          = data.vitalSigns.length > 0
-    ? data.vitalSigns.reduce((a, b) => new Date(a.date) > new Date(b.date) ? a : b)
+  const severeAllergies   = (data.allergies || []).filter(a => a.severity === 'sévère' || a.severity === 'anaphylaxie');
+  const activeTreatments  = (data.treatments || []).filter(t => t.active !== false);
+  const latestVS          = (data.vitalSigns || []).length > 0
+    ? (data.vitalSigns || []).reduce((a, b) => new Date(a.date) > new Date(b.date) ? a : b)
     : null;
+  // CORRECTION : data.prescriptions est maintenant TOUJOURS un tableau
   const lastPrescriptions = (data.prescriptions || []).slice(0, 3);
 
   return (
@@ -190,9 +223,9 @@ const DossierTab = ({ patientId }) => {
 
       {/* Toutes les allergies */}
       <Section title="Allergies" icon="⚠️" accent={C.warning}>
-        {data.allergies.length === 0
+        {(data.allergies || []).length === 0
           ? <Empty msg="Aucune allergie enregistrée" />
-          : data.allergies.map((a, i) => (
+          : (data.allergies || []).map((a, i) => (
             <div key={i} style={{
               display: 'flex', justifyContent: 'space-between', alignItems: 'center',
               padding: '0.28rem 0', borderBottom: `1px solid ${C.border}22`,
@@ -263,9 +296,9 @@ const DossierTab = ({ patientId }) => {
 
       {/* Antécédents */}
       <Section title="Antécédents" icon="📋" accent={C.textMuted}>
-        {data.history.length === 0
+        {(data.history || []).length === 0
           ? <Empty msg="Aucun antécédent enregistré" />
-          : data.history.slice(0, 5).map((h, i) => (
+          : (data.history || []).slice(0, 5).map((h, i) => (
             <div key={i} style={{
               display: 'flex', gap: '0.45rem',
               padding: '0.28rem 0', borderBottom: `1px solid ${C.border}22`,
@@ -295,9 +328,10 @@ const DossierTab = ({ patientId }) => {
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.15rem' }}>
                 <span style={{ color: C.textMuted, fontSize: '0.68rem' }}>
-                  {rx.createdAt ? new Date(rx.createdAt).toLocaleDateString('fr-FR') : '—'}
+                  {rx.issuedAt ? new Date(rx.issuedAt).toLocaleDateString('fr-FR') : 
+                   rx.createdAt ? new Date(rx.createdAt).toLocaleDateString('fr-FR') : '—'}
                 </span>
-                {rx.status && <Badge label={rx.status} variant="blue" />}
+                {rx.status && <Badge label={rx.status === 'issued' ? 'Signée' : rx.status} variant="blue" />}
               </div>
               {(rx.medications || []).slice(0, 2).map((m, j) => (
                 <div key={j} style={{ color: C.text, fontSize: '0.75rem' }}>
@@ -306,7 +340,7 @@ const DossierTab = ({ patientId }) => {
               ))}
               {(rx.medications || []).length > 2 && (
                 <div style={{ color: C.textMuted, fontSize: '0.7rem' }}>
-                  +{rx.medications.length - 2} autre(s)
+                  +{(rx.medications || []).length - 2} autre(s)
                 </div>
               )}
             </div>
@@ -337,10 +371,11 @@ const DiagnosticTab = ({ reportId, callDuration, onSaveStatus, formDataRef }) =>
   const formRef     = useRef(form);
   const durationRef = useRef(callDuration);
 
-  useEffect(() => { formRef.current     = form;
-    // Expose au parent via formDataRef pour sauvegarde à la fin de l'appel
+  useEffect(() => { 
+    formRef.current = form;
     if (formDataRef) formDataRef.current = form;
   }, [form, formDataRef]);
+  
   useEffect(() => { durationRef.current = callDuration; }, [callDuration]);
 
   // Charger les données existantes (reconnexion possible)
@@ -361,29 +396,10 @@ const DiagnosticTab = ({ reportId, callDuration, onSaveStatus, formDataRef }) =>
       .catch(() => {});
   }, [reportId]);
 
-  // Sauvegarde manuelle uniquement — appelée par DoctorCalling à la fin de l'appel
-  const doSave = useCallback(async () => {
-    if (!reportId) return;
-    try {
-      setSaving(true);
-      await api.put(`/consultation-reports/${reportId}/autosave`, {
-        ...formRef.current,
-        callDuration: durationRef.current,
-      });
-      setSaved(true);
-    } catch {
-      setError('Échec de la sauvegarde');
-    } finally {
-      setSaving(false);
-    }
-  }, [reportId]);
-
   const set = (key, val) => setForm(p => ({ ...p, [key]: val }));
 
   return (
     <div style={{ padding: '0 0.2rem' }}>
-
-      {/* ── 4 champs cliniques ── */}
 
       <Field
         label="Motif de consultation"
@@ -409,7 +425,6 @@ const DiagnosticTab = ({ reportId, callDuration, onSaveStatus, formDataRef }) =>
         placeholder="Examen clinique, constantes observées…"
       />
 
-      {/* Diagnostic — champ texte simple, sans code CIM-10 */}
       <Field
         label="🔬 Diagnostic"
         value={form.diagnosis.primary}
@@ -426,7 +441,6 @@ const DiagnosticTab = ({ reportId, callDuration, onSaveStatus, formDataRef }) =>
         placeholder="Conseils, règles hygiéno-diététiques, points à surveiller…"
       />
 
-      {/* Espace bas pour que le dernier champ soit entièrement visible */}
       <div style={{ height: '2rem' }} />
 
     </div>
@@ -444,14 +458,13 @@ const ConsultationPanel = ({
   reportId,
   callDuration = 0,
   onClose,
-  formDataRef,   // ← ref partagée avec DoctorCalling pour lire les données à la fin de l'appel
+  formDataRef,
 }) => {
-  const [activeTab,   setActiveTab]   = useState('dossier');
-  const [saveStatus,  setSaveStatus]  = useState(null);
+  const [activeTab, setActiveTab] = useState('dossier');
 
   const tabs = [
-    { id: 'dossier',     label: 'Dossier',     icon: '📋' },
-    { id: 'diagnostic',  label: 'Diagnostic',   icon: '🔬' },
+    { id: 'dossier',    label: 'Dossier',    icon: '📋' },
+    { id: 'diagnostic', label: 'Diagnostic', icon: '🔬' },
   ];
 
   return (
@@ -460,8 +473,6 @@ const ConsultationPanel = ({
       height: '100%', background: C.surface, color: C.text,
       fontFamily: "'Inter', sans-serif",
     }}>
-
-      {/* En-tête */}
       <div style={{
         padding: '0.7rem 0.9rem',
         borderBottom: `1px solid ${C.border}`,
@@ -481,7 +492,6 @@ const ConsultationPanel = ({
           )}
         </div>
 
-        {/* Onglets */}
         <div style={{ display: 'flex', gap: '0.3rem', marginTop: '0.55rem' }}>
           {tabs.map(t => (
             <button
@@ -503,7 +513,6 @@ const ConsultationPanel = ({
         </div>
       </div>
 
-      {/* Contenu scrollable */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '0.85rem 0.8rem' }}>
         {activeTab === 'dossier' && (
           <DossierTab patientId={patientId} />
@@ -512,7 +521,6 @@ const ConsultationPanel = ({
           <DiagnosticTab
             reportId={reportId}
             callDuration={callDuration}
-            onSaveStatus={setSaveStatus}
             formDataRef={formDataRef}
           />
         )}

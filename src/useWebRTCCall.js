@@ -1,14 +1,52 @@
 // src/useWebRTCCall.js
-// VERSION FINALE AVEC RÉENVOI DES CANDIDATS HOST
+// VERSION AVEC SERVEUR TURN METERED (fallback relay garanti)
 import { useState, useEffect, useRef, useCallback } from 'react';
 import io from 'socket.io-client';
 import { SOCKET_URL } from './config';
 
-const ICE_SERVERS = {
+// Credentials TURN Metered — statiques (fallback si l'API est indisponible)
+const ICE_SERVERS_STATIC = {
   iceServers: [
-    { urls: "stun:stun.l.google.com:19302" }
+    { urls: "stun:stun.relay.metered.ca:80" },
+    {
+      urls: "turn:global.relay.metered.ca:80",
+      username: "178139e8c2f9ea6cda50c69d",
+      credential: "oyVe4m5tV0CLKEy1",
+    },
+    {
+      urls: "turn:global.relay.metered.ca:80?transport=tcp",
+      username: "178139e8c2f9ea6cda50c69d",
+      credential: "oyVe4m5tV0CLKEy1",
+    },
+    {
+      urls: "turn:global.relay.metered.ca:443",
+      username: "178139e8c2f9ea6cda50c69d",
+      credential: "oyVe4m5tV0CLKEy1",
+    },
+    {
+      urls: "turns:global.relay.metered.ca:443?transport=tcp",
+      username: "178139e8c2f9ea6cda50c69d",
+      credential: "oyVe4m5tV0CLKEy1",
+    },
   ],
-  iceCandidatePoolSize: 5
+  iceCandidatePoolSize: 10
+};
+
+// Fonction pour récupérer les credentials dynamiques Metered
+// Si l'API échoue, on utilise les credentials statiques ci-dessus
+const getIceServers = async () => {
+  try {
+    const response = await fetch(
+      "https://karangue.metered.live/api/v1/turn/credentials?apiKey=01e279a5b6752c48f355a076797690e200a2"
+    );
+    if (!response.ok) throw new Error('API Metered indisponible');
+    const iceServers = await response.json();
+    console.log('✅ TURN credentials récupérés dynamiquement');
+    return { iceServers, iceCandidatePoolSize: 10 };
+  } catch (err) {
+    console.warn('⚠️ API Metered échouée, utilisation des credentials statiques:', err.message);
+    return ICE_SERVERS_STATIC;
+  }
 };
 
 const useWebRTCCall = () => {
@@ -31,8 +69,16 @@ const useWebRTCCall = () => {
   const callStartTimeRef = useRef(null);
   const timerRef = useRef(null);
   const onMessageRef = useRef(null);
-  
+  const iceServersRef = useRef(ICE_SERVERS_STATIC); // Cache des ICE servers
+
   const candidatesCountRef = useRef({ host: 0, srflx: 0, relay: 0, total: 0 });
+
+  // Préchargement des credentials TURN au montage du hook
+  useEffect(() => {
+    getIceServers().then(servers => {
+      iceServersRef.current = servers;
+    });
+  }, []);
 
   const initSocket = useCallback(() => {
     if (socketRef.current?.connected) return socketRef.current;
@@ -80,7 +126,6 @@ const useWebRTCCall = () => {
         video: true,
         audio: true
       });
-
       localStreamRef.current = stream;
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
@@ -94,7 +139,6 @@ const useWebRTCCall = () => {
 
   const setupDataChannel = useCallback((dc) => {
     dataChannelRef.current = dc;
-
     dc.onopen = () => console.log('✅ DataChannel ouvert');
     dc.onclose = () => console.log('📡 DataChannel fermé');
     dc.onerror = (e) => console.warn('📡 DataChannel erreur:', e);
@@ -124,7 +168,8 @@ const useWebRTCCall = () => {
     candidatesCountRef.current = { host: 0, srflx: 0, relay: 0, total: 0 };
     setIceDebug([]);
 
-    const pc = new RTCPeerConnection(ICE_SERVERS);
+    // Utilisation des ICE servers avec TURN (préchargés ou statiques)
+    const pc = new RTCPeerConnection(iceServersRef.current);
     peerConnectionRef.current = pc;
 
     if (isInitiator) {
@@ -142,7 +187,6 @@ const useWebRTCCall = () => {
       }
     };
 
-    // ENVOI DES CANDIDATS AVEC RÉENVOI POUR LES HOSTS
     pc.onicecandidate = (event) => {
       if (event.candidate) {
         candidatesCountRef.current.total++;
@@ -150,7 +194,7 @@ const useWebRTCCall = () => {
         else if (event.candidate.type === 'srflx') candidatesCountRef.current.srflx++;
         else if (event.candidate.type === 'relay') candidatesCountRef.current.relay++;
 
-        console.log(`📤 ENVOI CANDIDAT - Type: ${event.candidate.type}, Addr: ${event.candidate.address || 'N/A'}`);
+        console.log(`📤 Candidat ICE — Type: ${event.candidate.type}, Protocole: ${event.candidate.protocol}`);
 
         setIceDebug(prev => [...prev, {
           type: event.candidate.type,
@@ -159,7 +203,6 @@ const useWebRTCCall = () => {
         }]);
 
         if (socketRef.current?.connected) {
-          // Envoi normal
           socketRef.current.emit('ice-candidate', {
             roomId,
             candidate: {
@@ -168,26 +211,15 @@ const useWebRTCCall = () => {
               sdpMLineIndex: event.candidate.sdpMLineIndex
             }
           });
-          
-          // RÉENVOI DES CANDIDATS HOST APRÈS 100ms (pour être sûr)
-          if (event.candidate.type === 'host') {
-            setTimeout(() => {
-              if (socketRef.current?.connected) {
-                console.log(`🔄 RÉENVOI candidat host ${event.candidate.address}`);
-                socketRef.current.emit('ice-candidate', {
-                  roomId,
-                  candidate: {
-                    candidate: event.candidate.candidate,
-                    sdpMid: event.candidate.sdpMid,
-                    sdpMLineIndex: event.candidate.sdpMLineIndex
-                  }
-                });
-              }
-            }, 100);
-          }
         }
       } else {
-        console.log('🏁 ICE gathering terminé - Résumé:', candidatesCountRef.current);
+        console.log('🏁 ICE gathering terminé — Résumé:', candidatesCountRef.current);
+        // Si aucun candidat relay n'a été généré, le TURN n'a pas fonctionné
+        if (candidatesCountRef.current.relay === 0) {
+          console.warn('⚠️ Aucun candidat relay — le serveur TURN n\'a pas répondu');
+        } else {
+          console.log(`✅ ${candidatesCountRef.current.relay} candidat(s) relay générés — TURN opérationnel`);
+        }
       }
     };
 
@@ -198,7 +230,6 @@ const useWebRTCCall = () => {
     pc.onconnectionstatechange = () => {
       const state = pc.connectionState;
       console.log('🔌 Connection state:', state);
-
       if (state === 'connected') {
         setCallStatus('connected');
         setError('');
@@ -227,25 +258,20 @@ const useWebRTCCall = () => {
 
   const cleanupCall = useCallback(() => {
     stopTimer();
-    
     if (dataChannelRef.current) {
       dataChannelRef.current.close();
       dataChannelRef.current = null;
     }
-
     if (peerConnectionRef.current) {
       peerConnectionRef.current.close();
       peerConnectionRef.current = null;
     }
-
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach(t => t.stop());
       localStreamRef.current = null;
     }
-
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
-
     setCallDuration(0);
   }, [stopTimer]);
 
@@ -272,16 +298,13 @@ const useWebRTCCall = () => {
     error, setError,
     callDuration,
     iceDebug,
-
     localVideoRef,
     remoteVideoRef,
-
     socketRef,
     peerConnectionRef,
     localStreamRef,
     remoteStreamRef,
     onMessageRef,
-
     initSocket,
     getLocalStream,
     createPeerConnection,
